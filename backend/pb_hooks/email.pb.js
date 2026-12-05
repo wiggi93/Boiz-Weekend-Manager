@@ -132,21 +132,10 @@ routerAdd("POST", "/api/broadcast", (e) => {
   // the broadcast reaches people who don't check mail during the weekend.
   try {
     const push = require(`${__hooks}/push_lib.js`);
-    const targets = push.eventMemberIds(e.app, data.eventId, auth.id);
-    if (targets.length) {
-      push.sendPushToUsers(e.app, targets, {
-        title: `📢 ${evName}: ${data.subject}`,
-        body: String(data.body).slice(0, 160),
-        url: `/?event=${data.eventId}`,
-        tag: `broadcast-${data.eventId}-${Date.now()}`,
-      });
-    }
-    push.logNotif(e.app, {
-      event: data.eventId, type: "announcement",
-      title: `📢 ${data.subject}`,
-      body: String(data.body).slice(0, 600),
-      url: `/?event=${data.eventId}`,
-      createdBy: auth.id,
+    push.notify(e.app, {
+      users: push.eventMemberIds(e.app, data.eventId, auth.id), event: data.eventId, category: "event", actor: auth.id,
+      title: `📢 ${data.subject}`, body: String(data.body).slice(0, 600),
+      url: `/?event=${data.eventId}`, tag: `broadcast-${data.eventId}-${Date.now()}`,
     });
   } catch (err) { console.log("[email] broadcast push:", err); }
 

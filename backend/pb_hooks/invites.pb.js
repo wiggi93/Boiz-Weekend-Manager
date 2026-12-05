@@ -17,7 +17,8 @@ onRecordAfterCreateSuccess((e) => {
     const hostName = nameOf("users", invitedBy, "displayName") || "Jemand";
     const url = `/?invite=${rec.id}`;
 
-    push.sendPushToUsers(e.app, [invitedUser], {
+    push.notify(e.app, {
+      users: [invitedUser], category: "event", actor: invitedBy,
       title: "🎉 Einladung: " + evName,
       body: `${hostName} lädt dich zu "${evName}" ein — tippen zum Beitreten.`,
       url: url,

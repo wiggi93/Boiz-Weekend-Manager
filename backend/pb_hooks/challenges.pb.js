@@ -122,7 +122,8 @@ onRecordUpdateRequest((e) => {
     let name = "Jemand";
     try { name = e.app.findRecordById("users", toUser).get("displayName") || name; } catch (_) {}
     const voters = lib.eventMemberIds(e.app, eventId, null).filter((id) => id !== toUser);
-    lib.sendPushToUsers(e.app, voters, {
+    lib.notify(e.app, {
+      users: voters, event: eventId, category: "challenge", actor: toUser,
       title: `✅ ${name} sagt: geschafft!`,
       body: `„${rec.get("text")}" — zählt das? Tippen zum Abstimmen.`,
       url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,

@@ -7,7 +7,7 @@ import {
   Mail, Lock, UserPlus, Shield, KeyRound, Play, Pause,
   Hourglass, Eye, EyeOff, Dice5, Trash2, Flag, Crown,
   ChevronRight, ChevronDown, ChevronLeft, Bell, BellOff, Target, Send, Pencil,
-  Gamepad2, LayoutGrid, Ellipsis,
+  Gamepad2, LayoutGrid, Ellipsis, MessageCircle, CheckCheck,
 } from 'lucide-react';
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
@@ -27,7 +27,7 @@ import {
   listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
   listChallengeVotes, castChallengeVote, uploadChallengePhoto, challengePhotoUrl,
   listChallengeEntries, updateChallengeEntry, uploadChallengeEntryPhoto, challengeEntryPhotoUrl,
-  listNotifications, deleteNotification, sendAnnouncement,
+  listMessages, sendMessage, deleteMessage, listInbox, markInboxRead, deleteInboxItem, subscribeInbox, sendAnnouncement,
   ensurePushSubscription,
   subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
 } from './api.js';
@@ -277,12 +277,18 @@ export default function App() {
   const [challenges, setChallenges] = useState([]);
   const [challengeVotes, setChallengeVotes] = useState([]);
   const [challengeEntries, setChallengeEntries] = useState([]);
-  const [notifications, setNotifications] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [inbox, setInbox] = useState([]);
+  const inboxRef = useRef([]);
+  useEffect(() => { inboxRef.current = inbox; }, [inbox]);
+  const pendingReadUrlRef = useRef(null);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifSeenAt, setNotifSeenAt] = useState('');
+  const [inboxFresh, setInboxFresh] = useState(() => new Set()); // ids that were unread when the bell opened
+  const [chatOpen, setChatOpen] = useState(null); // null = conversation list, 'all' = group, else user id
+  const [chatRead, setChatRead] = useState({}); // { convKey: ms } — last read per conversation (this device)
   const [allEvents, setAllEvents] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
-  // Event navigation: bottom tab ('start' | 'games' | 'challenges' | 'more'),
+  // Event navigation: bottom tab ('start' | 'games' | 'challenges' | 'chat' | 'more'),
   // the open game inside "Spiele" and the open page inside "Mehr".
   const [view, setView] = useState('start');
   const [toolOpen, setToolOpen] = useState(null);
@@ -345,7 +351,7 @@ export default function App() {
     if (target === 'challenges') {
       setView('challenges');
       if (sub) setChallengeJump(sub);
-    } else if (target === 'games') { setView('games'); setModuleTab(sub || null); }
+    } else if (target === 'chat') { setView('chat'); setChatOpen(sub || null); } else if (target === 'games') { setView('games'); setModuleTab(sub || null); }
     else if (target === 'more') { setView('more'); setToolOpen(sub || null); }
     else if (GAMES.includes(target)) { setView('games'); setModuleTab(target); }
     else if (MORE.includes(target)) { setView('more'); setToolOpen(target); }
@@ -367,7 +373,14 @@ export default function App() {
         return false;
       }
       setCurrentEventId(evId);
-      openSection(goto, goto === 'challenges' ? params.get('challenge') : null);
+      openSection(goto, goto === 'challenges' ? params.get('challenge') : goto === 'chat' ? params.get('chat') : null);
+      // Arriving via a push counts as reading the matching bell entries.
+      const path = `/?${params.toString()}`;
+      const hit = inboxRef.current.filter(n => !n.read && n.url && n.url === path).map(n => n.id);
+      if (hit.length) {
+        setInbox(prev => prev.map(n => hit.includes(n.id) ? { ...n, read: true } : n));
+        markInboxRead(hit);
+      } else if (!inboxRef.current.length) pendingReadUrlRef.current = path;
       return true;
     } catch { return false; }
   }, []);
@@ -436,7 +449,7 @@ export default function App() {
 
   const refreshCurrentEvent = useCallback(async () => {
     if (!currentEventId) {
-      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setNotifications([]);
+      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
       return;
     }
     // Fetch the event first. ONLY a genuinely missing event (404) kicks the
@@ -453,7 +466,7 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, notifs] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
         safe(getJeopardy(currentEventId), null),
@@ -467,12 +480,12 @@ export default function App() {
         safe(listChallenges(currentEventId), []),
         safe(listChallengeVotes(currentEventId), []),
         safe(listChallengeEntries(currentEventId), []),
-        safe(listNotifications(currentEventId), []),
+        safe(listMessages(currentEventId), []),
       ]);
       setEventMembers(members); setStatsMap(stats);
       setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setNotifications(notifs);
+      setMessages(msgs);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -603,14 +616,8 @@ export default function App() {
     if (collection === 'challenge_votes') { upsert(setChallengeVotes, false, v => `${v.challenge}|${v.voter}|${v.phase}`); return; }
     if (collection === 'challenge_entries') { upsert(setChallengeEntries); return; }
 
-    if (collection === 'notifications') {
-      setNotifications(prev => {
-        if (ev.action === 'delete') return prev.filter(n => n.id !== rec.id);
-        if (prev.some(n => n.id === rec.id)) return prev;
-        return [rec, ...prev];
-      });
-      return;
-    }
+    // Chat: an arriving message replaces its optimistic tmp- twin.
+    if (collection === 'messages') { upsert(setMessages, false, m => `${m.sender}|${m.to || ''}|${m.text}`); return; }
 
     if (collection === 'event_members') {
       // Members need expand=user; refetch members list once (one HTTP call,
@@ -789,23 +796,93 @@ export default function App() {
     });
   }, [seenKey]);
 
-  // ---- Notification feed: unread tracking + open/click/delete ----
-  const notifSeenKey = currentEventId && me?.id ? `boiz_notifseen_${currentEventId}_${me.id}` : null;
+  // ---- Inbox (bell): personal, across all events ----
+  const refreshInbox = useCallback(async () => {
+    if (!pb.authStore.isValid) { setInbox([]); return; }
+    try {
+      const items = await listInbox();
+      // A push tapped on cold launch arrives before the inbox is loaded.
+      const pending = pendingReadUrlRef.current;
+      pendingReadUrlRef.current = null;
+      const hit = pending ? items.filter(n => !n.read && n.url === pending).map(n => n.id) : [];
+      setInbox(hit.length ? items.map(n => hit.includes(n.id) ? { ...n, read: true } : n) : items);
+      if (hit.length) markInboxRead(hit);
+    } catch (_) {}
+  }, []);
+  useEffect(() => { refreshInbox(); }, [refreshInbox, me?.id, rtEpoch]);
   useEffect(() => {
-    if (!notifSeenKey) { setNotifSeenAt(''); return; }
-    try { setNotifSeenAt(localStorage.getItem(notifSeenKey) || ''); } catch { setNotifSeenAt(''); }
-  }, [notifSeenKey]);
-  const notifUnread = notifications.reduce((n, x) => n + ((x.created || '') > notifSeenAt ? 1 : 0), 0);
+    if (!me?.id) return;
+    let unsub; let cancelled = false;
+    subscribeInbox((ev) => {
+      const rec = ev.record;
+      setInbox(prev => {
+        if (ev.action === 'delete') return prev.filter(n => n.id !== rec.id);
+        const i = prev.findIndex(n => n.id === rec.id);
+        if (i === -1) return [rec, ...prev];
+        const copy = [...prev]; copy[i] = { ...copy[i], ...rec }; return copy;
+      });
+    }).then(fn => { if (cancelled) { try { fn(); } catch (_) {} } else { unsub = fn; } });
+    return () => { cancelled = true; if (unsub) { try { unsub(); } catch (_) {} } };
+  }, [me?.id, rtEpoch]);
+  const inboxUnread = inbox.reduce((n, x) => n + (x.read ? 0 : 1), 0);
+  // Opening the bell clears the badge; what was new stays highlighted while
+  // the sheet is open.
   const openNotifs = () => {
+    const fresh = inbox.filter(n => !n.read).map(n => n.id);
+    setInboxFresh(new Set(fresh));
     setNotifOpen(true);
-    const newest = notifications.reduce((m, x) => ((x.created || '') > m ? x.created : m), notifSeenAt || '');
-    if (newest && newest !== notifSeenAt) { setNotifSeenAt(newest); try { if (notifSeenKey) localStorage.setItem(notifSeenKey, newest); } catch (_) {} }
+    if (fresh.length) {
+      setInbox(prev => prev.map(n => n.read ? n : { ...n, read: true }));
+      markInboxRead(fresh);
+    }
   };
   const onNotifClick = (n) => { setNotifOpen(false); if (n?.url) applyDeepLink(n.url); };
   const onNotifDelete = async (id) => {
-    setNotifications(prev => prev.filter(x => x.id !== id));
-    try { await deleteNotification(id); } catch (_) {}
+    setInbox(prev => prev.filter(x => x.id !== id));
+    try { await deleteInboxItem(id); } catch (_) {}
   };
+
+  // ---- Chat: unread per conversation, remembered per device ----
+  const chatReadKey = currentEventId && me?.id ? `boiz_chatread_${currentEventId}_${me.id}` : null;
+  useEffect(() => {
+    if (!chatReadKey) { setChatRead({}); return; }
+    try { setChatRead(JSON.parse(localStorage.getItem(chatReadKey) || '{}') || {}); } catch { setChatRead({}); }
+  }, [chatReadKey]);
+  const markChatRead = useCallback((key, at) => {
+    setChatRead(prev => {
+      if ((prev[key] || 0) >= at) return prev;
+      const next = { ...prev, [key]: at };
+      try { if (chatReadKey) localStorage.setItem(chatReadKey, JSON.stringify(next)); } catch (_) {}
+      return next;
+    });
+  }, [chatReadKey]);
+  const chatUnreadBy = useMemo(() => {
+    const out = {};
+    if (!me?.id) return out;
+    for (const m of messages) {
+      if (m.sender === me.id) continue;
+      const key = chatKeyOf(m, me.id);
+      if (msgTime(m) > (chatRead[key] || 0)) out[key] = (out[key] || 0) + 1;
+    }
+    return out;
+  }, [messages, chatRead, me?.id]);
+  const chatUnread = Object.values(chatUnreadBy).reduce((a, b) => a + b, 0);
+  // Reading a conversation keeps it read while new messages stream in.
+  useEffect(() => {
+    if (view !== 'chat' || !chatOpen || !me?.id) return;
+    let last = 0;
+    for (const m of messages) if (chatKeyOf(m, me.id) === chatOpen) last = Math.max(last, msgTime(m));
+    if (last) markChatRead(chatOpen, last);
+  }, [view, chatOpen, messages, me?.id, markChatRead]);
+
+  // Home-screen icon badge (installed PWA, iOS 16.4+ / Chromium).
+  useEffect(() => {
+    const n = inboxUnread + chatUnread;
+    try {
+      if (n > 0) navigator.setAppBadge?.(n)?.catch?.(() => {});
+      else navigator.clearAppBadge?.()?.catch?.(() => {});
+    } catch (_) {}
+  }, [inboxUnread, chatUnread]);
 
   const isUnread = useCallback((id) => {
     const a = moduleActivity[id];
@@ -955,6 +1032,33 @@ export default function App() {
   const onSaveProfile = async (patch) => {
     await updateMyProfile(me.id, patch);
     showToast('Profil gespeichert ✓');
+  };
+  const onSaveNotifPrefs = async (prefs) => {
+    try { await updateMyProfile(me.id, { notifPrefs: prefs }); }
+    catch (_) { showToast('Konnte nicht speichern 😬'); }
+  };
+
+  // ---- Chat ----
+  const onSendMessage = async (to, text) => {
+    const tmp = { id: `tmp-${Date.now()}`, event: currentEventId, sender: me.id, to: to || '', text, created: new Date().toISOString() };
+    setMessages(prev => [...prev, tmp]);
+    try {
+      const rec = await sendMessage({ eventId: currentEventId, to, text });
+      setMessages(prev => {
+        const rest = prev.filter(x => x.id !== tmp.id);
+        return rest.some(x => x.id === rec.id) ? rest : [...rest, rec];
+      });
+    } catch (_) {
+      setMessages(prev => prev.map(x => x.id === tmp.id ? { ...x, failed: true } : x));
+      showToast('Nachricht nicht gesendet 😬');
+    }
+  };
+  const onDeleteMessage = async (id) => {
+    if (String(id).startsWith('tmp-')) { setMessages(prev => prev.filter(x => x.id !== id)); return; }
+    const before = messages;
+    setMessages(prev => prev.filter(x => x.id !== id));
+    try { await deleteMessage(id); }
+    catch (_) { setMessages(before); showToast('Konnte nicht löschen'); }
   };
 
   // ---- Polls ----
@@ -1409,23 +1513,25 @@ export default function App() {
   const modules = currentEvent.modules || [];
 
   const notifPanel = notifOpen ? (
-    <NotificationsPanel
-      notifications={notifications}
+    <InboxPanel
+      items={inbox}
+      fresh={inboxFresh}
       usersById={Object.fromEntries(eventMembers.filter(m => m.expand?.user).map(m => [m.expand.user.id, m.expand.user]))}
+      eventNames={Object.fromEntries(myMemberships.filter(m => m.expand?.event).map(m => [m.expand.event.id, m.expand.event.name]))}
+      currentEventId={currentEventId}
       admin={admin}
-      eventId={currentEventId}
       onClose={() => setNotifOpen(false)}
       onOpen={onNotifClick}
       onDelete={onNotifDelete}
     />
   ) : null;
 
-  const exitEvent = () => { setCurrentEventId(null); setModuleTab(null); setToolOpen(null); setView('start'); };
+  const exitEvent = () => { setCurrentEventId(null); setModuleTab(null); setToolOpen(null); setChatOpen(null); setView('start'); };
 
   if (!currentEvent.active && !admin) {
     return (
       <div className="ww-app">
-        <TopBar event={currentEvent} notifUnread={notifUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
+        <TopBar event={currentEvent} notifUnread={inboxUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
         {notifPanel}
         <main className="ww-main">
           <WaitingScreen
@@ -1444,11 +1550,12 @@ export default function App() {
     { k: 'start', label: 'Start', icon: <Home size={23} /> },
     { k: 'games', label: 'Spiele', icon: <Gamepad2 size={23} />, dot: gamesUnread },
     ...(modules.includes('challenges') ? [{ k: 'challenges', label: 'Challenges', icon: <Target size={23} />, dot: challengesUnread }] : []),
+    { k: 'chat', label: 'Chat', icon: <MessageCircle size={23} />, badge: view === 'chat' && !chatOpen ? 0 : chatUnread },
     { k: 'more', label: 'Mehr', icon: <LayoutGrid size={23} />, dot: moreUnread },
   ];
   // Tapping the active tab again pops back to that tab's root (iOS behaviour).
   const selectTab = (k) => {
-    if (k === view) { if (k === 'games') setModuleTab(null); if (k === 'more') setToolOpen(null); }
+    if (k === view) { if (k === 'games') setModuleTab(null); if (k === 'more') setToolOpen(null); if (k === 'chat') setChatOpen(null); }
     setView(k);
   };
 
@@ -1461,7 +1568,7 @@ export default function App() {
     else if (toolOpen === 'team_split') morePage = <TeamSplitView event={currentEvent} members={eventMembers} admin={admin} onSaveEvent={onSaveEvent} />;
     else if (toolOpen === 'chessclock') morePage = <ChessClockView />;
     else if (toolOpen === 'invite') morePage = <InviteView event={currentEvent} admin={admin} />;
-    else if (toolOpen === 'profile') morePage = <ProfileView me={me} onSave={onSaveProfile} onLogout={onLogout} />;
+    else if (toolOpen === 'profile') morePage = <ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSaveNotifPrefs} onLogout={onLogout} />;
     else if (toolOpen === 'settings') morePage = admin
       ? <EventSettingsView
           event={currentEvent} me={me} members={eventMembers}
@@ -1509,7 +1616,7 @@ export default function App() {
 
   return (
     <div className="ww-app">
-      <TopBar event={currentEvent} notifUnread={notifUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
+      <TopBar event={currentEvent} notifUnread={inboxUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
       {notifPanel}
       <main className="ww-main">
         {view === 'start' && (
@@ -1544,6 +1651,13 @@ export default function App() {
               jump={challengeJump} onJumpDone={() => setChallengeJump(null)}
             />
           </div>
+        )}
+        {view === 'chat' && (
+          <ChatView
+            me={me} event={currentEvent} members={eventMembers} messages={messages}
+            unreadBy={chatUnreadBy} open={chatOpen} setOpen={setChatOpen}
+            onSend={onSendMessage} onDelete={onDeleteMessage}
+          />
         )}
         {view === 'more' && (
           <MoreView me={me} admin={admin} members={eventMembers} open={toolOpen} setOpen={setToolOpen}
@@ -2586,56 +2700,322 @@ function MoreView({ me, admin, members, open, setOpen, isUnread = () => false, o
   );
 }
 
-// Bell panel: in-app notification feed + host announcement composer.
-function NotificationsPanel({ notifications, usersById, admin, eventId, onClose, onOpen, onDelete }) {
+// ============================================================
+// Chat — group chat of the event + direct messages
+// ============================================================
+
+// Which conversation a message belongs to, seen from `meId`.
+function chatKeyOf(m, meId) {
+  if (!m.to) return 'all';
+  return m.sender === meId ? m.to : m.sender;
+}
+function msgTime(m) {
+  const t = Date.parse(String(m?.created || '').replace(' ', 'T'));
+  return Number.isFinite(t) ? t : 0;
+}
+const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+function chatListTime(ms) {
+  if (!ms) return '';
+  const d = new Date(ms);
+  if (sameDay(ms, Date.now())) return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay(ms, Date.now() - 86400000)) return 'Gestern';
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+}
+function chatDayLabel(ms) {
+  if (sameDay(ms, Date.now())) return 'Heute';
+  if (sameDay(ms, Date.now() - 86400000)) return 'Gestern';
+  return new Date(ms).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+// Plain text with tappable links — nothing else is interpreted.
+function Linkified({ text }) {
+  const parts = String(text || '').split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((p, i) => /^https?:\/\//.test(p)
+    ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a>
+    : <Fragment key={i}>{p}</Fragment>);
+}
+
+// The area the user can actually see (keyboard and iOS page-shift included).
+function useVisualViewport() {
+  const [vp, setVp] = useState(() => ({ top: 0, height: window.innerHeight, kb: 0 }));
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    let raf = 0;
+    const apply = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => setVp({
+        top: Math.round(vv.offsetTop),
+        height: Math.round(vv.height),
+        kb: Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)),
+      }));
+    };
+    apply();
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    return () => { cancelAnimationFrame(raf); vv.removeEventListener('resize', apply); vv.removeEventListener('scroll', apply); };
+  }, []);
+  return vp;
+}
+
+function ChatView({ me, event, members, messages, unreadBy, open, setOpen, onSend, onDelete }) {
+  const people = members.map(m => m.expand?.user).filter(u => u && u.id !== me.id);
+  const byId = Object.fromEntries(members.map(m => m.expand?.user).filter(Boolean).map(u => [u.id, u]));
+  const lastBy = {};
+  for (const m of messages) lastBy[chatKeyOf(m, me.id)] = m; // messages are oldest → newest
+  const preview = (m, group) => {
+    if (!m) return group ? 'Schreib was an alle' : 'Noch keine Nachrichten';
+    const who = m.sender === me.id ? 'Du' : (group ? (byId[m.sender]?.displayName || 'Jemand') : '');
+    return who ? `${who}: ${m.text}` : m.text;
+  };
+  const dms = [...people].sort((a, b) =>
+    (msgTime(lastBy[b.id]) - msgTime(lastBy[a.id])) || (a.displayName || '').localeCompare(b.displayName || ''));
+
+  if (open) {
+    const partner = open === 'all' ? null : byId[open];
+    const thread = messages.filter(m => chatKeyOf(m, me.id) === open);
+    return (
+      <ChatThread
+        me={me} byId={byId} partner={partner} group={open === 'all'}
+        title={open === 'all' ? event.name : (partner ? partner.displayName : 'Unbekannt')}
+        subtitle={open === 'all' ? `${members.length} Leute` : ''}
+        avatar={open === 'all' ? '👥' : (partner?.emoji || '🙂')}
+        messages={thread}
+        backBadge={Object.entries(unreadBy).reduce((n, [k, v]) => n + (k === open ? 0 : v), 0)}
+        onBack={() => setOpen(null)}
+        onSend={(text) => onSend(open === 'all' ? '' : open, text)}
+        onDelete={onDelete}
+      />
+    );
+  }
+
+  const Row = ({ k, avatar, title, m, group }) => {
+    const unread = unreadBy[k] || 0;
+    return (
+      <button className={`cv-row ${unread ? 'unread' : ''}`} onClick={() => setOpen(k)}>
+        <span className="cv-avatar">{avatar}</span>
+        <span className="cv-main">
+          <span className="cv-top">
+            <span className="cv-title">{title}</span>
+            <span className="cv-time">{chatListTime(msgTime(m))}</span>
+          </span>
+          <span className="cv-bottom">
+            <span className="cv-preview">{preview(m, group)}</span>
+            {unread > 0 && <span className="cv-badge">{unread > 99 ? '99+' : unread}</span>}
+          </span>
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="ab-page">
+      <PageHeader title="Chat" />
+      <div className="ab-group">
+        <Row k="all" avatar="👥" title={`Alle · ${event.name}`} m={lastBy.all} group />
+      </div>
+      {dms.length > 0 && (
+        <>
+          <h2 className="ab-section-title">Direkt</h2>
+          <div className="ab-group">
+            {dms.map(u => <Row key={u.id} k={u.id} avatar={u.emoji || '🙂'} title={u.displayName || 'Unbekannt'} m={lastBy[u.id]} />)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ChatThread({ me, byId, partner, group, title, subtitle, avatar, messages, backBadge, onBack, onSend, onDelete }) {
+  const vp = useVisualViewport();
+  const kbOpen = vp.kb > 20;
+  const [text, setText] = useState('');
+  const [selected, setSelected] = useState(null);
+  const listRef = useRef(null);
+  const inputRef = useRef(null);
+  const atBottomRef = useRef(true);
+  const lastCountRef = useRef(0);
+
+  const toBottom = (smooth) => {
+    const el = listRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  };
+  // Open at the newest message; follow new ones if you're at the bottom (or
+  // they're your own); stay put if you scrolled up to read.
+  useEffect(() => {
+    const first = lastCountRef.current === 0;
+    const mineLast = messages[messages.length - 1]?.sender === me.id;
+    if (first || atBottomRef.current || mineLast) toBottom(!first);
+    lastCountRef.current = messages.length;
+  }, [messages.length]);
+  // Keyboard in/out changes the visible height — keep the latest in view.
+  useEffect(() => { if (atBottomRef.current) toBottom(false); }, [vp.height]);
+  const onScroll = () => {
+    const el = listRef.current;
+    if (el) atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
+
+  const autosize = () => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+  };
+  useEffect(autosize, [text]);
+
+  const submit = () => {
+    const t = text.trim();
+    if (!t) return;
+    onSend(t.slice(0, 2000));
+    setText('');
+    atBottomRef.current = true;
+  };
+
+  const rows = [];
+  messages.forEach((m, i) => {
+    const t = msgTime(m);
+    const prev = messages[i - 1];
+    const next = messages[i + 1];
+    if (!prev || !sameDay(msgTime(prev), t)) rows.push(<div key={`d-${m.id}`} className="ct-day">{chatDayLabel(t)}</div>);
+    const joinsPrev = prev && prev.sender === m.sender && t - msgTime(prev) < 5 * 60000 && sameDay(msgTime(prev), t);
+    const joinsNext = next && next.sender === m.sender && msgTime(next) - t < 5 * 60000 && sameDay(msgTime(next), t);
+    const mine = m.sender === me.id;
+    const who = byId[m.sender];
+    const pending = String(m.id).startsWith('tmp-');
+    rows.push(
+      <div key={m.id} className={`ct-msg ${mine ? 'mine' : 'theirs'} ${joinsPrev ? 'joined' : ''}`}>
+        {!mine && group && <span className="ct-avatar">{joinsNext ? '' : (who?.emoji || '🙂')}</span>}
+        <div className="ct-col">
+          {!mine && group && !joinsPrev && <span className="ct-name">{who?.displayName || 'Jemand'}</span>}
+          <button type="button" className={`ct-bubble ${joinsNext ? 'tail-off' : ''} ${m.failed ? 'failed' : ''} ${pending ? 'pending' : ''}`}
+            onClick={() => setSelected(selected === m.id ? null : m.id)}>
+            <Linkified text={m.text} />
+          </button>
+          {(selected === m.id || !joinsNext || m.failed) && (
+            <span className="ct-meta">
+              {m.failed ? 'Nicht gesendet' : pending ? 'Wird gesendet …' : new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+              {mine && selected === m.id && (
+                <button type="button" className="ct-del" onClick={() => { setSelected(null); onDelete(m.id); }}>Löschen</button>
+              )}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  });
+
+  return createPortal(
+    <div className="ct-screen" style={{ top: vp.top, height: vp.height }}>
+      <header className="ct-head">
+        <button className="ct-back" onClick={onBack} aria-label="Zurück zu den Chats">
+          <ChevronLeft size={26} />
+          {backBadge > 0 ? <span className="ct-back-badge">{backBadge > 99 ? '99+' : backBadge}</span> : <span>Chats</span>}
+        </button>
+        <div className="ct-head-mid">
+          <span className="ct-head-avatar">{avatar}</span>
+          <span className="ct-head-title">{title}</span>
+          {subtitle && <span className="ct-head-sub">{subtitle}</span>}
+        </div>
+        <span className="ct-head-spacer" />
+      </header>
+      <div className="ct-list" ref={listRef} onScroll={onScroll} onClick={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
+        {messages.length === 0 ? (
+          <div className="ct-empty">
+            <div className="ct-empty-emoji">{group ? '👋' : (partner?.emoji || '💬')}</div>
+            <div>{group ? 'Noch nichts los hier. Sag Hallo!' : `Schreib ${partner?.displayName || 'ihm'} was — nur ihr zwei seht das.`}</div>
+          </div>
+        ) : rows}
+      </div>
+      <form className={`ct-composer ${kbOpen ? 'kb' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <textarea
+          ref={inputRef} className="ct-input" rows={1} value={text} maxLength={2000}
+          placeholder={group ? 'Nachricht an alle' : 'Nachricht'}
+          enterKeyHint="send"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
+        />
+        {/* pointerdown preventDefault keeps the keyboard up after sending */}
+        <button type="submit" className="ct-send" disabled={!text.trim()} aria-label="Senden"
+          onPointerDown={(e) => e.preventDefault()}>
+          <Send size={18} />
+        </button>
+      </form>
+    </div>,
+    document.body
+  );
+}
+
+// Bell: personal inbox across all events + host announcement composer.
+function InboxPanel({ items, fresh, usersById, eventNames, currentEventId, admin, onClose, onOpen, onDelete }) {
+  const [composeOpen, setComposeOpen] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const sortable = [...notifications].sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+  const sorted = [...items].sort((a, b) => msgTime(b) - msgTime(a));
+  const isNew = (n) => fresh.has(n.id);
+  const newOnes = sorted.filter(isNew);
+  const older = sorted.filter(n => !isNew(n));
 
   const send = async () => {
     if (text.trim().length < 2) return;
     setBusy(true);
-    try { await sendAnnouncement(eventId, text.trim()); setText(''); setSent(true); setTimeout(() => setSent(false), 2500); }
-    catch (e) { /* surfaced via toast elsewhere */ }
+    try { await sendAnnouncement(currentEventId, text.trim()); setText(''); setSent(true); setTimeout(() => { setSent(false); setComposeOpen(false); }, 1800); }
+    catch (_) { /* best-effort */ }
     finally { setBusy(false); }
+  };
+
+  const Item = ({ n }) => {
+    const who = n.actor ? usersById?.[n.actor] : null;
+    const otherEvent = n.event && n.event !== currentEventId ? eventNames?.[n.event] : null;
+    return (
+      <div className={`ib-item ${isNew(n) ? 'new' : ''}`}>
+        <button className="ib-main" onClick={() => onOpen(n)}>
+          <span className="ib-title">{n.title}</span>
+          {n.body && <span className="ib-body">{n.body}</span>}
+          <span className="ib-meta">
+            {otherEvent && <span className="ib-event">{otherEvent}</span>}
+            {who ? `${who.emoji || ''} ${who.displayName} · ` : ''}{formatNotifTime(n.created)}
+          </span>
+        </button>
+        <button className="ib-del" onClick={() => onDelete(n.id)} aria-label="Entfernen"><X size={15} /></button>
+      </div>
+    );
   };
 
   return createPortal(
     <div className="ww-sheet-overlay" onClick={onClose}>
-      <div className="ww-sheet ww-notif-sheet" onClick={e => e.stopPropagation()}>
-        <div className="ww-sheet-head">
-          <h3><Bell size={16} /> Benachrichtigungen</h3>
+      <div className="ww-sheet ib-sheet" onClick={e => e.stopPropagation()}>
+        <div className="ib-head">
+          <h3>Mitteilungen</h3>
           <button className="ww-icon-btn" onClick={onClose} aria-label="Schließen"><X size={18} /></button>
         </div>
 
-        {admin && (
-          <div className="ww-notif-compose">
-            <label className="ww-label" style={{ marginTop: 0 }}>📢 NACHRICHT AN ALLE</label>
-            <textarea className="ww-textarea" rows={2} maxLength={400} value={text}
-              onChange={e => setText(e.target.value)} placeholder="z.B. Event startet — ab jetzt Wein zählen, gibt Punkte! 🍷" />
-            <button className={`ww-big-cta ${sent ? 'green' : ''} ${text.trim().length >= 2 && !busy ? '' : 'disabled'}`}
-              disabled={text.trim().length < 2 || busy} onClick={send} style={{ marginTop: 8 }}>
-              {sent ? <><Check size={18} /> Verschickt!</> : <>{busy ? <span className="ww-spinner" /> : <Send size={18} />}<span>An alle senden</span></>}
-            </button>
+        {admin && (composeOpen ? (
+          <div className="ib-compose">
+            <textarea className="ww-textarea" rows={2} maxLength={400} value={text} autoFocus
+              onChange={e => setText(e.target.value)} placeholder="z.B. Abendessen um 20 Uhr im Garten 🍝" />
+            <div className="ib-compose-actions">
+              <button className="ww-text-btn" onClick={() => setComposeOpen(false)}>Abbrechen</button>
+              <button className={`ab-pill-btn ${sent ? 'ok' : ''}`} disabled={text.trim().length < 2 || busy} onClick={send}>
+                {sent ? <><Check size={15} /> Verschickt</> : busy ? 'Sendet …' : 'An alle senden'}
+              </button>
+            </div>
           </div>
-        )}
+        ) : (
+          <button className="ib-compose-open" onClick={() => setComposeOpen(true)}>📢 Ansage an alle schicken</button>
+        ))}
 
-        <div className="ww-notif-list">
-          {sortable.length === 0 && <div className="ww-empty">Noch keine Benachrichtigungen 🔔</div>}
-          {sortable.map(n => {
-            const who = n.expand?.createdBy || (n.createdBy ? usersById?.[n.createdBy] : null);
-            return (
-              <div key={n.id} className="ww-notif-item">
-                <button className="ww-notif-main" onClick={() => onOpen(n)}>
-                  <div className="ww-notif-title">{n.title}</div>
-                  {n.body && <div className="ww-notif-body">{n.body}</div>}
-                  <div className="ww-notif-time">{who ? `${who.emoji || ''} ${who.displayName} · ` : ''}{formatNotifTime(n.created)}</div>
-                </button>
-                {admin && <button className="ww-notif-del" onClick={() => onDelete(n.id)} aria-label="Löschen"><Trash2 size={13} /></button>}
-              </div>
-            );
-          })}
+        <div className="ib-list">
+          {sorted.length === 0 && (
+            <div className="ib-empty">
+              <CheckCheck size={30} />
+              <div>Alles erledigt</div>
+              <small>Challenges, Spiele, Ausgaben und Ansagen landen hier. Nachrichten findest du im Chat.</small>
+            </div>
+          )}
+          {newOnes.length > 0 && <div className="ib-section">Neu</div>}
+          {newOnes.map(n => <Item key={n.id} n={n} />)}
+          {older.length > 0 && newOnes.length > 0 && <div className="ib-section">Früher</div>}
+          {older.map(n => <Item key={n.id} n={n} />)}
         </div>
       </div>
     </div>,
@@ -6023,7 +6403,22 @@ function DetailRow({ label, count, pts, bold }) {
 // Profile
 // ============================================================
 
-function ProfileView({ me, onSave, onLogout }) {
+const NOTIF_CATEGORIES = [
+  { k: 'message',   icon: '💬', title: 'Direktnachrichten' },
+  { k: 'group',     icon: '👥', title: 'Gruppenchat' },
+  { k: 'challenge', icon: '🎯', title: 'Challenges', sub: 'Neue Challenges, Abstimmungen, Ergebnisse' },
+  { k: 'game',      icon: '🎤', title: 'Spiele', sub: 'Jeopardy-Runden' },
+  { k: 'money',     icon: '💸', title: 'Kassensturz', sub: 'Neue Ausgaben mit deinem Anteil' },
+  { k: 'event',     icon: '📢', title: 'Event & Ansagen', sub: 'Event startet, Host-Ansagen, Einladungen' },
+];
+
+function ProfileView({ me, onSave, onSavePrefs, onLogout }) {
+  const [prefs, setPrefs] = useState(() => (me.notifPrefs && typeof me.notifPrefs === 'object' ? me.notifPrefs : {}));
+  const togglePref = (k) => {
+    const next = { ...prefs, [k]: prefs[k] === false };
+    setPrefs(next);
+    onSavePrefs?.(next);
+  };
   const [displayName, setDisplayName] = useState(me.displayName || '');
   const [emoji, setEmoji] = useState(me.emoji || EMOJI_AVATARS[0]);
   const [notifPerm, setNotifPerm] = useState(() =>
@@ -6047,7 +6442,7 @@ function ProfileView({ me, onSave, onLogout }) {
           <label className="ww-label" style={{ marginTop: 24 }}><Bell size={12} /> PUSH-BENACHRICHTIGUNGEN</label>
           {notifPerm === 'granted' ? (
             <div className="ww-notif-banner-ok" style={{ marginTop: 6 }}>
-              <Bell size={13} /><span>Erlaubt — du wirst benachrichtigt wenn ein Event startet.</span>
+              <Bell size={13} /><span>Auf diesem Gerät erlaubt.</span>
             </div>
           ) : notifPerm === 'denied' ? (
             <p className="ww-muted" style={{ fontSize: 12 }}>
@@ -6068,6 +6463,26 @@ function ProfileView({ me, onSave, onLogout }) {
           )}
         </>
       )}
+
+      <label className="ww-label" style={{ marginTop: 24 }}>PUSH PRO THEMA</label>
+      <div className="ab-group" style={{ marginTop: 6, marginBottom: 8 }}>
+        {NOTIF_CATEGORIES.map(c => {
+          const on = prefs[c.k] !== false;
+          return (
+            <button key={c.k} className="ab-row" onClick={() => togglePref(c.k)} role="switch" aria-checked={on}>
+              <span className="ab-row-icon">{c.icon}</span>
+              <span className="ab-row-main">
+                <span className="ab-row-title">{c.title}</span>
+                {c.sub && <span className="ab-row-sub">{c.sub}</span>}
+              </span>
+              <span className={`ab-switch-ctl ${on ? 'on' : ''}`} aria-hidden="true"><span /></span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="ww-muted" style={{ fontSize: 13, margin: '0 4px 8px' }}>
+        Ausgeschaltet kommt keine Push mehr — in der Glocke bzw. im Chat landet es trotzdem.
+      </p>
 
       <button className="ww-text-btn" onClick={onLogout}><LogOut size={14} /> Ausloggen</button>
     </div>

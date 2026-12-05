@@ -136,6 +136,61 @@ function logNotif(app, n) {
   } catch (err) { console.log("[notif] log:", err); }
 }
 
+// ---- notify(): the ONE way to tell people something -----------------------
+// Writes a row into each recipient's personal inbox (the bell) and sends a
+// push to those who haven't switched the category off in their profile.
+//   n = { users:[uid], event, category, title, body, url, tag, actor,
+//         inbox: false → push only (chat messages live in the chat, not the bell) }
+// Categories: challenge | message (DMs) | group (group chat) | game | money | event
+// Returns the sendPushToUsers result.
+function pushAllowed(app, uid, category) {
+  try {
+    const s = app.findRecordById("users", uid).getString("notifPrefs");
+    if (!s || s.charAt(0) !== "{") return true;
+    const prefs = JSON.parse(s);
+    return prefs[category] !== false;
+  } catch (_) { return true; }
+}
+
+function notify(app, n) {
+  const seen = {};
+  const users = (Array.isArray(n.users) ? n.users : []).filter((u) => {
+    if (!u || u === n.actor || seen[u]) return false;
+    seen[u] = true; return true;
+  });
+  if (!users.length) return { targeted: 0, reachable: [], sent: 0 };
+
+  if (n.inbox !== false) {
+    let col = null;
+    try { col = app.findCollectionByNameOrId("inbox"); } catch (err) { console.log("[notify] no inbox:", err); }
+    if (col) {
+      for (const uid of users) {
+        try {
+          const rec = new Record(col);
+          rec.set("user", uid);
+          if (n.event) rec.set("event", n.event);
+          rec.set("category", n.category || "event");
+          rec.set("title", String(n.title || "").slice(0, 140));
+          rec.set("body", String(n.body || "").slice(0, 600));
+          rec.set("url", String(n.url || "").slice(0, 300));
+          if (n.actor) rec.set("actor", n.actor);
+          rec.set("read", false);
+          app.save(rec);
+        } catch (err) { console.log("[notify] inbox row:", err); }
+      }
+    }
+  }
+
+  const pushTo = users.filter((u) => pushAllowed(app, u, n.category || "event"));
+  if (!pushTo.length) return { targeted: users.length, reachable: [], sent: 0 };
+  return sendPushToUsers(app, pushTo, {
+    title: n.title || "",
+    body: n.body || "",
+    url: n.url || "/",
+    tag: n.tag || ("n-" + Date.now()),
+  });
+}
+
 // What each participant owes for ONE kitty expense. Mirrors expenseShares()
 // in src/App.jsx (and mcp-server/tools.js) — keep the three in sync.
 // Without a `shares` map this is a plain even split, i.e. the old behaviour.
@@ -161,4 +216,4 @@ function expenseShares(exp) {
   return out;
 }
 
-module.exports = { sendPushToUsers, eventMemberIds, parseArr, logNotif, expenseShares };
+module.exports = { sendPushToUsers, eventMemberIds, parseArr, logNotif, notify, pushAllowed, expenseShares };

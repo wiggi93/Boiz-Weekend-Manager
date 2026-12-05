@@ -35,11 +35,15 @@ Live unter **https://boiz.dr-disco.eu** — als PWA auf dem Handy installierbar.
 - 🎲 **Team-Aufteilung**
 - ⏱️ **Schachuhr**
 
+### Chat
+- 💬 **Gruppenchat** pro Event und **Direktnachrichten** an einzelne Leute, live auf allen Handys
+- Ungelesen-Zähler pro Unterhaltung und am Chat-Tab, Push bei neuen Nachrichten (pro Unterhaltung gebündelt)
+
 ### Benachrichtigungen
-- 🔔 **Web-Push** für Challenges, Event-Start, Jeopardy-Runden, Einladungen, neue Ausgaben, Host-Ansagen
-- 🛎️ **Glocke** mit Verlauf aller Benachrichtigungen — Antippen springt direkt zur richtigen Stelle
-- 📢 **Nachricht an alle** vom Host (Push + E-Mail + Eintrag in der Glocke)
-- 🔴 Ungelesen-Markierungen an Modulen, Tabs und Navigation
+- 🛎️ **Glocke = persönliche Mitteilungen:** Jeder bekommt nur, was ihn betrifft, z. B. „Wie viele Punkte?" beim Voting, „Los geht's" bei der eigenen Challenge oder der eigene Anteil an einer Ausgabe. Antippen springt direkt zur richtigen Stelle.
+- 🔔 **Web-Push** zu jeder Mitteilung. Im Profil lässt sich die Push pro Thema abschalten (Direktnachrichten, Gruppenchat, Challenges, Spiele, Kassensturz, Event & Ansagen). In der Glocke bzw. im Chat landet es trotzdem.
+- 📢 **Ansage an alle** vom Host (Push + E-Mail + Glocke)
+- 🔴 Badge auf dem App-Icon (installierte PWA), Ungelesen-Markierungen an Modulen und Tabs
 
 ## Claude-Anbindung (MCP)
 
@@ -53,7 +57,7 @@ https://boiz-mcp.dr-disco.eu/mcp
 
 Anmeldung erfolgt mit dem normalen Boiz-Account. Der Server hat kein gemeinsames Geheimnis: Jede Person verbindet sich mit ihrem eigenen Login und hat über Claude genau die Rechte, die sie auch in der App hat.
 
-**Tools (19):** Events auflisten, anzeigen, erstellen, ändern, löschen · Module an/aus · Teilnehmer · Jeopardy-Runde starten + Stand · Kassensturz: Ausgabe eintragen, bearbeiten, Stand · Challenge stellen · Wettkämpfe: anlegen, Ergebnis eintragen/löschen, Tabellen · Nachricht an alle · Test-Push an sich selbst
+**Tools (20):** Events auflisten, anzeigen, erstellen, ändern, löschen · Module an/aus · Teilnehmer · Jeopardy-Runde starten + Stand · Kassensturz: Ausgabe eintragen, bearbeiten, Stand · Challenge stellen · Wettkämpfe: anlegen, Ergebnis eintragen/löschen, Tabellen · Chat-Nachricht (Gruppe oder direkt) · Ansage an alle · Test-Push an sich selbst
 
 Events und Personen werden über ihren Namen gefunden, nicht über IDs.
 

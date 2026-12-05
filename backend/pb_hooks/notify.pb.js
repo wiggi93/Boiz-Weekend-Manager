@@ -1,7 +1,7 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 // Host broadcast: send a free-text message to every event member as a push AND
-// drop it into the in-app notification feed. Host/admin only.
+// an entry in everyone's inbox (the bell). Host/admin only.
 routerAdd("POST", "/api/notify/announce", (e) => {
   const data = new DynamicModel({ eventId: "", text: "" });
   e.bindBody(data);
@@ -17,21 +17,10 @@ routerAdd("POST", "/api/notify/announce", (e) => {
     const hostName = (e.auth && e.auth.get("displayName")) || "Host";
     const url = `/?event=${data.eventId}`;
 
-    const members = push.eventMemberIds(e.app, data.eventId, e.auth ? e.auth.id : null);
-    if (members.length) {
-      push.sendPushToUsers(e.app, members, {
-        title: "📢 " + hostName,
-        body: text,
-        url: url,
-        tag: `announce-${data.eventId}-${Date.now()}`,
-      });
-    }
-    push.logNotif(e.app, {
-      event: data.eventId, type: "announcement",
-      title: "📢 Ansage von " + hostName,
-      body: text,
-      url: url,
-      createdBy: e.auth ? e.auth.id : null,
+    const actor = e.auth ? e.auth.id : null;
+    push.notify(e.app, {
+      users: push.eventMemberIds(e.app, data.eventId, actor), event: data.eventId, category: "event", actor,
+      title: "📢 " + hostName, body: text, url, tag: `announce-${data.eventId}-${Date.now()}`,
     });
   } catch (err) { console.log("[notify] announce:", err); }
   return e.json(200, { ok: true });

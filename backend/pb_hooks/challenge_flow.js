@@ -37,7 +37,8 @@ function afterVote(app, vote) {
     chal.set("reward", reward);
     chal.set("status", "open");
     app.save(chal);
-    lib.sendPushToUsers(app, [toUser], {
+    lib.notify(app, {
+      users: [toUser], event: eventId, category: "challenge",
       title: `🎯 Los geht's — ${reward} Punkte`,
       body: `Die Gruppe hat entschieden: „${text}" ist ${reward} Punkte wert. Melde dich, wenn du's geschafft hast.`,
       url, tag: `chal-${chal.id}`,
@@ -57,13 +58,15 @@ function afterVote(app, vote) {
   chal.set("status", result);
   app.save(chal);
   const reward = Number(chal.get("reward")) || 0;
-  lib.sendPushToUsers(app, [toUser], {
+  lib.notify(app, {
+    users: [toUser], event: eventId, category: "challenge",
     title: result === "done" ? `🏆 +${reward} Punkte!` : "❌ Zählt nicht",
     body: result === "done" ? `Die Gruppe sagt: „${text}" geschafft.` : `Die Gruppe sagt: „${text}" zählt nicht.`,
     url, tag: `chal-${chal.id}`,
   });
   if (fromUser && fromUser !== toUser) {
-    lib.sendPushToUsers(app, [fromUser], {
+    lib.notify(app, {
+      users: [fromUser], event: eventId, category: "challenge",
       title: result === "done" ? `✅ ${nameOf(toUser)} hat's geschafft` : `❌ ${nameOf(toUser)} ist gescheitert`,
       body: `„${text}"`,
       url, tag: `chalres-${chal.id}`,
