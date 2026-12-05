@@ -4,9 +4,10 @@ import {
   Beer, Trophy, Users, Settings, Plus, Check, X,
   RotateCcw, Home, Utensils,
   ArrowLeft, LogOut, AlertTriangle, ShieldCheck,
-  Mail, Lock, UserPlus, Shield, KeyRound, Copy, Play, Pause,
+  Mail, Lock, UserPlus, Shield, KeyRound, Play, Pause,
   Hourglass, Eye, EyeOff, Dice5, Trash2, Flag, Crown,
-  ChevronRight, Bell, BellOff, Wrench, Target, Send, Pencil,
+  ChevronRight, ChevronDown, ChevronLeft, Bell, BellOff, Target, Send, Pencil,
+  Gamepad2, LayoutGrid,
 } from 'lucide-react';
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
@@ -30,7 +31,7 @@ import {
   ensurePushSubscription,
   subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
 } from './api.js';
-import { moduleById, TOOL_MODULES, GAME_MODULES } from './modules.js';
+import { moduleById, GAME_MODULES } from './modules.js';
 import { SCHNELLE_FRAGEN } from './schnelleFragenBank.js';
 import { flagEmoji, isFlagsCategory, pickFlagRound } from './flagsBank.js';
 import { pickCompliment } from './compliments.js';
@@ -281,10 +282,11 @@ export default function App() {
   const [notifSeenAt, setNotifSeenAt] = useState('');
   const [allEvents, setAllEvents] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
-  const [view, setView] = useState('home');
-  const [toolOpen, setToolOpen] = useState(null); // open tool id within the Tools tab (lifted so the top-bar back button is context-aware)
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [moduleTab, setModuleTab] = useState('overview');
+  // Event navigation: bottom tab ('start' | 'games' | 'challenges' | 'more'),
+  // the open game inside "Spiele" and the open page inside "Mehr".
+  const [view, setView] = useState('start');
+  const [toolOpen, setToolOpen] = useState(null);
+  const [moduleTab, setModuleTab] = useState(null);
   const [moduleSettingsOpen, setModuleSettingsOpen] = useState(null); // module id or null
   const [challengeJump, setChallengeJump] = useState(null); // challenge id from a challenge push
   const [detailUserId, setDetailUserId] = useState(null);
@@ -335,6 +337,21 @@ export default function App() {
   // Deep links from push notifications: /?event=<id>&goto=challenges|jeopardy|kitty
   // Applied once on boot (cold launch via notification tap) and whenever the
   // already-running app gets a navigate message from the service worker.
+  // One place that knows where every section lives in the tab layout. Used by
+  // deep links (push, bell) and the cards on the start tab.
+  const openSection = useCallback((target, sub = null) => {
+    const MORE = ['kitty', 'polls', 'schedule', 'team_split', 'chessclock', 'crew', 'invite', 'profile', 'settings'];
+    const GAMES = ['competitions', 'jeopardy', 'schnelle_fragen'];
+    if (target === 'challenges') {
+      setView('challenges');
+      if (sub) setChallengeJump(sub);
+    } else if (target === 'games') { setView('games'); setModuleTab(sub || null); }
+    else if (target === 'more') { setView('more'); setToolOpen(sub || null); }
+    else if (GAMES.includes(target)) { setView('games'); setModuleTab(target); }
+    else if (MORE.includes(target)) { setView('more'); setToolOpen(target); }
+    else { setView('start'); }
+  }, []);
+
   const applyDeepLink = useCallback((urlOrSearch) => {
     try {
       const params = typeof urlOrSearch === 'string'
@@ -344,19 +361,13 @@ export default function App() {
       const evId = params.get('event');
       // Event-less admin deep-link (e.g. new-signup push → user management).
       if (!evId) {
-        if (goto === 'users') { setView('users'); return true; }
+        if (goto === 'users') { setCurrentEventId(null); setLobbyView('users'); return true; }
         // Invitation link → land in the lobby list where the invite card shows.
-        if (params.get('invite')) { setCurrentEventId(null); setView('home'); setLobbyView('list'); return true; }
+        if (params.get('invite')) { setCurrentEventId(null); setLobbyView('list'); return true; }
         return false;
       }
       setCurrentEventId(evId);
-      if (goto === 'kitty') { setView('tools'); setToolOpen('kitty'); }
-      else if (goto) {
-        setView('home'); setModuleTab(goto);
-        // Challenge push deep-links straight to a specific challenge.
-        if (goto === 'challenges' && params.get('challenge')) setChallengeJump(params.get('challenge'));
-      }
-      else { setView('home'); setModuleTab('overview'); }
+      openSection(goto, goto === 'challenges' ? params.get('challenge') : null);
       return true;
     } catch { return false; }
   }, []);
@@ -727,14 +738,11 @@ export default function App() {
   // Load global user list when admin opens the USER tab in the lobby
   useEffect(() => { if (lobbyView === 'users') refreshAllUsers(); }, [lobbyView, refreshAllUsers]);
 
-  // Reset module tab if currently active static module gets disabled.
-  // Custom modules (cm-*) aren't in event.modules, they live in their own
-  // collection — leave them alone.
+  // Leave a game that a host just switched off.
   useEffect(() => {
     if (!currentEvent) return;
     const mods = currentEvent.modules || [];
-    if (moduleTab === 'overview' || moduleTab.startsWith('cm-')) return;
-    if (!mods.includes(moduleTab)) setModuleTab('overview');
+    if (moduleTab && !mods.includes(moduleTab)) setModuleTab(null);
   }, [currentEvent, moduleTab]);
 
   // Switching module tabs / bottom-nav views / tools starts you at the top —
@@ -807,10 +815,11 @@ export default function App() {
   // The tab/tool you're currently looking at counts as seen (and keeps being
   // marked seen as fresh activity streams in while you watch).
   useEffect(() => {
-    if (view === 'home' && moduleTab && moduleTab !== 'overview') markSeen(moduleTab);
+    if (view === 'games' && moduleTab) markSeen(moduleTab);
+    if (view === 'challenges') markSeen('challenges');
   }, [view, moduleTab, moduleActivity, markSeen]);
   useEffect(() => {
-    if (view === 'tools' && toolOpen) markSeen(toolOpen);
+    if (view === 'more' && toolOpen) markSeen(toolOpen);
   }, [view, toolOpen, moduleActivity, markSeen]);
 
   // Roll-ups for the bottom nav (when you're NOT on that section). Only count
@@ -820,8 +829,9 @@ export default function App() {
   const gameModuleIds = [
     ...GAME_MODULES.filter(m => (currentEvent?.modules || []).includes(m.id)).map(m => m.id),
   ];
-  const homeUnread = gameModuleIds.some(id => id !== moduleTab && isUnread(id));
-  const toolsUnread = ['kitty', 'polls'].some(id => isUnread(id) && !(view === 'tools' && toolOpen === id));
+  const gamesUnread = gameModuleIds.some(id => id !== 'challenges' && !(view === 'games' && id === moduleTab) && isUnread(id));
+  const challengesUnread = gameModuleIds.includes('challenges') && view !== 'challenges' && isUnread('challenges');
+  const moreUnread = ['kitty', 'polls', 'schedule'].some(id => isUnread(id) && !(view === 'more' && toolOpen === id));
 
   // ---- Handlers ----
   const onLogin = async (email, password) => {
@@ -849,7 +859,7 @@ export default function App() {
   }, []);
   const onLogout = () => {
     logout(); setCurrentEventId(null); setMyMemberships([]);
-    setView('home'); setLobbyView('list'); setAuthView('login');
+    setView('start'); setModuleTab(null); setToolOpen(null); setLobbyView('list'); setAuthView('login');
     showToast('Tschüss 👋');
   };
 
@@ -913,7 +923,7 @@ export default function App() {
 
   const onResetCounters = async () => {
     if (!currentEvent) return;
-    if (!await appConfirm('Alle Wettkampf-Ergebnisse und Bonuspunkte dieses Events löschen?', { title: 'Zurücksetzen?', okLabel: 'ZURÜCKSETZEN' })) return;
+    if (!await appConfirm('Alle Wettkampf-Ergebnisse und Bonuspunkte dieses Events löschen?', { title: 'Zurücksetzen?', okLabel: 'Zurücksetzen' })) return;
     try {
       const ids = matches.map(m => m.id);
       setMatches([]);
@@ -1224,7 +1234,7 @@ export default function App() {
   };
   const onCompetitionDelete = async (id) => {
     const comp = competitions.find(c => c.id === id);
-    if (!await appConfirm(`„${comp?.name || 'Wettkampf'}“ samt allen Ergebnissen löschen?`, { title: 'Wettkampf löschen?', okLabel: 'LÖSCHEN' })) return false;
+    if (!await appConfirm(`„${comp?.name || 'Wettkampf'}“ samt allen Ergebnissen löschen?`, { title: 'Wettkampf löschen?', okLabel: 'Löschen' })) return false;
     setCompetitions(prev => prev.filter(c => c.id !== id));
     setMatches(prev => prev.filter(m => m.competition !== id));
     try { await deleteCompetition(id); showToast('Wettkampf gelöscht'); return true; }
@@ -1254,7 +1264,7 @@ export default function App() {
     }
   };
   const onMatchDelete = async (id) => {
-    if (!await appConfirm('Dieses Ergebnis löschen?', { title: 'Ergebnis löschen?', okLabel: 'LÖSCHEN' })) return;
+    if (!await appConfirm('Dieses Ergebnis löschen?', { title: 'Ergebnis löschen?', okLabel: 'Löschen' })) return;
     const before = matches;
     setMatches(prev => prev.filter(m => m.id !== id));
     try { await deleteMatch(id); }
@@ -1268,7 +1278,6 @@ export default function App() {
   if (resetToken) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
         <ResetPasswordScreen
           token={resetToken}
           onDone={() => { setResetToken(null); try { window.history.replaceState({}, '', window.location.pathname); } catch (_) {} }}
@@ -1283,7 +1292,6 @@ export default function App() {
   if (verifyToken) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
         <VerifyConfirmScreen
           token={verifyToken}
           loggedIn={!!me}
@@ -1299,7 +1307,6 @@ export default function App() {
   if (!me) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
         <AuthScreen
           view={authView} setView={setAuthView}
           onLogin={async (...a) => { const r = await onLogin(...a); setSessionExpired(false); return r; }}
@@ -1315,7 +1322,6 @@ export default function App() {
   if (!me.verified || (!me.approved && me.role !== 'admin')) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
         <OnboardingGate me={me} onLogout={onLogout} onRefresh={refreshAuth} />
         {toast && <Toast toast={toast} />}
         {confirmDlg && <ConfirmDialog {...confirmDlg} />}
@@ -1326,12 +1332,11 @@ export default function App() {
   if (!currentEventId) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
         <Lobby
           me={me} memberships={myMemberships} allEvents={allEvents} allUsers={allUsers}
           view={lobbyView} setView={setLobbyView}
           invites={myInvites} onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite}
-          onPick={(id) => { setCurrentEventId(id); setModuleTab('overview'); }}
+          onPick={(id) => { setCurrentEventId(id); setView('start'); setModuleTab(null); setToolOpen(null); }}
           onJoin={onJoin} onCreate={onCreateEvent} onLogout={onLogout}
           onSaveProfile={onSaveProfile}
           onRefreshAll={refreshAllEvents}
@@ -1415,149 +1420,139 @@ export default function App() {
     />
   ) : null;
 
+  const exitEvent = () => { setCurrentEventId(null); setModuleTab(null); setToolOpen(null); setView('start'); };
+
   if (!currentEvent.active && !admin) {
     return (
       <div className="ww-app">
-        <GrainOverlay />
-        <TopBar me={me} admin={admin} eventName={currentEvent.name}
-          settingsActive={settingsOpen}
-          onToggleSettings={() => setSettingsOpen(v => !v)}
-          notifUnread={notifUnread} onOpenNotifs={openNotifs}
-          onSwitchEvent={() => setCurrentEventId(null)} />
+        <TopBar event={currentEvent} notifUnread={notifUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
         {notifPanel}
         <main className="ww-main">
           <WaitingScreen
             event={currentEvent} onLeave={onLeaveEvent}
             me={me} polls={polls} pollVotes={pollVotes} onVote={onVote}
-            schedule={schedule} scheduleOn={(currentEvent.modules || []).includes('schedule')}
+            schedule={schedule} scheduleOn
           />
         </main>
-        {settingsOpen && (
-          <ModuleSettingsDrawer title="⚙️ Event-Settings" onClose={() => setSettingsOpen(false)}>
-            <NotAllowed onBack={() => setSettingsOpen(false)} />
-          </ModuleSettingsDrawer>
-        )}
         {toast && <Toast toast={toast} />}
         {confirmDlg && <ConfirmDialog {...confirmDlg} />}
       </div>
     );
   }
 
+  const tabs = [
+    { k: 'start', label: 'Start', icon: <Home size={23} /> },
+    { k: 'games', label: 'Spiele', icon: <Gamepad2 size={23} />, dot: gamesUnread },
+    ...(modules.includes('challenges') ? [{ k: 'challenges', label: 'Challenges', icon: <Target size={23} />, dot: challengesUnread }] : []),
+    { k: 'more', label: 'Mehr', icon: <LayoutGrid size={23} />, dot: moreUnread },
+  ];
+  // Tapping the active tab again pops back to that tab's root (iOS behaviour).
+  const selectTab = (k) => {
+    if (k === view) { if (k === 'games') setModuleTab(null); if (k === 'more') setToolOpen(null); }
+    setView(k);
+  };
+
+  let morePage = null;
+  if (view === 'more' && toolOpen) {
+    if (toolOpen === 'crew') morePage = <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    else if (toolOpen === 'schedule') morePage = <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
+    else if (toolOpen === 'kitty') morePage = <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
+    else if (toolOpen === 'polls') morePage = <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
+    else if (toolOpen === 'team_split') morePage = <TeamSplitView event={currentEvent} members={eventMembers} admin={admin} onSaveEvent={onSaveEvent} />;
+    else if (toolOpen === 'chessclock') morePage = <ChessClockView />;
+    else if (toolOpen === 'invite') morePage = <InviteView event={currentEvent} admin={admin} />;
+    else if (toolOpen === 'profile') morePage = <ProfileView me={me} onSave={onSaveProfile} onLogout={onLogout} />;
+    else if (toolOpen === 'settings') morePage = admin
+      ? <EventSettingsView
+          event={currentEvent} me={me} members={eventMembers}
+          onSave={onSaveEvent} onToggleActive={onToggleActive}
+          onToggleModule={onToggleModule}
+          onResetCounters={onResetCounters}
+          onDeleteEvent={async () => {
+            if (!await appConfirm('Event endgültig löschen?', { title: 'Event löschen?' })) return;
+            const id = currentEvent.id;
+            // Close the drawer + leave the event UI first so a stale
+            // currentEvent can't crash the settings view mid-delete.
+            setToolOpen(null);
+            try {
+              await deleteEvent(id);
+              setCurrentEventId(null);
+              await refreshMemberships();
+              showToast('Event gelöscht');
+            } catch (e) {
+              showToast(`Löschen fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`);
+            }
+          }}
+          onKickMember={async (memberId) => {
+            if (!await appConfirm('User wirklich aus diesem Event entfernen?', { title: 'Aus Event entfernen?' })) return;
+            try { await kickMember(memberId); showToast('Aus Event entfernt'); }
+            catch (e) { showToast('Konnte nicht entfernen 😬'); }
+          }}
+          onToggleEventHost={async (userId, makeHost) => {
+            const cur = Array.isArray(currentEvent.hostUsers) ? currentEvent.hostUsers : [];
+            const next = makeHost
+              ? [...new Set([...cur, userId])]
+              : cur.filter(id => id !== userId);
+            const nextEv = { ...currentEvent, hostUsers: next };
+            eventRef.current = nextEv; setCurrentEvent(nextEv);
+            try {
+              await updateEvent(currentEvent.id, { hostUsers: next });
+              showToast(makeHost ? 'Zum Event-Host gemacht 👑' : 'Event-Host-Rolle entzogen');
+            } catch (e) {
+              showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+              refreshCurrentEvent();
+            }
+          }}
+        />
+      : <NotAllowed onBack={() => setToolOpen(null)} />;
+  }
+
   return (
     <div className="ww-app">
-      <GrainOverlay />
-      <TopBar
-        me={me} admin={admin} eventName={currentEvent.name} active={currentEvent.active}
-        settingsActive={settingsOpen}
-        backToTools={view === 'tools' && !!toolOpen}
-        notifUnread={notifUnread} onOpenNotifs={openNotifs}
-        onToggleSettings={() => setSettingsOpen(v => !v)}
-        onSwitchEvent={() => {
-          // Context-aware back: inside an open tool, go back to the tool list
-          // first instead of leaving the whole event.
-          if (view === 'tools' && toolOpen) setToolOpen(null);
-          else setCurrentEventId(null);
-        }}
-      />
+      <TopBar event={currentEvent} notifUnread={notifUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
       {notifPanel}
       <main className="ww-main">
-        {view === 'home' && (
-          <HomeView
-            me={me} admin={admin} event={currentEvent}
-            members={eventMembers} statsMap={statsMap}
+        {view === 'start' && (
+          <StartView
+            me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
+            competitions={competitions} matches={matches} jeopardy={jeopardy}
+            challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
+            kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
+            onGo={openSection} onShowUserDetail={setDetailUserId}
+          />
+        )}
+        {view === 'games' && (
+          <GamesView
+            me={me} admin={admin} event={currentEvent} members={eventMembers}
+            modules={modules} moduleTab={moduleTab} setModuleTab={setModuleTab}
+            onToggleModule={onToggleModule} isUnread={isUnread}
             competitions={competitions} matches={matches}
             onCompetitionCreate={onCompetitionCreate} onCompetitionPatch={onCompetitionPatch} onCompetitionDelete={onCompetitionDelete}
             onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
             jeopardy={jeopardy} onJeopardyPatch={onJeopardyPatch} onJeopardyGenerate={onJeopardyGenerate} onJeopardyRegenerate={onJeopardyRegenerate}
-            kitty={kitty} onKittyPatch={onKittyPatch}
             schnelleFragen={schnelleFragen} onSchnellePatch={onSchnellePatch}
-            schedule={schedule} onSchedulePatch={onSchedulePatch}
-            challenges={challenges}
-            challengeVotes={challengeVotes}
-            challengeEntries={challengeEntries}
-            onChallengeCreate={onChallengeCreate}
-            onChallengeResolve={onChallengeResolve}
-            onChallengeDelete={onChallengeDelete}
-            onChallengeVote={onChallengeVote}
-            onChallengePhoto={onChallengePhoto}
-            onEntryResolve={onEntryResolve}
-            onEntryPhoto={onEntryPhoto}
-            modules={modules}
-            onToggleModule={onToggleModule}
-            moduleTab={moduleTab} setModuleTab={setModuleTab}
             moduleSettingsOpen={moduleSettingsOpen} setModuleSettingsOpen={setModuleSettingsOpen}
-            onSaveEvent={onSaveEvent}
-            onShowUserDetail={setDetailUserId}
-            isUnread={isUnread}
-            challengeJump={challengeJump}
-            onChallengeJumpDone={() => setChallengeJump(null)}
           />
         )}
-        {view === 'crew' && (
-          <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />
+        {view === 'challenges' && modules.includes('challenges') && (
+          <div className="ab-page">
+            <PageHeader title="Challenges" />
+            <ChallengesView
+              me={me} admin={admin} members={eventMembers} challenges={challenges} votes={challengeVotes} entries={challengeEntries}
+              onCreate={onChallengeCreate} onResolve={onChallengeResolve} onDelete={onChallengeDelete} onVote={onChallengeVote} onPhoto={onChallengePhoto}
+              onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto}
+              jump={challengeJump} onJumpDone={() => setChallengeJump(null)}
+            />
+          </div>
         )}
-        {view === 'tools' && (
-          <ToolsView
-            me={me} admin={admin} event={currentEvent} members={eventMembers}
-            kitty={kitty} onKittyPatch={onKittyPatch}
-            onSaveEvent={onSaveEvent}
-            polls={polls} pollVotes={pollVotes}
-            onPollCreate={onPollCreate} onPollUpdate={onPollUpdate}
-            onPollDelete={onPollDelete} onVote={onVote}
-            open={toolOpen} setOpen={setToolOpen}
-            isUnread={isUnread}
-          />
+        {view === 'more' && (
+          <MoreView me={me} admin={admin} members={eventMembers} open={toolOpen} setOpen={setToolOpen}
+            isUnread={isUnread} onSwitchEvent={exitEvent} onLogout={onLogout}>
+            {morePage}
+          </MoreView>
         )}
       </main>
-      <BottomNav view={view} setView={(v) => { setToolOpen(null); setView(v); }} homeUnread={homeUnread} toolsUnread={toolsUnread} />
-      {settingsOpen && (
-        <ModuleSettingsDrawer title="⚙️ Event-Settings" onClose={() => setSettingsOpen(false)}>
-          {admin
-            ? <EventSettingsView
-                event={currentEvent} me={me} members={eventMembers}
-                onSave={onSaveEvent} onToggleActive={onToggleActive}
-                onToggleModule={onToggleModule}
-                onResetCounters={onResetCounters}
-                onDeleteEvent={async () => {
-                  if (!await appConfirm('Event endgültig löschen?', { title: 'Event löschen?' })) return;
-                  const id = currentEvent.id;
-                  // Close the drawer + leave the event UI first so a stale
-                  // currentEvent can't crash the settings view mid-delete.
-                  setSettingsOpen(false);
-                  try {
-                    await deleteEvent(id);
-                    setCurrentEventId(null);
-                    await refreshMemberships();
-                    showToast('Event gelöscht');
-                  } catch (e) {
-                    showToast(`Löschen fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`);
-                  }
-                }}
-                onKickMember={async (memberId) => {
-                  if (!await appConfirm('User wirklich aus diesem Event entfernen?', { title: 'Aus Event entfernen?' })) return;
-                  try { await kickMember(memberId); showToast('Aus Event entfernt'); }
-                  catch (e) { showToast('Konnte nicht entfernen 😬'); }
-                }}
-                onToggleEventHost={async (userId, makeHost) => {
-                  const cur = Array.isArray(currentEvent.hostUsers) ? currentEvent.hostUsers : [];
-                  const next = makeHost
-                    ? [...new Set([...cur, userId])]
-                    : cur.filter(id => id !== userId);
-                  const nextEv = { ...currentEvent, hostUsers: next };
-                  eventRef.current = nextEv; setCurrentEvent(nextEv);
-                  try {
-                    await updateEvent(currentEvent.id, { hostUsers: next });
-                    showToast(makeHost ? 'Zum Event-Host gemacht 👑' : 'Event-Host-Rolle entzogen');
-                  } catch (e) {
-                    showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
-                    refreshCurrentEvent();
-                  }
-                }}
-              />
-            : <NotAllowed onBack={() => setSettingsOpen(false)} />
-          }
-        </ModuleSettingsDrawer>
-      )}
+      <TabBar view={view} onSelect={selectTab} tabs={tabs} />
       {detailUserId && (
         <UserDetailDrawer
           user={(eventMembers.find(m => m.expand?.user?.id === detailUserId) || {}).expand?.user}
@@ -1644,7 +1639,7 @@ function OnboardingGate({ me, onLogout, onRefresh }) {
           <>
             {msg && <div className={msg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'}>{msg}</div>}
             <button className="ww-big-cta" onClick={resend} disabled={busy} style={{ marginTop: 8 }}>
-              {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>MAIL ERNEUT SENDEN</span>
+              {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>Mail erneut senden</span>
             </button>
           </>
         )}
@@ -1686,7 +1681,7 @@ function ResetPasswordScreen({ token, onDone }) {
           <div className="ww-pending-emoji">✅</div>
           <h2 className="ww-pending-title">Passwort geändert!</h2>
           <p className="ww-pending-text">Log dich jetzt mit deinem neuen Passwort ein.</p>
-          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>ZUM LOGIN</span></button>
+          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>Zum Login</span></button>
         </div>
       </div>
     );
@@ -1705,7 +1700,7 @@ function ResetPasswordScreen({ token, onDone }) {
         {pw2 && pw !== pw2 && <div className="ww-err" style={{ marginTop: 6 }}>Passwörter stimmen nicht überein.</div>}
         {err && <div className="ww-err" style={{ marginTop: 6 }}>{err}</div>}
         <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy} style={{ marginTop: 10 }}>
-          {busy ? <span className="ww-spinner" /> : <Check size={18} />}<span>PASSWORT SPEICHERN</span>
+          {busy ? <span className="ww-spinner" /> : <Check size={18} />}<span>Passwort speichern</span>
         </button>
         <button className="ww-text-btn" onClick={onDone}>Abbrechen</button>
       </div>
@@ -1745,7 +1740,7 @@ function VerifyConfirmScreen({ token, loggedIn, onRefresh, onDone }) {
               ? 'Geschafft — sobald auch die Admin-Freigabe da ist, geht’s automatisch los.'
               : 'Du kannst dich jetzt einloggen.'}
           </p>
-          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>WEITER</span></button>
+          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>Weiter</span></button>
         </>)}
         {state === 'err' && (<>
           <div className="ww-pending-emoji">⚠️</div>
@@ -1754,7 +1749,7 @@ function VerifyConfirmScreen({ token, loggedIn, onRefresh, onDone }) {
             Der Bestätigungslink ist abgelaufen oder wurde schon benutzt. Log dich
             ein und fordere im nächsten Schritt eine neue Mail an.
           </p>
-          <button className="ww-big-cta" onClick={onDone}><span>WEITER</span></button>
+          <button className="ww-big-cta" onClick={onDone}><span>Weiter</span></button>
         </>)}
       </div>
     </div>
@@ -1779,8 +1774,8 @@ function AuthScreen({ view, setView, onLogin, onRegister, sessionExpired }) {
           </p>
         </div>
         <div className="ww-auth-tabs">
-          <button className={`ww-auth-tab ${view === 'login' ? 'active' : ''}`} onClick={() => setView('login')}>LOGIN</button>
-          <button className={`ww-auth-tab ${view === 'register' ? 'active' : ''}`} onClick={() => setView('register')}>NEU HIER</button>
+          <button className={`ww-auth-tab ${view === 'login' ? 'active' : ''}`} onClick={() => setView('login')}>Login</button>
+          <button className={`ww-auth-tab ${view === 'register' ? 'active' : ''}`} onClick={() => setView('register')}>Neu hier</button>
         </div>
       </div>
       <div className="ww-auth-scroll">
@@ -1831,7 +1826,7 @@ function LoginForm({ onSubmit }) {
         <input className="ww-input" type="email" autoComplete="email" placeholder="deine@email.de" value={email} onChange={e => setEmail(e.target.value)} />
         {resetMsg && <div className={resetMsg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'} style={{ marginTop: 8 }}>{resetMsg}</div>}
         <button className={`ww-big-cta ${email.includes('@') && !busy ? '' : 'disabled'}`} onClick={doReset} disabled={!email.includes('@') || busy}>
-          {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>RESET-LINK SENDEN</span>
+          {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>Reset-Link senden</span>
         </button>
         <button className="ww-text-btn" onClick={() => { setResetMode(false); setResetMsg(''); }}>
           <ArrowLeft size={14} /> zurück zum Login
@@ -1848,7 +1843,7 @@ function LoginForm({ onSubmit }) {
       <input className="ww-input" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
-        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'EINLOGGEN…' : 'EINLOGGEN'}</span>
+        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'Einloggen…' : 'Einloggen'}</span>
       </button>
       <button className="ww-text-btn" onClick={() => { setResetMode(true); setErr(''); }} style={{ color: 'var(--muted)' }}>
         Passwort vergessen?
@@ -1902,7 +1897,7 @@ function RegisterForm({ onSubmit, onGoLogin }) {
         </p>
         {resendMsg && <div className={resendMsg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'} style={{ marginTop: 4 }}>{resendMsg}</div>}
         <button className="ww-big-cta" onClick={onGoLogin} style={{ marginTop: 12 }}>
-          <Check size={18} /><span>ZUM LOGIN</span>
+          <Check size={18} /><span>Zum Login</span>
         </button>
         <button className="ww-text-btn" onClick={resend}>Mail erneut senden</button>
       </div>
@@ -1920,7 +1915,7 @@ function RegisterForm({ onSubmit, onGoLogin }) {
       <EmojiAvatarPicker value={emoji} onPick={setEmoji} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
-        {busy ? <span className="ww-spinner" /> : <UserPlus size={20} />}<span>{busy ? 'ERSTELLE…' : 'SQUAD BEITRETEN'}</span>
+        {busy ? <span className="ww-spinner" /> : <UserPlus size={20} />}<span>{busy ? 'Erstelle…' : 'Account erstellen'}</span>
       </button>
     </div>
   );
@@ -1958,11 +1953,11 @@ function Lobby({
         </div>
         {!onProfile && (
           <div className="ww-auth-tabs">
-            <button className={`ww-auth-tab ${view === 'list' ? 'active' : ''}`} onClick={() => setView('list')}>MEINE</button>
-            <button className={`ww-auth-tab ${view === 'join' ? 'active' : ''}`} onClick={() => setView('join')}>JOIN</button>
+            <button className={`ww-auth-tab ${view === 'list' ? 'active' : ''}`} onClick={() => setView('list')}>Meine</button>
+            <button className={`ww-auth-tab ${view === 'join' ? 'active' : ''}`} onClick={() => setView('join')}>Beitreten</button>
             {canCreate && <button className={`ww-auth-tab ${view === 'create' ? 'active' : ''}`} onClick={() => setView('create')}>NEU</button>}
-            {siteAdmin && <button className={`ww-auth-tab ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>ALLE</button>}
-            {siteAdmin && <button className={`ww-auth-tab ${view === 'users' ? 'active' : ''}`} onClick={() => setView('users')}>USER</button>}
+            {siteAdmin && <button className={`ww-auth-tab ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>Alle</button>}
+            {siteAdmin && <button className={`ww-auth-tab ${view === 'users' ? 'active' : ''}`} onClick={() => setView('users')}>User</button>}
           </div>
         )}
       </div>
@@ -2107,7 +2102,7 @@ function JoinForm({ onSubmit }) {
       />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${code.length === 6 && !busy ? '' : 'disabled'}`} onClick={submit} disabled={code.length !== 6 || busy}>
-        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'JOINEN…' : 'JOIN'}</span>
+        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'Trete bei…' : 'Beitreten'}</span>
       </button>
     </div>
   );
@@ -2191,7 +2186,7 @@ function CreateEventForm({ onSubmit }) {
 
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
-        {busy ? <span className="ww-spinner" /> : <Plus size={20} />}<span>{busy ? 'ERSTELLE…' : 'EVENT ERSTELLEN'}</span>
+        {busy ? <span className="ww-spinner" /> : <Plus size={20} />}<span>{busy ? 'Erstelle…' : 'Event erstellen'}</span>
       </button>
     </div>
   );
@@ -2223,48 +2218,371 @@ function AdminAllEvents({ events, onPick, onDelete, onToggleActive }) {
 }
 
 // ============================================================
-// Top bar
+// App shell: top bar, page header, tab bar
 // ============================================================
 
-function TopBar({ me, admin, eventName, active, settingsActive, backToTools, onToggleSettings, onSwitchEvent, notifUnread = 0, onOpenNotifs }) {
+function TopBar({ event, notifUnread = 0, onOpenNotifs, onSwitchEvent }) {
   return (
-    <header className="ww-topbar">
-      <div className="ww-topbar-left">
-        <button
-          className="ww-icon-btn"
-          onClick={onSwitchEvent}
-          aria-label={backToTools ? 'Zurück zu den Werkzeugen' : 'Andere Events'}
-          title={backToTools ? 'Zurück zu den Werkzeugen' : 'Andere Events'}
-        >
-          <ArrowLeft size={16} />
+    <header className="ab-top">
+      <button className="ab-switch" onClick={onSwitchEvent} aria-label="Event wechseln">
+        <span className="ab-switch-name">{event.name}</span>
+        <ChevronDown size={16} className="ab-switch-chev" />
+      </button>
+      <div className="ab-top-right">
+        {event.active === false && <span className="ab-chip pause"><Pause size={10} /> Pausiert</span>}
+        <button className="ab-iconbtn" onClick={onOpenNotifs}
+          aria-label={notifUnread ? `${notifUnread} neue Benachrichtigungen` : 'Benachrichtigungen'}>
+          <Bell size={21} />
+          {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
         </button>
-        <div className="ww-me-block">
-          <div className="ww-me-hi">{me.emoji || '🍺'} {(me.displayName || me.email).toUpperCase()}</div>
-          <div className="ww-me-name">
-            {eventName}
-            {active === false && <span className="ww-pause-badge"><Pause size={9} /> PAUSE</span>}
-            {admin && <span className="ww-admin-badge"><ShieldCheck size={10} /> HOST</span>}
-          </div>
-        </div>
-      </div>
-      <div className="ww-topbar-right">
-        <button className="ww-icon-btn ww-bell" onClick={onOpenNotifs} aria-label="Benachrichtigungen" title="Benachrichtigungen">
-          <Bell size={18} />
-          {notifUnread > 0 && <span className="ww-bell-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
-        </button>
-        {admin && (
-          <button
-            className={`ww-icon-btn ${settingsActive ? 'active' : ''}`}
-            onClick={onToggleSettings}
-            aria-label={settingsActive ? 'Settings schließen' : 'Settings öffnen'}
-            aria-pressed={settingsActive}
-            title={settingsActive ? 'Zurück zum Event' : 'Event-Settings'}
-          >
-            <Settings size={18} />
-          </button>
-        )}
       </div>
     </header>
+  );
+}
+
+// iOS-style large title, with an optional back link above it.
+function PageHeader({ title, subtitle, back, onBack, right }) {
+  return (
+    <div className="ab-page-head">
+      {back && (
+        <button className="ab-back" onClick={onBack}><ChevronLeft size={22} /><span>{back}</span></button>
+      )}
+      <div className="ab-page-row">
+        <h1 className="ab-title">{title}</h1>
+        {right}
+      </div>
+      {subtitle && <div className="ab-subtitle">{subtitle}</div>}
+    </div>
+  );
+}
+
+function TabBar({ view, onSelect, tabs }) {
+  return (
+    <nav className="ab-tabbar" aria-label="Navigation">
+      {tabs.map(t => (
+        <button key={t.k} className={`ab-tab ${view === t.k ? 'active' : ''}`} onClick={() => onSelect(t.k)}
+          aria-current={view === t.k ? 'page' : undefined}>
+          <span className="ab-tab-icon">
+            {t.icon}
+            {t.badge > 0 && <span className="ab-tab-badge">{t.badge > 9 ? '9+' : t.badge}</span>}
+            {!t.badge && t.dot && view !== t.k && <span className="ab-tab-dot" aria-label="Neu" />}
+          </span>
+          <span className="ab-tab-label">{t.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+// A row in an iOS-style grouped list.
+function ListRow({ icon, title, sub, value, onClick, danger, dot, chevron = true }) {
+  return (
+    <button className={`ab-row ${danger ? 'danger' : ''}`} onClick={onClick}>
+      {icon && <span className="ab-row-icon">{icon}</span>}
+      <span className="ab-row-main">
+        <span className="ab-row-title">{title}</span>
+        {sub && <span className="ab-row-sub">{sub}</span>}
+      </span>
+      {value != null && <span className="ab-row-value">{value}</span>}
+      {dot && <span className="ab-row-dot" aria-label="Neu" />}
+      {chevron && <ChevronRight size={18} className="ab-row-chev" />}
+    </button>
+  );
+}
+
+const greeting = () => {
+  const h = new Date().getHours();
+  if (h < 5) return 'Noch wach';
+  if (h < 11) return 'Moin';
+  if (h < 18) return 'Servus';
+  return 'Na';
+};
+
+const fmtEur = (n) => `${(Math.round(n * 100) / 100).toFixed(2).replace('.', ',')} €`;
+
+// Next upcoming schedule entry (today or later), or null.
+function nextScheduleEntry(schedule) {
+  const list = Array.isArray(schedule?.entries) ? schedule.entries : [];
+  const now = new Date();
+  const today = localISODay(now);
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  return list
+    .filter(e => e.day && (e.day > today || (e.day === today && (!e.time || e.time >= hhmm))))
+    .sort((a, b) => (a.day || '').localeCompare(b.day || '') || (a.time || '').localeCompare(b.time || ''))[0] || null;
+}
+
+// ============================================================
+// Start tab: what needs me right now + the standings
+// ============================================================
+
+function StartView({
+  me, event, members, statsMap, competitions, matches, jeopardy,
+  challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
+  onGo, onShowUserDetail,
+}) {
+  const usersById = useMemo(() => {
+    const m = {};
+    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
+    return m;
+  }, [members]);
+  const nm = (id) => usersById[id]?.displayName || 'Jemand';
+
+  const cards = useMemo(() => {
+    const out = [];
+    if (modules.includes('challenges')) {
+      const mine = challenges.filter(c => !c.group && c.toUser === me.id && c.status !== 'done' && c.status !== 'failed');
+      const myEntries = challengeEntries.filter(en => en.user === me.id && (en.status || 'pending') === 'pending');
+      const n = mine.length + myEntries.length;
+      if (n) {
+        const first = mine[0];
+        out.push({
+          key: 'chal-mine', icon: '🎯', tone: 'accent',
+          title: n === 1 ? 'Eine Challenge wartet auf dich' : `${n} Challenges warten auf dich`,
+          sub: first ? `${nm(first.fromUser)}: ${first.text}` : 'Gruppen-Challenge',
+          go: ['challenges', first?.id || myEntries[0]?.challenge],
+        });
+      }
+      const voted = (cid, phase) => challengeVotes.some(v => v.challenge === cid && v.voter === me.id && v.phase === phase);
+      const pending = challenges.filter(c => !c.group && !c.secret && c.toUser !== me.id
+        && ((c.status === 'voting' && !voted(c.id, 'points')) || (c.status === 'judging' && !voted(c.id, 'done'))));
+      if (pending.length) {
+        const c = pending[0];
+        out.push({
+          key: 'chal-vote', icon: '🗳️',
+          title: pending.length === 1 ? 'Deine Stimme fehlt' : `${pending.length} Abstimmungen warten`,
+          sub: c.status === 'voting' ? `Wie viele Punkte für ${nm(c.toUser)}?` : `Hat ${nm(c.toUser)} es geschafft?`,
+          go: ['challenges', c.id],
+        });
+      }
+    }
+    if (modules.includes('jeopardy')) {
+      const rs = jeopardy?.rounds || [];
+      const last = rs[rs.length - 1];
+      if (last && !last.finishedAt) {
+        out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['games', 'jeopardy'] });
+      }
+    }
+    const openPolls = polls.filter(p => !p.closed && !pollVotes.some(v => v.poll === p.id && v.user === me.id));
+    if (openPolls.length) {
+      out.push({
+        key: 'poll', icon: '📊',
+        title: openPolls.length === 1 ? 'Neue Umfrage' : `${openPolls.length} offene Umfragen`,
+        sub: openPolls[0].question, go: ['more', 'polls'],
+      });
+    }
+    const users = members.map(m => m.expand?.user).filter(Boolean);
+    const ext = (Array.isArray(kitty?.externals) ? kitty.externals : []).map(x => ({ id: x.id }));
+    const txs = kittySettlement(kitty?.expenses || [], [...users, ...ext]);
+    const owe = txs.filter(t => t.from === me.id).reduce((s, t) => s + t.amount, 0);
+    const get = txs.filter(t => t.to === me.id).reduce((s, t) => s + t.amount, 0);
+    if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['more', 'kitty'] });
+    else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['more', 'kitty'] });
+    return out;
+  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, polls, pollVotes, kitty, members, usersById]);
+
+  const next = nextScheduleEntry(schedule);
+
+  return (
+    <div className="ab-page">
+      <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} subtitle={formatEventDates(event)} />
+
+      {cards.length > 0 && (
+        <section className="ab-section">
+          <div className="ab-section-title">Für dich</div>
+          <div className="ab-cards">
+            {cards.map(c => (
+              <button key={c.key} className={`ab-card ${c.tone || ''}`} onClick={() => onGo(...c.go)}>
+                <span className="ab-card-icon">{c.icon}</span>
+                <span className="ab-card-main">
+                  <span className="ab-card-title">{c.title}</span>
+                  {c.sub && <span className="ab-card-sub">{c.sub}</span>}
+                </span>
+                <ChevronRight size={18} className="ab-row-chev" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {next && (
+        <section className="ab-section">
+          <div className="ab-section-title">Als Nächstes</div>
+          <button className="ab-card" onClick={() => onGo('more', 'schedule')}>
+            <span className="ab-card-icon time">
+              <b>{next.time || '—'}</b>
+              <small>{next.day === localISODay(new Date()) ? 'heute' : formatScheduleDay(next.day).split(',')[0]}</small>
+            </span>
+            <span className="ab-card-main">
+              <span className="ab-card-title">{next.title}</span>
+              {next.location && <span className="ab-card-sub">📍 {next.location}</span>}
+            </span>
+            <ChevronRight size={18} className="ab-row-chev" />
+          </button>
+        </section>
+      )}
+
+      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
+    </div>
+  );
+}
+
+// ============================================================
+// Spiele tab: list of the event's games → one game full-screen
+// ============================================================
+
+function GamesView({
+  me, admin, event, members, modules, moduleTab, setModuleTab, onToggleModule, isUnread = () => false,
+  competitions, matches, onCompetitionCreate, onCompetitionPatch, onCompetitionDelete, onMatchSave, onMatchDelete,
+  jeopardy, onJeopardyPatch, onJeopardyGenerate, onJeopardyRegenerate,
+  schnelleFragen, onSchnellePatch,
+  moduleSettingsOpen, setModuleSettingsOpen,
+}) {
+  const [manageOpen, setManageOpen] = useState(false);
+  const games = GAME_MODULES.filter(m => m.id !== 'challenges' && m.available && modules.includes(m.id));
+  const open = moduleTab ? moduleById(moduleTab) : null;
+
+  const statusOf = (id) => {
+    if (id === 'competitions') {
+      if (!competitions.length) return 'Beer Pong, Padel, Darts & Co.';
+      return `${competitions.length} ${competitions.length === 1 ? 'Wettkampf' : 'Wettkämpfe'} · ${matches.length} ${matches.length === 1 ? 'Ergebnis' : 'Ergebnisse'}`;
+    }
+    if (id === 'jeopardy') {
+      const rs = jeopardy?.rounds || [];
+      const last = rs[rs.length - 1];
+      if (last && !last.finishedAt) return `🔴 Runde ${rs.length} läuft`;
+      return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
+    }
+    if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    return '';
+  };
+
+  const settingsDrawer = moduleSettingsOpen === 'jeopardy' && admin && (
+    <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
+      <JeopardyLiveSettings jeopardy={jeopardy} members={members} onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate} />
+    </ModuleSettingsDrawer>
+  );
+
+  if (open && modules.includes(open.id)) {
+    return (
+      <div className="ab-page">
+        <PageHeader back="Spiele" onBack={() => setModuleTab(null)} title={`${open.icon} ${open.name}`} />
+        {open.id === 'competitions' && (
+          <CompetitionsView
+            me={me} admin={admin} members={members}
+            competitions={competitions} matches={matches}
+            onCreate={onCompetitionCreate} onPatch={onCompetitionPatch} onDelete={onCompetitionDelete}
+            onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
+          />
+        )}
+        {open.id === 'jeopardy' && (
+          <JeopardyView
+            me={me} jeopardy={jeopardy} members={members} admin={admin} active={event.active}
+            onPatch={onJeopardyPatch} onJeopardyRegenerate={onJeopardyRegenerate}
+            onOpenSettings={() => setModuleSettingsOpen('jeopardy')}
+          />
+        )}
+        {open.id === 'schnelle_fragen' && <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />}
+        {settingsDrawer}
+      </div>
+    );
+  }
+
+  return (
+    <div className="ab-page">
+      <PageHeader title="Spiele" right={admin && (
+        <button className="ab-pill-btn" onClick={() => setManageOpen(true)}>Verwalten</button>
+      )} />
+      {games.length === 0 ? (
+        <div className="ab-empty">
+          <div className="ab-empty-emoji">🎲</div>
+          <h3>Noch keine Spiele an</h3>
+          <p>{admin ? 'Tippe oben auf „Verwalten“ und schalte Wettkämpfe, Jeopardy oder 5 Schnelle ein.' : 'Der Host hat noch keine Spiele eingeschaltet.'}</p>
+        </div>
+      ) : (
+        <div className="ab-game-list">
+          {games.map(g => (
+            <button key={g.id} className="ab-game" onClick={() => setModuleTab(g.id)}>
+              <span className="ab-game-icon">{g.icon}</span>
+              <span className="ab-card-main">
+                <span className="ab-game-name">{g.name}</span>
+                <span className="ab-card-sub">{statusOf(g.id)}</span>
+              </span>
+              {isUnread(g.id) && <span className="ab-row-dot" aria-label="Neu" />}
+              <ChevronRight size={18} className="ab-row-chev" />
+            </button>
+          ))}
+        </div>
+      )}
+
+      {manageOpen && admin && (
+        <ModuleSettingsDrawer title="Spiele verwalten" onClose={() => setManageOpen(false)}>
+          <p className="ww-muted" style={{ fontSize: 14, marginTop: 0 }}>
+            Gilt für alle. Ausgeschaltete Spiele verschwinden, ihre Punkte bleiben erhalten.
+          </p>
+          <div className="ab-group">
+            {GAME_MODULES.filter(m => m.available).map(m => {
+              const on = modules.includes(m.id);
+              return (
+                <button key={m.id} className="ab-row" onClick={() => onToggleModule(m.id)} role="switch" aria-checked={on}>
+                  <span className="ab-row-icon">{m.icon}</span>
+                  <span className="ab-row-main"><span className="ab-row-title">{m.name}</span></span>
+                  <span className={`ab-switch-ctl ${on ? 'on' : ''}`} aria-hidden="true"><span /></span>
+                </button>
+              );
+            })}
+          </div>
+        </ModuleSettingsDrawer>
+      )}
+      {settingsDrawer}
+    </div>
+  );
+}
+
+// ============================================================
+// Mehr tab: crew, tools, invite, profile, settings
+// ============================================================
+
+const MORE_TITLES = {
+  crew: 'Crew', schedule: 'Programm', kitty: 'Kassensturz', polls: 'Umfragen',
+  team_split: 'Teams auslosen', chessclock: 'Schachuhr', invite: 'Leute einladen',
+  profile: 'Profil', settings: 'Event-Einstellungen',
+};
+
+function MoreView({ me, admin, members, open, setOpen, isUnread = () => false, onSwitchEvent, onLogout, children }) {
+  if (open) {
+    return (
+      <div className="ab-page">
+        <PageHeader back="Mehr" onBack={() => setOpen(null)} title={MORE_TITLES[open] || ''} />
+        {children}
+      </div>
+    );
+  }
+  const tool = (id) => moduleById(id) || {};
+  return (
+    <div className="ab-page">
+      <PageHeader title="Mehr" />
+      <div className="ab-group">
+        <ListRow icon={<span className="ab-row-avatar">{me.emoji || '🍺'}</span>} title={me.displayName || me.email} sub="Profil, Avatar, Wünsche" onClick={() => setOpen('profile')} />
+      </div>
+
+      <div className="ab-section-title">Event</div>
+      <div className="ab-group">
+        <ListRow icon="👥" title="Crew" value={members.length} onClick={() => setOpen('crew')} />
+        {['schedule', 'kitty', 'polls', 'team_split', 'chessclock'].map(id => (
+          <ListRow key={id} icon={tool(id).icon} title={MORE_TITLES[id]} dot={isUnread(id)} onClick={() => setOpen(id)} />
+        ))}
+      </div>
+
+      <div className="ab-group">
+        <ListRow icon="✉️" title="Leute einladen" sub="Join-Code teilen" onClick={() => setOpen('invite')} />
+        {admin && <ListRow icon="⚙️" title="Event-Einstellungen" sub="Live schalten, Hosts, Ansagen" onClick={() => setOpen('settings')} />}
+      </div>
+
+      <div className="ab-group">
+        <ListRow icon="🔁" title="Event wechseln" onClick={onSwitchEvent} />
+        <ListRow icon={<LogOut size={18} />} title="Abmelden" danger chevron={false} onClick={onLogout} />
+      </div>
+    </div>
   );
 }
 
@@ -2298,7 +2616,7 @@ function NotificationsPanel({ notifications, usersById, admin, eventId, onClose,
               onChange={e => setText(e.target.value)} placeholder="z.B. Event startet — ab jetzt Wein zählen, gibt Punkte! 🍷" />
             <button className={`ww-big-cta ${sent ? 'green' : ''} ${text.trim().length >= 2 && !busy ? '' : 'disabled'}`}
               disabled={text.trim().length < 2 || busy} onClick={send} style={{ marginTop: 8 }}>
-              {sent ? <><Check size={18} /> Verschickt!</> : <>{busy ? <span className="ww-spinner" /> : <Send size={18} />}<span>AN ALLE SENDEN</span></>}
+              {sent ? <><Check size={18} /> Verschickt!</> : <>{busy ? <span className="ww-spinner" /> : <Send size={18} />}<span>An alle senden</span></>}
             </button>
           </div>
         )}
@@ -2358,7 +2676,7 @@ function WaitingScreen({ event, onLeave, me, polls = [], pollVotes = [], onVote,
       {notifPerm === 'default' && (
         <div className="ww-notif-banner">
           <button className="ww-big-cta" style={{ marginTop: 0, maxWidth: 300 }} onClick={requestPermission}>
-            <Bell size={18} /><span>BENACHRICHTIGUNG ERLAUBEN</span>
+            <Bell size={18} /><span>Benachrichtigung erlauben</span>
           </button>
           <div className="ww-muted" style={{ fontSize: 11, textAlign: 'center' }}>
             Einmalige Erlaubnis — wir schicken nur wenn das Event startet.
@@ -2372,13 +2690,13 @@ function WaitingScreen({ event, onLeave, me, polls = [], pollVotes = [], onVote,
       )}
       {scheduleOn && Array.isArray(schedule?.entries) && schedule.entries.length > 0 && (
         <div className="ww-waiting-polls">
-          <div className="ww-section-head"><span>🗓️</span><h3>PROGRAMM</h3></div>
+          <div className="ww-section-head"><span>🗓️</span><h3>Programm</h3></div>
           <ScheduleView schedule={schedule} admin={false} onPatch={() => {}} eventStart={event.date} eventEnd={event.endDate} />
         </div>
       )}
       {openPolls.length > 0 && onVote && (
         <div className="ww-waiting-polls">
-          <div className="ww-section-head"><span>📊</span><h3>UMFRAGEN</h3></div>
+          <div className="ww-section-head"><span>📊</span><h3>Umfragen</h3></div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {openPolls.map(p => (
               <PollCard
@@ -2391,124 +2709,6 @@ function WaitingScreen({ event, onLeave, me, polls = [], pollVotes = [], onVote,
         </div>
       )}
       <button className="ww-text-btn" onClick={onLeave}><X size={14} /> Event verlassen</button>
-    </div>
-  );
-}
-
-// ============================================================
-// Home view: module tabs + content
-// ============================================================
-
-function HomeView({
-  me, admin, event, members, statsMap,
-  competitions, matches, onCompetitionCreate, onCompetitionPatch, onCompetitionDelete, onMatchSave, onMatchDelete,
-  jeopardy, onJeopardyPatch, onJeopardyGenerate, onJeopardyRegenerate,
-  schnelleFragen, onSchnellePatch,
-  schedule, onSchedulePatch,
-  challenges, challengeVotes, challengeEntries, onChallengeCreate, onChallengeResolve, onChallengeDelete, onChallengeVote, onChallengePhoto, onEntryResolve, onEntryPhoto,
-  modules, onToggleModule, moduleTab, setModuleTab, moduleSettingsOpen, setModuleSettingsOpen,
-  onShowUserDetail, isUnread = () => false,
-  challengeJump, onChallengeJumpDone,
-}) {
-  // Games are opt-in per event (modules array); tools are ALWAYS available.
-  const gameTabs = GAME_MODULES
-    .filter(m => modules.includes(m.id) && m.available)
-    // Programm/Tagesplan always comes first (right after the Stand tab).
-    .sort((a, b) => (a.id === 'schedule' ? -1 : 0) - (b.id === 'schedule' ? -1 : 0));
-  const [modulesOpen, setModulesOpen] = useState(false);
-
-  return (
-    <div className="ww-home">
-      <div className="ww-event-banner">
-        <div className="ww-tag">{formatEventDates(event)}</div>
-        <h1 className="ww-display ww-title-big">{event.name}</h1>
-      </div>
-
-      <EventCodeCard event={event} />
-
-      <div className="ww-mod-tabs">
-        <div className="ww-mod-tabs-scroll">
-          <button className={`ww-mod-tab ${moduleTab === 'overview' ? 'active' : ''}`} onClick={() => setModuleTab('overview')}>
-            <span className="ww-mod-tab-icon">📊</span>
-            <span className="ww-mod-tab-name">Stand</span>
-          </button>
-          {gameTabs.map(t => (
-            <button key={t.id} className={`ww-mod-tab ${moduleTab === t.id ? 'active' : ''}`} onClick={() => setModuleTab(t.id)}>
-              <span className="ww-mod-tab-icon">{t.icon}</span>
-              <span className="ww-mod-tab-name">{t.name}</span>
-              {moduleTab !== t.id && isUnread(t.id) && <span className="ww-unread-dot" aria-label="Neu" />}
-            </button>
-          ))}
-        </div>
-        {admin && (
-          <button className="ww-mod-tab ww-tools-btn" onClick={() => setModulesOpen(true)} aria-label="Spiele verwalten" title="Spiele verwalten">
-            <span className="ww-mod-tab-icon">＋</span>
-          </button>
-        )}
-      </div>
-
-      {moduleTab === 'overview' && (
-        <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
-      )}
-      {moduleTab === 'competitions' && (
-        <CompetitionsView
-          me={me} admin={admin} members={members}
-          competitions={competitions} matches={matches}
-          onCreate={onCompetitionCreate} onPatch={onCompetitionPatch} onDelete={onCompetitionDelete}
-          onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
-        />
-      )}
-      {moduleTab === 'jeopardy' && (
-        <JeopardyView
-          me={me} jeopardy={jeopardy} members={members} admin={admin} active={event.active}
-          onPatch={onJeopardyPatch}
-          onJeopardyRegenerate={onJeopardyRegenerate}
-          onOpenSettings={() => setModuleSettingsOpen('jeopardy')}
-        />
-      )}
-      {moduleTab === 'schnelle_fragen' && (
-        <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />
-      )}
-      {moduleTab === 'schedule' && (
-        <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={event.date} eventEnd={event.endDate} />
-      )}
-      {moduleTab === 'challenges' && (
-        <ChallengesView
-          me={me} admin={admin} members={members} challenges={challenges} votes={challengeVotes} entries={challengeEntries}
-          onCreate={onChallengeCreate} onResolve={onChallengeResolve} onDelete={onChallengeDelete} onVote={onChallengeVote} onPhoto={onChallengePhoto}
-          onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto}
-          jump={challengeJump} onJumpDone={onChallengeJumpDone}
-        />
-      )}
-
-      {modulesOpen && admin && (
-        <ModuleSettingsDrawer title="Spiele verwalten" onClose={() => setModulesOpen(false)}>
-          <p className="ww-muted" style={{ fontSize: 13 }}>
-            An und aus für alle. Ausgeschaltete Spiele verschwinden bei allen aus der Leiste, ihre Ergebnisse bleiben erhalten.
-          </p>
-          <div className="ww-module-toggles" style={{ marginTop: 10 }}>
-            {GAME_MODULES.map(m => {
-              const on = (modules || []).includes(m.id);
-              return (
-                <button key={m.id} className={`ww-module-toggle ${on ? 'on' : ''}`} onClick={() => onToggleModule(m.id)}>
-                  <span className="ww-mod-icon">{m.icon}</span>
-                  <span className="ww-mod-name">{m.name}</span>
-                  {on ? <Eye size={14} /> : <EyeOff size={14} />}
-                </button>
-              );
-            })}
-          </div>
-        </ModuleSettingsDrawer>
-      )}
-
-      {moduleSettingsOpen === 'jeopardy' && admin && (
-        <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
-          <JeopardyLiveSettings
-            jeopardy={jeopardy} members={members}
-            onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate}
-          />
-        </ModuleSettingsDrawer>
-      )}
     </div>
   );
 }
@@ -2662,7 +2862,7 @@ function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, 
         <StatPill label="Rang" value={myRank ? `#${myRank}` : '–'} />
       </div>
       <section className="ww-section">
-        <div className="ww-section-head"><Trophy size={16} /><h3>LIVE LEADERBOARD</h3></div>
+        <div className="ww-section-head"><Trophy size={16} /><h3>Rangliste</h3></div>
         <div className="ww-board">
           {leaderboard.map((u, i) => (
             <button key={u.id} className={`ww-board-row clickable ${u.id === me.id ? 'me' : ''}`} onClick={() => onShowUserDetail?.(u.id)}>
@@ -2786,7 +2986,7 @@ function JeoTypeAnswer({ onSubmit }) {
       />
       <button className={`ww-big-cta green ${valid ? '' : 'disabled'}`} disabled={!valid}
         onClick={() => onSubmit(text.trim())}>
-        <Check size={20} /><span>ANTWORT ABSCHICKEN</span>
+        <Check size={20} /><span>Antwort abschicken</span>
       </button>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6, textAlign: 'center' }}>
         Die anderen sehen deine Antwort erst nach dem Abschicken.
@@ -2974,7 +3174,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   // be re-opened and re-judged. Removes its points until it's resolved again.
   const correctTile = async (ri, qi) => {
     if (!admin) return;
-    if (!await appConfirm('Wertung korrigieren? Das Feld wird zurückgesetzt und kann neu beantwortet werden.', { title: 'Wertung korrigieren?', okLabel: 'ZURÜCKSETZEN' })) return;
+    if (!await appConfirm('Wertung korrigieren? Das Feld wird zurückgesetzt und kann neu beantwortet werden.', { title: 'Wertung korrigieren?', okLabel: 'Zurücksetzen' })) return;
     resolveQuestion(ri, qi, { winnerUserId: null, triedUsers: [], opened: false, currentlyAnswering: null, resolved: false, revealed: false }, false);
   };
 
@@ -3001,7 +3201,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
   const finishRound = async (ri) => {
     if (!admin) return;
-    if (!await appConfirm('Runde beenden? Punkte werden ans Stand-Leaderboard übergeben.', { title: 'Runde beenden?', destructive: false, okLabel: 'BEENDEN' })) return;
+    if (!await appConfirm('Runde beenden? Punkte werden ans Stand-Leaderboard übergeben.', { title: 'Runde beenden?', destructive: false, okLabel: 'Beenden' })) return;
     const next = rounds.map((r, i) => i === ri ? { ...r, finishedAt: new Date().toISOString() } : r);
     onPatch({ rounds: next });
   };
@@ -3009,7 +3209,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   // Delete a (finished) round from the history. Admin only.
   const deleteRound = async (roundId) => {
     if (!admin) return;
-    if (!await appConfirm('Diese Runde endgültig löschen? Die vergebenen Event-Punkte verschwinden.', { title: 'Runde löschen?', destructive: true, okLabel: 'LÖSCHEN' })) return;
+    if (!await appConfirm('Diese Runde endgültig löschen? Die vergebenen Event-Punkte verschwinden.', { title: 'Runde löschen?', destructive: true, okLabel: 'Löschen' })) return;
     onPatch({ rounds: rounds.filter(r => r.id !== roundId) });
     setExpandedRound(null);
   };
@@ -3017,7 +3217,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   // Abort the currently running (unfinished) round without awarding points.
   const cancelCurrentRound = async () => {
     if (!admin || !currentRound || currentRound.finishedAt) return;
-    if (!await appConfirm('Laufendes Spiel abbrechen? Es werden keine Punkte vergeben und die Runde wird verworfen.', { title: 'Spiel abbrechen?', destructive: true, okLabel: 'ABBRECHEN' })) return;
+    if (!await appConfirm('Laufendes Spiel abbrechen? Es werden keine Punkte vergeben und die Runde wird verworfen.', { title: 'Spiel abbrechen?', destructive: true, okLabel: 'Abbrechen' })) return;
     onPatch({ rounds: rounds.filter((_, i) => i !== currentRoundIdx) });
   };
 
@@ -3047,7 +3247,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
       {(!currentRound || currentRound.finishedAt) && (
         admin ? (
           <button className="ww-big-cta green" style={{ marginTop: 6 }} onClick={onOpenSettings}>
-            <Plus size={20} /><span>{rounds.length ? 'NEUE RUNDE STARTEN' : 'RUNDE STARTEN'}</span>
+            <Plus size={20} /><span>{rounds.length ? 'Neue Runde starten' : 'Runde starten'}</span>
           </button>
         ) : (
           <div className="ww-empty">Warte auf den Host — eine neue Runde startet gleich.</div>
@@ -3143,7 +3343,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
           {participants.length > 0 && (
             <div className="ww-section" style={{ marginTop: 12 }}>
-              <div className="ww-section-head"><h3>STAND RUNDE</h3></div>
+              <div className="ww-section-head"><h3>Stand der Runde</h3></div>
               <div className="ww-board">
                 {teamMode
                   ? Object.entries(jeopardyRoundTeamScores(currentRound, teams))
@@ -3178,7 +3378,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
           {admin && !currentRound.finishedAt && (
             <>
               <button className="ww-big-cta green" onClick={() => finishRound(currentRoundIdx)} style={{ marginTop: 10 }}>
-                <Flag size={20} /><span>RUNDE BEENDEN & PUNKTE VERTEILEN</span>
+                <Flag size={20} /><span>Runde beenden & Punkte verteilen</span>
               </button>
               <button className="ww-danger-btn red" onClick={cancelCurrentRound} style={{ marginTop: 10 }}>
                 <X size={16} /> Laufendes Spiel abbrechen
@@ -3190,7 +3390,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
       {rounds.filter(r => r.finishedAt).length > 0 && (
         <section className="ww-section">
-          <div className="ww-section-head"><h3>VERGANGENE RUNDEN</h3></div>
+          <div className="ww-section-head"><h3>Vergangene Runden</h3></div>
           <div className="ww-board">
             {rounds.map((r, ri) => {
               if (!r.finishedAt) return null;
@@ -3391,7 +3591,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
             {canReveal && (
               <button className="ww-big-cta" style={{ marginTop: 12, background: 'var(--amber)', boxShadow: 'none' }}
                 onClick={() => revealForMe(revealKey)}>
-                <Eye size={20} /><span>NUR FÜR MICH AUFDECKEN</span>
+                <Eye size={20} /><span>Nur für mich aufdecken</span>
               </button>
             )}
             {/* Nur für NICHT-dran: das dran-Team hat oben schon seinen eigenen
@@ -3412,11 +3612,11 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
               <div className="ww-grid2" style={{ marginTop: 14 }}>
                 <button className="ww-big-cta green" style={{ marginTop: 0 }}
                   onClick={() => markRight(activeOpen.ri, activeOpen.qi, q.currentlyAnswering)}>
-                  <Check size={20} /><span>RICHTIG</span>
+                  <Check size={20} /><span>Richtig</span>
                 </button>
                 <button className="ww-big-cta" style={{ marginTop: 0, background: 'var(--red)', boxShadow: 'none' }}
                   onClick={() => markWrong(activeOpen.ri, activeOpen.qi)}>
-                  <X size={20} /><span>FALSCH</span>
+                  <X size={20} /><span>Falsch</span>
                 </button>
               </div>
             )}
@@ -3802,7 +4002,7 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
       </>)}
 
       <button className="ww-big-cta green" onClick={startRound} disabled={busy} style={{ marginTop: 14 }}>
-        <Play size={20} /><span>{busy ? 'STARTE…' : 'NEUE RUNDE STARTEN'}</span>
+        <Play size={20} /><span>{busy ? 'Starte…' : 'Neue Runde starten'}</span>
       </button>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
         Wird im Hintergrund generiert (ca. 15–40 Sek) — du kannst das Handy
@@ -4103,7 +4303,7 @@ function KittyView({ me, kitty, members, admin, onPatch }) {
 
       {expenses.length > 0 && (
         <div className="ww-kitty-settlement">
-          <div className="ww-section-head"><h3>ABRECHNUNG</h3></div>
+          <div className="ww-section-head"><h3>Abrechnung</h3></div>
           {settlement.length === 0 ? (
             <div className="ww-muted" style={{ textAlign: 'center', padding: '12px 0' }}>Alles ausgeglichen ✓</div>
           ) : (
@@ -4141,7 +4341,7 @@ function KittyView({ me, kitty, members, admin, onPatch }) {
           ))}
         </div>
         <button className={`ww-big-cta ${iAmDone ? '' : 'green'}`} style={{ marginTop: 10 }} onClick={toggleDone}>
-          {iAmDone ? <><RotateCcw size={18} /><span>DOCH NOCH NICHT FERTIG</span></> : <><Check size={20} /><span>ICH BIN FERTIG — ALLES EINGEREICHT</span></>}
+          {iAmDone ? <><RotateCcw size={18} /><span>Doch noch nicht fertig</span></> : <><Check size={20} /><span>Fertig, alles eingereicht</span></>}
         </button>
       </div>
 
@@ -4260,7 +4460,7 @@ function KittyView({ me, kitty, members, admin, onPatch }) {
             onClick={saveExpense}
             disabled={!desc.trim() || !amount || participants.length === 0}
           >
-            {editId ? <><Check size={20} /><span>ÄNDERUNGEN SPEICHERN</span></> : <><Plus size={20} /><span>EINTRAGEN</span></>}
+            {editId ? <><Check size={20} /><span>Änderungen speichern</span></> : <><Plus size={20} /><span>Eintragen</span></>}
           </button>
         </ModuleSettingsDrawer>
       )}
@@ -4371,11 +4571,11 @@ function SchnelleFragenView({ state, onPatch }) {
         {isLast ? (
           <button className="ww-schnelle-nav-btn primary" onClick={reshuffle} aria-label="Neue 5 Fragen">
             <RotateCcw size={18} />
-            <span>NEUE 5</span>
+            <span>Neue 5</span>
           </button>
         ) : (
           <button className="ww-schnelle-nav-btn primary" onClick={goNext} aria-label="Nächste Frage">
-            <span>NÄCHSTE</span>
+            <span>Nächste</span>
             <ChevronRight size={20} />
           </button>
         )}
@@ -4478,7 +4678,7 @@ function ScheduleView({ schedule, admin, onPatch, eventStart, eventEnd }) {
     <div className="ww-sched">
       {admin && (
         <button className="ww-big-cta" style={{ marginTop: 0 }} onClick={() => setEditing({ day: eventDays[0] || '' })}>
-          <Plus size={18} /><span>PROGRAMMPUNKT</span>
+          <Plus size={18} /><span>Programmpunkt</span>
         </button>
       )}
 
@@ -4567,7 +4767,7 @@ function ScheduleEntryDrawer({ entry, onSave, onClose, eventDays = [], openEnded
       <textarea className="ww-textarea" rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="z.B. Tisch auf Disco reserviert, Dresscode leger" />
       <button className={`ww-big-cta ${valid ? '' : 'disabled'}`} disabled={!valid}
         onClick={() => onSave({ ...entry, day, time, title: title.trim(), location: location.trim(), address: address.trim(), note: note.trim() })}>
-        <Check size={18} /><span>SPEICHERN</span>
+        <Check size={18} /><span>Speichern</span>
       </button>
     </ModuleSettingsDrawer>
   );
@@ -4805,7 +5005,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
     <div className="ww-challenges">
       <section className="ww-section" style={{ order: 2 }}>
         <button className="ww-collapse-head" onClick={() => setCreateOpen(o => !o)}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={16} /><h3 style={{ display: 'inline', margin: 0 }}>NEUE CHALLENGE STELLEN</h3></span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={16} /><h3 style={{ display: 'inline', margin: 0 }}>Neue Challenge stellen</h3></span>
           <ChevronRight size={18} style={{ transform: createOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
         </button>
         {createOpen && (<>
@@ -4900,7 +5100,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
         <input className="ww-input" type="number" inputMode="numeric" min={1} max={100}
           value={reward} onChange={e => setReward(e.target.value)} />
         <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} disabled={!valid || busy} onClick={submit}>
-          {busy ? <span className="ww-spinner" /> : <Target size={20} />}<span>CHALLENGE STELLEN</span>
+          {busy ? <span className="ww-spinner" /> : <Target size={20} />}<span>Challenge stellen</span>
         </button>
         </>)}
       </section>
@@ -5038,7 +5238,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
 
       {resolved.length > 0 && (
         <section className="ww-section" style={{ order: 3 }}>
-          <div className="ww-section-head"><h3>ERLEDIGT</h3></div>
+          <div className="ww-section-head"><h3>Erledigt</h3></div>
           <div className="ww-board">
             {resolved.map(c => (
               c.group ? renderGroupCard(c) :
@@ -5182,13 +5382,13 @@ function CompetitionsView({ me, admin, members, competitions, matches, onCreate,
         </>
       )}
       <button className="ww-big-cta" onClick={() => setCreateOpen(true)}>
-        <Plus size={20} /><span>NEUER WETTKAMPF</span>
+        <Plus size={20} /><span>Neuer Wettkampf</span>
       </button>
 
       {createOpen && (
         <ModuleSettingsDrawer title="Neuer Wettkampf" onClose={() => setCreateOpen(false)}>
           <CompetitionForm
-            submitLabel="ANLEGEN"
+            submitLabel="Anlegen"
             onSubmit={async (data) => { const rec = await onCreate(data); if (rec) { setCreateOpen(false); setOpenId(rec.id); } }}
           />
         </ModuleSettingsDrawer>
@@ -5229,8 +5429,8 @@ function CompetitionForm({ initial = {}, submitLabel, onSubmit, onDelete }) {
       </div>
       <label className="ww-label">Format</label>
       <div className="ww-auth-tabs" style={{ marginBottom: 6 }}>
-        <button className={`ww-auth-tab ${format === 'duel' ? 'active' : ''}`} onClick={() => setFormat('duel')}>DUELL</button>
-        <button className={`ww-auth-tab ${format === 'ranking' ? 'active' : ''}`} onClick={() => setFormat('ranking')}>RANGLISTE</button>
+        <button className={`ww-auth-tab ${format === 'duel' ? 'active' : ''}`} onClick={() => setFormat('duel')}>Duell</button>
+        <button className={`ww-auth-tab ${format === 'ranking' ? 'active' : ''}`} onClick={() => setFormat('ranking')}>Rangliste</button>
       </div>
       <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>
         {format === 'duel'
@@ -5305,7 +5505,7 @@ function CompetitionDetail({ me, admin, comp, usersById, members, matches, onBac
       </div>
 
       <button className="ww-big-cta" onClick={() => startRecord()}>
-        <Plus size={20} /><span>ERGEBNIS EINTRAGEN</span>
+        <Plus size={20} /><span>Ergebnis eintragen</span>
       </button>
       {last && (
         <button className="cp-rematch" onClick={() => startRecord(last)}>
@@ -5381,7 +5581,7 @@ function CompetitionDetail({ me, admin, comp, usersById, members, matches, onBac
       {settingsOpen && (
         <ModuleSettingsDrawer title="Wettkampf bearbeiten" onClose={() => setSettingsOpen(false)}>
           <CompetitionForm
-            initial={comp} submitLabel="SPEICHERN"
+            initial={comp} submitLabel="Speichern"
             onSubmit={async (data) => { await onPatch(data); setSettingsOpen(false); }}
             onDelete={async () => { setSettingsOpen(false); await onDelete(); }}
           />
@@ -5452,7 +5652,7 @@ function MatchRecorder({ comp, members, prefill, me, onSave }) {
         </div>
         {order.length > 0 && <button className="cp-rematch" onClick={() => setOrder([])}><RotateCcw size={14} /> Reihenfolge leeren</button>}
         <button className={`ww-big-cta ${validRank ? '' : 'disabled'}`} disabled={!validRank} onClick={save}>
-          <Check size={20} /><span>SPEICHERN</span>
+          <Check size={20} /><span>Speichern</span>
         </button>
       </div>
     );
@@ -5494,7 +5694,7 @@ function MatchRecorder({ comp, members, prefill, me, onSave }) {
       </div>
 
       <button className={`ww-big-cta ${validDuel ? '' : 'disabled'}`} disabled={!validDuel} onClick={save}>
-        <Check size={20} /><span>SPEICHERN</span>
+        <Check size={20} /><span>Speichern</span>
       </button>
     </div>
   );
@@ -5703,7 +5903,7 @@ function MyEventWishes({ membership, onSave, eventName }) {
             placeholder="z.B. Tannenzäpfle, Bourbon, Mate..." />
           <button className={`ww-big-cta ${dirty ? '' : 'disabled'}`} disabled={!dirty}
             onClick={() => onSave({ foodWishes: food.trim(), drinkWishes: drink.trim() })}>
-            <Check size={18} /><span>WÜNSCHE SPEICHERN</span>
+            <Check size={18} /><span>Wünsche speichern</span>
           </button>
         </div>
       )}
@@ -5872,7 +6072,7 @@ function ProfileView({ me, onSave, onLogout }) {
       <EmojiAvatarPicker value={emoji} onPick={setEmoji} />
       <button className={`ww-big-cta ${dirty ? '' : 'disabled'}`} disabled={!dirty} style={{ marginTop: 16 }}
         onClick={() => onSave({ displayName: displayName.trim(), emoji })}>
-        <Check size={20} /><span>SPEICHERN</span>
+        <Check size={20} /><span>Speichern</span>
       </button>
 
       {notifPerm !== 'unsupported' && (
@@ -5896,7 +6096,7 @@ function ProfileView({ me, onSave, onLogout }) {
                 if (r === 'granted') ensurePushSubscription();
               }}
             >
-              <Bell size={18} /><span>BENACHRICHTIGUNGEN ERLAUBEN</span>
+              <Bell size={18} /><span>Benachrichtigungen erlauben</span>
             </button>
           )}
         </>
@@ -5946,7 +6146,7 @@ function InvitePeople({ eventId }) {
     <div className="ww-section ww-invite-section">
       <button className="ww-collapse-head" onClick={() => setOpen(o => !o)}>
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <UserPlus size={16} /><h3 style={{ margin: 0 }}>PERSONEN EINLADEN</h3>
+          <UserPlus size={16} /><h3 style={{ margin: 0 }}>Personen einladen</h3>
           {contacts?.length > 0 && <span className="ww-invite-count">{contacts.length}</span>}
         </span>
         <ChevronRight size={18} style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
@@ -5981,30 +6181,28 @@ function InvitePeople({ eventId }) {
   );
 }
 
+// "Leute einladen": join code for everyone, direct invites for hosts.
+function InviteView({ event, admin }) {
+  return (
+    <div>
+      <EventCodeCard event={event} />
+      <p className="ww-muted" style={{ fontSize: 14, margin: '10px 2px 0' }}>
+        Wer den Code hat, kann unter „Beitreten" mitmachen.
+      </p>
+      {admin && <InvitePeople eventId={event.id} />}
+    </div>
+  );
+}
+
 function EventSettingsView({ event, me, members, onSave, onToggleActive, onToggleModule, onResetCounters, onDeleteEvent, onKickMember, onToggleEventHost }) {
   const canManageHosts = isEventCreator(me, event) || isSiteAdmin(me);
   const [name, setName] = useState(event.name || '');
   const [date, setDate] = useState(event.date || '');
-  const [codeCopied, setCodeCopied] = useState(false);
-  const copyCode = () => {
-    navigator.clipboard?.writeText?.(event.code);
-    setCodeCopied(true); setTimeout(() => setCodeCopied(false), 1800);
-  };
 
   return (
     <div>
-      <div className="ww-code-box">
-        <div className="ww-muted" style={{ fontSize: 11, letterSpacing: '0.2em' }}>JOIN-CODE</div>
-        <div className="ww-code-val">{event.code}</div>
-        <button className={`ww-mini-btn ${codeCopied ? 'green' : ''}`} onClick={copyCode}>
-          {codeCopied ? <><Check size={11} /> Kopiert</> : <><Copy size={11} /> Copy</>}
-        </button>
-      </div>
-
-      <InvitePeople eventId={event.id} />
-
-      <button className={`ww-big-cta ${event.active ? '' : 'green'}`} onClick={onToggleActive}>
-        {event.active ? <><Pause size={20} /><span>PAUSIEREN</span></> : <><Play size={20} /><span>EVENT STARTEN</span></>}
+      <button className={`ww-big-cta ${event.active ? '' : 'green'}`} style={{ marginTop: 0 }} onClick={onToggleActive}>
+        {event.active ? <><Pause size={20} /><span>Pausieren</span></> : <><Play size={20} /><span>Event starten</span></>}
       </button>
 
       <label className="ww-label">EVENT-NAME</label>
@@ -6012,7 +6210,7 @@ function EventSettingsView({ event, me, members, onSave, onToggleActive, onToggl
       <label className="ww-label">DATUM</label>
       <input className="ww-input" type="date" value={date} onChange={e => setDate(e.target.value)} />
       <button className="ww-big-cta" onClick={() => onSave({ name: name.trim(), date })}>
-        <Check size={20} /><span>SPEICHERN</span>
+        <Check size={20} /><span>Speichern</span>
       </button>
 
       <p className="ww-muted" style={{ fontSize: 12, marginTop: 14 }}>
@@ -6064,7 +6262,7 @@ function EventSettingsView({ event, me, members, onSave, onToggleActive, onToggl
       <BroadcastSection eventId={event.id} memberCount={members.length} />
 
       <div className="ww-danger">
-        <div className="ww-danger-head"><AlertTriangle size={14} /> DANGER ZONE</div>
+        <div className="ww-danger-head"><AlertTriangle size={14} /> Gefahrenzone</div>
         <button className="ww-danger-btn" onClick={onResetCounters}>
           <RotateCcw size={14} /> Wettkampf-Ergebnisse &amp; Bonuspunkte zurücksetzen
         </button>
@@ -6087,7 +6285,7 @@ function BroadcastSection({ eventId, memberCount }) {
 
   const send = async () => {
     if (!valid) return;
-    if (!await appConfirm(`Nachricht an alle ${memberCount} Teilnehmer per E-Mail senden?`, { title: 'Broadcast senden?', destructive: false, okLabel: 'SENDEN' })) return;
+    if (!await appConfirm(`Nachricht an alle ${memberCount} Teilnehmer per E-Mail senden?`, { title: 'Broadcast senden?', destructive: false, okLabel: 'Senden' })) return;
     setBusy(true); setMsg('');
     try {
       const r = await broadcastEmail(eventId, subject.trim(), body.trim());
@@ -6125,7 +6323,7 @@ function NotAllowed({ onBack }) {
     <div className="ww-form-wrap">
       <h2 className="ww-display ww-title-big">Kein Zutritt</h2>
       <p className="ww-muted">Nur der Host darf hier rein.</p>
-      {onBack && <button className="ww-big-cta" onClick={onBack}><ArrowLeft size={20} /><span>ZURÜCK</span></button>}
+      {onBack && <button className="ww-big-cta" onClick={onBack}><ArrowLeft size={20} /><span>Zurück</span></button>}
     </div>
   );
 }
@@ -6151,7 +6349,7 @@ function PollsView({ me, admin, members, polls, pollVotes, onCreate, onUpdate, o
 
       {admin && !creating && (
         <button className="ww-big-cta" style={{ marginTop: 0 }} onClick={() => setCreating(true)}>
-          <Plus size={18} /><span>NEUE UMFRAGE</span>
+          <Plus size={18} /><span>Neue Umfrage</span>
         </button>
       )}
       {admin && creating && (
@@ -6222,7 +6420,7 @@ function PollComposer({ onCancel, onSubmit }) {
         {allowText ? <Eye size={14} /> : <EyeOff size={14} />}
       </button>
       <button className={`ww-big-cta ${valid ? '' : 'disabled'}`} disabled={!valid} onClick={submit}>
-        <Check size={18} /><span>UMFRAGE STARTEN</span>
+        <Check size={18} /><span>Umfrage starten</span>
       </button>
       <button className="ww-text-btn" onClick={onCancel}><X size={14} /> abbrechen</button>
     </div>
@@ -6312,53 +6510,6 @@ function PollCard({ poll, me, admin, members, votes, onVote, onUpdate, onDelete 
   );
 }
 
-function ToolsView({ me, admin, event, members, kitty, onKittyPatch, onSaveEvent,
-  polls, pollVotes, onPollCreate, onPollUpdate, onPollDelete, onVote, open, setOpen, isUnread = () => false }) {
-  if (open) {
-    const tool = moduleById(open);
-    return (
-      <div className="ww-tool-open">
-        <button className="ww-back" onClick={() => setOpen(null)}>
-          <ArrowLeft size={18} /> Werkzeuge
-        </button>
-        <h2 className="ww-display ww-title-big">{tool?.icon} {tool?.name}</h2>
-        {open === 'polls' && (
-          <PollsView me={me} admin={admin} members={members} polls={polls} pollVotes={pollVotes}
-            onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />
-        )}
-        {open === 'team_split' && (
-          <TeamSplitView event={event} members={members} admin={admin} onSaveEvent={onSaveEvent} />
-        )}
-        {open === 'kitty' && (
-          <KittyView me={me} kitty={kitty} members={members} admin={admin} onPatch={onKittyPatch} />
-        )}
-        {open === 'chessclock' && (
-          <ChessClockView />
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div>
-      <h2 className="ww-display ww-title-big">Werkzeuge</h2>
-      <p className="ww-muted" style={{ fontSize: 13, marginTop: -4, marginBottom: 14 }}>
-        Helfer fürs Event — fließen nicht ins Leaderboard.
-      </p>
-      <div className="ww-tools-list">
-        {TOOL_MODULES.map(t => (
-          <button key={t.id} className="ww-tools-item" onClick={() => setOpen(t.id)}>
-            <span className="ww-tools-item-icon">{t.icon}</span>
-            <span className="ww-tools-item-name">{t.name}</span>
-            {isUnread(t.id) && <span className="ww-unread-dot" style={{ position: 'static', marginRight: 4 }} aria-label="Neu" />}
-            <ChevronRight size={16} />
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function fmtClock(ms) {
   if (ms <= 0) return '0:00';
   const totalSec = ms / 1000;
@@ -6443,7 +6594,7 @@ function ChessClockView() {
         <input className="ww-input" type="number" inputMode="numeric" min={0} max={60}
           value={increment} onChange={e => setIncrement(e.target.value)} />
         <button className="ww-big-cta green" onClick={start} style={{ marginTop: 18 }}>
-          <Play size={20} /><span>SCHACHUHR STARTEN</span>
+          <Play size={20} /><span>Schachuhr starten</span>
         </button>
       </div>
     );
@@ -6486,24 +6637,6 @@ function ChessClockView() {
   );
 }
 
-function BottomNav({ view, setView, homeUnread, toolsUnread }) {
-  const items = [
-    { k: 'home', icon: <Home size={20} />, label: 'Home', unread: homeUnread },
-    { k: 'crew', icon: <Users size={20} />, label: 'Crew', unread: false },
-    { k: 'tools', icon: <Wrench size={20} />, label: 'Tools', unread: toolsUnread },
-  ];
-  return (
-    <nav className="ww-bottomnav">
-      {items.map(it => (
-        <button key={it.k} className={`ww-nav-btn ${view === it.k ? 'active' : ''}`} onClick={() => setView(it.k)}>
-          <span className="ww-nav-icon-wrap">{it.icon}{view !== it.k && it.unread && <span className="ww-unread-dot nav" aria-label="Neu" />}</span>
-          <span>{it.label}</span>
-        </button>
-      ))}
-    </nav>
-  );
-}
-
 function ConfirmDialog({ msg, title, destructive, okLabel, resolve }) {
   const yes = () => { _confirmSetState(null); resolve(true); };
   const no = () => { _confirmSetState(null); resolve(false); };
@@ -6523,9 +6656,9 @@ function ConfirmDialog({ msg, title, destructive, okLabel, resolve }) {
         <div id="ww-confirm-title" className="ww-confirm-title">{title}</div>
         <div className="ww-confirm-msg">{msg}</div>
         <div className="ww-confirm-btns">
-          <button className="ww-confirm-cancel" onClick={no}>ABBRECHEN</button>
+          <button className="ww-confirm-cancel" onClick={no}>Abbrechen</button>
           <button className={`ww-confirm-ok ${destructive ? '' : 'amber'}`} onClick={yes}>
-            {okLabel || (destructive ? 'LÖSCHEN' : 'OK')}
+            {okLabel || (destructive ? 'Löschen' : 'OK')}
           </button>
         </div>
       </div>
@@ -6566,4 +6699,3 @@ function formatEventDates(ev) {
   return formatDate(date || endDate);
 }
 
-function GrainOverlay() { return <div className="ww-grain" aria-hidden="true" />; }

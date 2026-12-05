@@ -1,14 +1,15 @@
 :root {
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   /* Design refresh: cool electric palette (violet accent + cyan support) on a
      blue-tinted near-black. The --amber var NAME is kept because App.jsx
      references var(--amber) in inline styles all over — it now carries the
      new accent colour. */
-  --bg: #07080d;
-  --bg-2: #0d0f16;
-  --card: #12141d;
-  --card-2: #1a1d29;
-  --border: #262b3a;
-  --border-2: #364057;
+  --bg: #0a0a0f;
+  --bg-2: #111118;
+  --card: #16161e;
+  --card-2: #20202a;
+  --border: #2a2a36;
+  --border-2: #3a3a48;
   --text: #f2f3f7;
   --muted: #8b90a3;
   --muted-2: #5b6072;
@@ -27,11 +28,10 @@
      standalone and left a black band under the bottom nav). */
   height: 100%;
   background:
-    radial-gradient(900px 480px at 85% -12%, rgba(124, 92, 255, 0.16), transparent 60%),
-    radial-gradient(720px 420px at -15% 108%, rgba(76, 201, 240, 0.08), transparent 60%),
+    radial-gradient(900px 420px at 80% -15%, rgba(124, 92, 255, 0.10), transparent 60%),
     var(--bg);
   color: var(--text);
-  font-family: 'Manrope', system-ui, sans-serif;
+  font-family: var(--font);
   max-width: 540px;
   margin: 0 auto;
   position: relative;
@@ -41,9 +41,9 @@
 }
 
 .ww-display {
-  font-family: 'Bebas Neue', sans-serif;
-  letter-spacing: 0.02em;
-  font-weight: 400;
+  font-family: var(--font); font-weight: 800;
+  letter-spacing: -0.01em;
+  
 }
 
 .ww-grain {
@@ -56,13 +56,13 @@
 
 .ww-tag {
   display: inline-block;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  letter-spacing: 0.2em;
+  font-family: var(--font);
+  font-size: 11px;
+  letter-spacing: 0.04em;
   color: var(--amber);
   padding: 4px 8px;
   border: 1px solid var(--amber);
-  border-radius: 2px;
+  border-radius: 6px;
   text-transform: uppercase;
 }
 
@@ -70,13 +70,11 @@
   font-size: clamp(40px, 11vw, 64px);
   line-height: 0.95;
   margin: 12px 0 8px;
-  text-transform: uppercase;
 }
 .ww-title-big {
   font-size: clamp(32px, 8vw, 44px);
   line-height: 1;
   margin: 6px 0 4px;
-  text-transform: uppercase;
 }
 
 .ww-muted { color: var(--muted); font-size: 13px; }
@@ -86,7 +84,7 @@
   position: fixed; inset: 0;
   background: var(--bg);
   display: flex; align-items: center; justify-content: center;
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: var(--font); font-weight: 800;
 }
 .ww-boot-inner { text-align: center; }
 .ww-boot-emoji { font-size: 56px; animation: bob 1.4s ease-in-out infinite; }
@@ -117,11 +115,11 @@
 }
 .ww-auth-scroll::-webkit-scrollbar { display: none; }
 .ww-auth-header { padding: 12px 0 20px; }
-.ww-date-row { display: flex; align-items: center; gap: 6px; color: var(--muted); font-family: 'IBM Plex Mono', monospace; font-size: 12px; letter-spacing: 0.1em; }
+.ww-date-row { display: flex; align-items: center; gap: 6px; color: var(--muted); font-family: var(--font); font-size: 12px; letter-spacing: 0.04em; }
 .ww-auth-prompt {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 22px;
-  letter-spacing: 0.15em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 18px;
+  letter-spacing: -0.01em;
   color: var(--muted);
   text-transform: uppercase;
   margin-bottom: 16px;
@@ -130,17 +128,17 @@
 .ww-user-grid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
 .ww-user-card {
   display: grid; grid-template-columns: 56px 1fr 24px; align-items: center; gap: 16px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
   padding: 14px 16px; cursor: pointer; color: var(--text);
   transition: transform 0.15s, border-color 0.15s, background 0.15s;
   text-align: left;
 }
 .ww-user-card:hover { background: var(--card-2); border-color: var(--amber); transform: translateX(2px); }
 .ww-user-emoji { font-size: 32px; line-height: 1; }
-.ww-user-name { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 0.05em; text-transform: uppercase; }
+.ww-user-name { font-family: var(--font); font-weight: 800; font-size: 18px; letter-spacing: -0.01em; }
 .ww-user-chev { color: var(--muted); }
 
-.ww-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted-2); font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.3em; }
+.ww-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted-2); font-family: var(--font); font-size: 11px; letter-spacing: 0.04em; }
 .ww-divider::before, .ww-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 
 .ww-big-cta {
@@ -148,8 +146,8 @@
   background: var(--grad); color: #fff;
   border: none; border-radius: 14px;
   padding: 18px 20px;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 22px; letter-spacing: 0.12em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 18px; letter-spacing: -0.01em;
   display: flex; align-items: center; justify-content: center; gap: 10px;
   cursor: pointer;
   box-shadow: 0 10px 28px -10px rgba(124, 92, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
@@ -165,33 +163,33 @@
 .ww-back {
   display: inline-flex; align-items: center; gap: 6px;
   background: none; border: none; color: var(--muted);
-  font-family: 'IBM Plex Mono', monospace; font-size: 12px; letter-spacing: 0.1em;
+  font-family: var(--font); font-size: 12px; letter-spacing: 0.04em;
   cursor: pointer; padding: 4px 0; margin-bottom: 12px;
 }
 .ww-back:hover { color: var(--text); }
 .ww-label {
   display: flex; align-items: center; gap: 6px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px; letter-spacing: 0.2em;
+  font-family: var(--font); font-size: 11px; letter-spacing: 0.04em;
   color: var(--muted); margin: 18px 0 8px; text-transform: uppercase;
 }
 .ww-input, .ww-textarea {
   width: 100%;
   background: var(--card); color: var(--text);
-  border: 1px solid var(--border); border-radius: 4px;
+  border: 1px solid var(--border); border-radius: 12px;
   padding: 12px 14px;
-  font-family: 'Manrope', sans-serif; font-size: 15px;
+  font-family: var(--font); font-size: 15px;
   outline: none; resize: vertical;
   transition: border-color 0.15s;
 }
 .ww-input:focus, .ww-textarea:focus { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12); }
-.ww-textarea { font-family: 'Manrope', sans-serif; }
+.ww-textarea { font-family: var(--font); }
 
 .ww-emoji-grid {
   display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px;
 }
 .ww-emoji-btn {
   aspect-ratio: 1; background: var(--card); border: 1px solid var(--border);
-  border-radius: 4px; font-size: 22px; cursor: pointer; padding: 0;
+  border-radius: 12px; font-size: 22px; cursor: pointer; padding: 0;
   display: flex; align-items: center; justify-content: center;
   transition: all 0.12s;
 }
@@ -204,8 +202,8 @@
   display: inline-flex; align-items: center; gap: 6px;
   background: none; border: none; color: var(--muted);
   cursor: pointer; padding: 14px; margin: 8px auto 0;
-  font-family: 'IBM Plex Mono', monospace; font-size: 12px;
-  letter-spacing: 0.05em;
+  font-family: var(--font); font-size: 12px;
+  letter-spacing: 0.04em;
 }
 .ww-text-btn:hover { color: var(--red); }
 
@@ -220,11 +218,11 @@
 }
 .ww-topbar-left { display: flex; align-items: center; gap: 12px; }
 .ww-me-emoji { font-size: 32px; }
-.ww-me-hi { font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.2em; color: var(--muted); text-transform: uppercase; }
-.ww-me-name { font-family: 'Bebas Neue', sans-serif; font-size: 22px; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1; }
+.ww-me-hi { font-family: var(--font); font-size: 11px; letter-spacing: 0.04em; color: var(--muted); text-transform: uppercase; }
+.ww-me-name { font-family: var(--font); font-weight: 800; font-size: 18px; letter-spacing: -0.01em; line-height: 1; }
 .ww-icon-btn {
   background: var(--card); border: 1px solid var(--border);
-  color: var(--text); width: 36px; height: 36px; border-radius: 4px;
+  color: var(--text); width: 36px; height: 36px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
   cursor: pointer; transition: all 0.12s;
 }
@@ -262,15 +260,15 @@
 }
 .ww-stat {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 12px 8px; text-align: center;
+  border-radius: 14px; padding: 12px 8px; text-align: center;
 }
 .ww-stat.accent { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.05); }
 .ww-stat-val {
-  font-family: 'Bebas Neue', sans-serif; font-size: 32px; line-height: 1;
+  font-family: var(--font); font-weight: 800; font-size: 26px; line-height: 1;
 }
 .ww-stat.accent .ww-stat-val { color: var(--amber); }
 .ww-stat-lbl {
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.2em;
+  font-family: var(--font); font-size: 11px; letter-spacing: 0.04em;
   color: var(--muted); margin-top: 4px;
 }
 
@@ -281,13 +279,13 @@
   margin-bottom: 12px; color: var(--amber);
 }
 .ww-section-head h3 {
-  font-family: 'Bebas Neue', sans-serif; font-size: 18px;
-  letter-spacing: 0.18em; margin: 0;
+  font-family: var(--font); font-weight: 800; font-size: 14px;
+  letter-spacing: -0.01em; margin: 0;
 }
 
 .ww-board {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; overflow: hidden;
+  border-radius: 14px; overflow: hidden;
 }
 .ww-board-row {
   display: grid;
@@ -299,17 +297,17 @@
 }
 .ww-board-row:last-child { border-bottom: none; }
 .ww-board-row.me { background: rgba(var(--accent-rgb), 0.06); }
-.ww-board-rank { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: var(--muted); text-align: center; }
+.ww-board-rank { font-family: var(--font); font-weight: 800; font-size: 18px; color: var(--muted); text-align: center; }
 .ww-board-emoji { font-size: 24px; }
 .ww-board-name {
-  font-family: 'Bebas Neue', sans-serif; font-size: 18px;
-  letter-spacing: 0.04em; text-transform: uppercase;
+  font-family: var(--font); font-weight: 800; font-size: 14px;
+  letter-spacing: -0.01em;
   display: flex; align-items: center; gap: 8px;
 }
 .ww-you {
-  font-size: 9px; padding: 2px 5px; border-radius: 2px;
+  font-size: 11px; padding: 2px 5px; border-radius: 6px;
   background: var(--amber); color: #000;
-  font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.15em;
+  font-family: var(--font); letter-spacing: 0.04em;
 }
 .ww-board-bar-wrap {
   height: 6px; background: var(--border); border-radius: 3px;
@@ -320,16 +318,16 @@
   transition: width 0.5s ease-out;
 }
 .ww-board-pts {
-  font-family: 'Bebas Neue', sans-serif; font-size: 22px;
+  font-family: var(--font); font-weight: 800; font-size: 18px;
   text-align: right; color: var(--amber);
 }
 .ww-board-pts span {
-  font-family: 'IBM Plex Mono', monospace; font-size: 9px;
-  letter-spacing: 0.15em; color: var(--muted); margin-left: 3px;
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; color: var(--muted); margin-left: 3px;
 }
 .ww-empty {
   padding: 30px 14px; text-align: center;
-  color: var(--muted); font-family: 'IBM Plex Mono', monospace; font-size: 12px;
+  color: var(--muted); font-family: var(--font); font-size: 12px;
 }
 
 /* ============ Crew ============ */
@@ -337,23 +335,23 @@
 .ww-crew-list { display: flex; flex-direction: column; gap: 10px; }
 .ww-crew-card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 14px;
+  border-radius: 14px; padding: 14px;
 }
 .ww-crew-card.me { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.04); }
 .ww-crew-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
 .ww-crew-emoji { font-size: 28px; }
 .ww-crew-name {
-  font-family: 'Bebas Neue', sans-serif; font-size: 20px;
-  letter-spacing: 0.05em; text-transform: uppercase;
+  font-family: var(--font); font-weight: 800; font-size: 16px;
+  letter-spacing: -0.01em;
   flex: 1; display: flex; align-items: center; gap: 8px;
 }
 .ww-crew-pts {
-  font-family: 'Bebas Neue', sans-serif; font-size: 20px;
+  font-family: var(--font); font-weight: 800; font-size: 16px;
   color: var(--amber);
 }
 .ww-crew-mini {
   display: flex; gap: 12px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px;
+  font-family: var(--font); font-size: 11px;
   color: var(--muted); margin-bottom: 8px;
 }
 .ww-crew-mini span { display: inline-flex; align-items: center; gap: 4px; }
@@ -362,8 +360,8 @@
   color: var(--text);
 }
 .ww-crew-line b {
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px;
-  font-weight: 700; letter-spacing: 0.15em;
+  font-family: var(--font); font-size: 11px;
+  font-weight: 700; letter-spacing: 0.04em;
   color: var(--muted); margin-right: 6px;
 }
 .ww-crew-line.warn b { color: var(--red); }
@@ -371,20 +369,20 @@
 /* ============ Danger zone ============ */
 .ww-danger {
   margin-top: 36px; padding: 16px; border: 1px dashed var(--border-2);
-  border-radius: 6px; background: rgba(239,68,68,0.03);
+  border-radius: 14px; background: rgba(239,68,68,0.03);
 }
 .ww-danger-head {
   display: flex; align-items: center; gap: 6px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px;
-  letter-spacing: 0.2em; color: var(--red); margin-bottom: 12px;
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; color: var(--red); margin-bottom: 12px;
 }
 .ww-danger-btn {
   width: 100%; text-align: left;
   background: var(--card); border: 1px solid var(--border-2);
   color: var(--text);
-  padding: 12px 14px; border-radius: 4px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 12px;
-  letter-spacing: 0.05em;
+  padding: 12px 14px; border-radius: 12px;
+  font-family: var(--font); font-size: 12px;
+  letter-spacing: 0.04em;
   cursor: pointer;
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 8px;
@@ -410,8 +408,8 @@
   background: none; border: none; color: var(--muted);
   padding: 7px 4px 6px; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px;
-  letter-spacing: 0.15em; text-transform: uppercase;
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; text-transform: uppercase;
   border-radius: 12px;
   transition: color 0.15s, background 0.15s;
   position: relative;
@@ -431,8 +429,8 @@
   transform: translateX(-50%);
   background: var(--card); border: 1px solid var(--amber);
   color: var(--text);
-  padding: 12px 18px; border-radius: 4px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 13px;
+  padding: 12px 18px; border-radius: 12px;
+  font-family: var(--font); font-size: 13px;
   z-index: 200;
   animation: toastLife 2.8s cubic-bezier(.17,.67,.27,.99) forwards;
   box-shadow: 0 10px 30px rgba(0,0,0,0.5);
@@ -462,8 +460,8 @@
   box-shadow: 0 24px 60px rgba(0,0,0,0.6);
 }
 .ww-confirm-title {
-  font-family: 'Bebas Neue', sans-serif; font-size: 22px;
-  letter-spacing: 0.06em; margin: 0 0 10px;
+  font-family: var(--font); font-weight: 800; font-size: 18px;
+  letter-spacing: -0.01em; margin: 0 0 10px;
 }
 .ww-confirm-msg {
   font-size: 14px; color: var(--muted); line-height: 1.55;
@@ -473,14 +471,14 @@
 .ww-confirm-cancel {
   flex: 1; background: var(--card-2); border: 1px solid var(--border);
   color: var(--muted); padding: 14px 10px; border-radius: 8px;
-  font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.1em;
+  font-family: var(--font); font-weight: 800; font-size: 13px; letter-spacing: -0.01em;
   cursor: pointer; transition: color 0.12s, border-color 0.12s;
 }
 .ww-confirm-cancel:hover { color: var(--text); border-color: var(--border-2); }
 .ww-confirm-ok {
   flex: 1; background: var(--red); border: none;
   color: white; padding: 14px 10px; border-radius: 8px;
-  font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.1em;
+  font-family: var(--font); font-weight: 800; font-size: 13px; letter-spacing: -0.01em;
   cursor: pointer; transition: background 0.12s;
   box-shadow: 0 4px 0 0 var(--red-2);
 }
@@ -493,20 +491,20 @@
 /* ============ Auth tabs / errors ============ */
 .ww-auth-tabs {
   display: flex; gap: 2px; flex-wrap: wrap;
-  background: var(--border); border-radius: 4px; padding: 2px;
+  background: var(--border); border-radius: 12px; padding: 2px;
   margin: 0 0 14px;
 }
 .ww-auth-tab {
   flex: 1 1 auto; min-width: 56px;
   background: transparent; border: none; color: var(--muted);
   padding: 12px 8px; cursor: pointer; border-radius: 3px;
-  font-family: 'Bebas Neue', sans-serif; font-size: 16px; letter-spacing: 0.15em;
+  font-family: var(--font); font-weight: 800; font-size: 13px; letter-spacing: -0.01em;
   text-align: center;
 }
 .ww-auth-tab.active { background: var(--card-2); color: var(--amber); }
 .ww-err {
   background: rgba(239,68,68,0.1); border: 1px solid var(--red);
-  color: #fca5a5; padding: 10px 12px; border-radius: 4px;
+  color: #fca5a5; padding: 10px 12px; border-radius: 12px;
   font-size: 13px; margin: 12px 0;
 }
 
@@ -515,8 +513,8 @@
   display: inline-flex; align-items: center; gap: 3px;
   margin-left: 8px; padding: 2px 6px; border-radius: 3px;
   background: rgba(var(--accent-rgb), 0.15); color: var(--amber);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px; letter-spacing: 0.15em; vertical-align: middle;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; vertical-align: middle;
 }
 
 /* ============ User mgmt ============ */
@@ -524,18 +522,18 @@
 .ww-user-mgmt-row {
   display: flex; align-items: center; gap: 8px;
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 4px; padding: 8px 10px;
+  border-radius: 12px; padding: 8px 10px;
 }
 .ww-user-mgmt-emoji { font-size: 20px; }
 .ww-user-mgmt-name {
-  flex: 1; font-family: 'Manrope', sans-serif; font-size: 13px;
+  flex: 1; font-family: var(--font); font-size: 13px;
   display: flex; align-items: center; gap: 4px;
 }
 .ww-mini-btn {
   background: var(--card-2); border: 1px solid var(--border);
   color: var(--text); padding: 6px 8px; border-radius: 3px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px;
-  letter-spacing: 0.1em; cursor: pointer;
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; cursor: pointer;
 }
 .ww-mini-btn:hover { border-color: var(--amber); color: var(--amber); }
 .ww-mini-btn.red { color: var(--red); }
@@ -543,20 +541,20 @@
 
 /* ============ Multi-event: codes, modules, lobby ============ */
 .ww-code-input {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 32px; letter-spacing: 0.3em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 26px; letter-spacing: -0.01em;
   text-align: center; text-transform: uppercase;
 }
 
 .ww-code-box {
   display: flex; align-items: center; gap: 14px;
   background: var(--card); border: 1px solid var(--amber);
-  border-radius: 6px; padding: 14px 18px; margin: 14px 0 20px;
+  border-radius: 14px; padding: 14px 18px; margin: 14px 0 20px;
 }
 .ww-code-val {
   flex: 1;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 28px; letter-spacing: 0.25em; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 22px; letter-spacing: -0.01em; color: var(--amber);
 }
 
 .ww-modules {
@@ -565,7 +563,7 @@
 }
 .ww-mod-card {
   background: var(--card); border: 2px solid var(--border);
-  border-radius: 6px; padding: 14px 10px;
+  border-radius: 14px; padding: 14px 10px;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   color: var(--text); cursor: pointer; position: relative;
   transition: transform 0.08s ease-out, border-color 0.08s, background 0.08s;
@@ -581,23 +579,23 @@
 .ww-mod-card.disabled { opacity: 0.45; cursor: not-allowed; }
 .ww-mod-icon { font-size: 26px; }
 .ww-mod-name {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 14px; letter-spacing: 0.1em; text-transform: uppercase;
+  font-family: var(--font); font-weight: 800;
+  font-size: 12px; letter-spacing: -0.01em;
 }
 .ww-mod-soon {
   position: absolute; top: 6px; right: 6px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8px; letter-spacing: 0.15em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   color: var(--muted); border: 1px solid var(--border);
-  padding: 1px 4px; border-radius: 2px;
+  padding: 1px 4px; border-radius: 6px;
 }
 
 .ww-pause-badge {
   display: inline-flex; align-items: center; gap: 3px;
   margin-left: 8px; padding: 2px 6px; border-radius: 3px;
   background: rgba(239,68,68,0.15); color: var(--red);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px; letter-spacing: 0.15em; vertical-align: middle;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; vertical-align: middle;
 }
 
 .ww-waiting {
@@ -609,7 +607,7 @@
 .ww-admin-event-card {
   display: flex; align-items: center; gap: 8px;
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 4px;
+  border-radius: 14px; padding: 4px;
 }
 .ww-admin-event-main {
   flex: 1; display: grid; grid-template-columns: 56px 1fr; gap: 14px;
@@ -617,7 +615,7 @@
   background: none; border: none; color: var(--text);
   padding: 10px 12px; cursor: pointer; text-align: left;
 }
-.ww-admin-event-main:hover { background: var(--card-2); border-radius: 4px; }
+.ww-admin-event-main:hover { background: var(--card-2); border-radius: 12px; }
 .ww-admin-event-actions { display: flex; flex-direction: column; gap: 4px; padding-right: 6px; }
 
 .ww-big-cta.green {
@@ -644,7 +642,7 @@
 .ww-flunky-assign-row {
   display: flex; align-items: center; gap: 8px;
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 4px; padding: 8px 10px;
+  border-radius: 12px; padding: 8px 10px;
 }
 
 .ww-mini-btn.active { background: var(--amber); color: #fff; border-color: var(--amber); }
@@ -677,8 +675,8 @@
   background: var(--card); border: 1px solid var(--border);
   color: var(--muted); padding: 8px 14px;
   border-radius: 99px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
   cursor: pointer;
   transition: all 0.15s;
 }
@@ -694,8 +692,8 @@
   margin: 4px 0 14px;
 }
 .ww-mod-header-title {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 20px; letter-spacing: 0.1em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 16px; letter-spacing: -0.01em;
   margin: 0;
 }
 .ww-icon-btn-sm { width: 30px; height: 30px; }
@@ -709,7 +707,7 @@
   display: flex; align-items: center; gap: 12px;
   background: var(--card); border: 2px solid var(--border);
   color: var(--muted);
-  padding: 12px 14px; border-radius: 6px;
+  padding: 12px 14px; border-radius: 14px;
   cursor: pointer; text-align: left;
   transition: transform 0.08s ease-out, border-color 0.08s, background 0.08s;
   -webkit-tap-highlight-color: transparent;
@@ -762,8 +760,8 @@
   box-sizing: border-box;
 }
 .ww-drawer-head h3 {
-  margin: 0; font-family: 'Bebas Neue', sans-serif;
-  font-size: 18px; letter-spacing: 0.1em;
+  margin: 0; font-family: var(--font); font-weight: 800;
+  font-size: 14px; letter-spacing: -0.01em;
 }
 .ww-drawer-body {
   /* flex: 1 1 auto + min-height: 0 is the canonical iOS-safe pattern
@@ -786,8 +784,8 @@
 .ww-drawer-back {
   display: inline-flex; align-items: center; gap: 6px;
   background: none; border: none; color: var(--muted);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 12px; letter-spacing: 0.1em;
+  font-family: var(--font);
+  font-size: 12px; letter-spacing: 0.04em;
   cursor: pointer; padding: 4px 8px 4px 0; margin: 0 0 10px;
 }
 .ww-drawer-back:hover { color: var(--text); }
@@ -800,7 +798,7 @@
   width: 22px; height: 22px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--muted);
-  border: 1px solid var(--border); border-radius: 4px;
+  border: 1px solid var(--border); border-radius: 12px;
   cursor: pointer;
   transition: color .12s, background .12s, border-color .12s;
 }
@@ -828,7 +826,7 @@
 .ww-crew-head.clickable {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
   padding: 8px 6px; margin: -8px -6px 4px;
-  border-radius: 4px;
+  border-radius: 12px;
 }
 .ww-crew-head.clickable:hover { background: var(--card-2); }
 
@@ -837,23 +835,23 @@
 .ww-detail-total {
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   background: rgba(var(--accent-rgb), 0.08); border: 1px solid var(--amber);
-  border-radius: 6px; padding: 14px;
+  border-radius: 14px; padding: 14px;
 }
 .ww-detail-total-label {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.2em; color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
 }
 .ww-detail-total-val {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 56px; line-height: 1; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 45px; line-height: 1; color: var(--amber);
 }
 .ww-detail-section {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 10px 12px;
+  border-radius: 14px; padding: 10px 12px;
 }
 .ww-detail-section-head {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.2em; color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
   margin-bottom: 6px;
 }
 .ww-detail-row {
@@ -865,16 +863,16 @@
 .ww-detail-row.bold {
   border-top: 1px solid var(--border);
   padding-top: 8px; margin-top: 4px;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 16px; letter-spacing: 0.06em; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 13px; letter-spacing: -0.01em; color: var(--amber);
 }
 .ww-detail-count {
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font);
   font-size: 11px; color: var(--muted);
 }
 .ww-detail-pts {
-  font-family: 'Bebas Neue', sans-serif;
-  letter-spacing: 0.05em; min-width: 50px; text-align: right;
+  font-family: var(--font); font-weight: 800;
+  letter-spacing: -0.01em; min-width: 50px; text-align: right;
 }
 .ww-detail-wish {
   font-size: 13px; line-height: 1.4; padding: 3px 0;
@@ -892,20 +890,20 @@
   display: inline-flex; align-items: center; gap: 3px;
   margin-left: 8px; padding: 2px 6px; border-radius: 3px;
   background: rgba(34,197,94,0.15); color: var(--green);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px; letter-spacing: 0.15em; vertical-align: middle;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; vertical-align: middle;
 }
 
 .ww-role-pick {
   display: flex; gap: 0;
   background: var(--card-2); border: 1px solid var(--border);
-  border-radius: 4px; padding: 2px;
+  border-radius: 12px; padding: 2px;
 }
 .ww-role-btn {
   background: none; border: none; color: var(--muted);
   padding: 4px 8px; cursor: pointer;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.1em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   border-radius: 3px;
   min-width: 22px;
 }
@@ -917,8 +915,8 @@
   display: inline-flex; align-items: center; gap: 3px;
   margin-left: 8px; padding: 2px 6px; border-radius: 3px;
   background: rgba(99,102,241,0.18); color: #a5b4fc;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px; letter-spacing: 0.15em; vertical-align: middle;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; vertical-align: middle;
 }
 
 /* ============ Custom modules ============ */
@@ -929,7 +927,7 @@
 }
 .ww-entrant-card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 10px 12px;
+  border-radius: 14px; padding: 10px 12px;
   display: flex; flex-direction: column; gap: 6px;
 }
 .ww-entrant-card.mine { background: rgba(var(--accent-rgb), 0.06); }
@@ -937,12 +935,12 @@
   display: flex; align-items: center; justify-content: space-between;
 }
 .ww-entrant-name {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 16px; letter-spacing: 0.08em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 13px; letter-spacing: -0.01em;
 }
 .ww-entrant-score {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 26px; line-height: 1; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 21px; line-height: 1; color: var(--amber);
 }
 
 .ww-set-picker {
@@ -974,12 +972,12 @@
 .ww-jeo-cat-header {
   background: var(--card-2);
   color: var(--amber);
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 11px; letter-spacing: 0.04em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 12px; letter-spacing: -0.01em;
   text-transform: uppercase;
   padding: 6px 4px;
   text-align: center;
-  border-radius: 4px;
+  border-radius: 12px;
   line-height: 1.1;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -990,11 +988,11 @@
 .ww-jeo-cell {
   background: var(--card);
   border: 2px solid var(--border);
-  border-radius: 4px;
+  border-radius: 12px;
   min-height: 56px;
   display: flex; align-items: center; justify-content: center;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 22px; letter-spacing: 0.05em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 18px; letter-spacing: -0.01em;
   color: var(--amber);
   cursor: pointer;
   transition: transform 0.08s, border-color 0.08s, background 0.08s;
@@ -1019,7 +1017,7 @@
   padding: 16px;
   background: var(--card);
   border: 1px solid var(--amber);
-  border-radius: 6px;
+  border-radius: 14px;
   margin-bottom: 12px;
 }
 .ww-jeo-answer {
@@ -1028,7 +1026,7 @@
   padding: 12px 16px;
   background: rgba(34,197,94,0.1);
   border: 1px solid var(--green);
-  border-radius: 6px;
+  border-radius: 14px;
   margin-bottom: 12px;
   color: #86efac;
 }
@@ -1040,7 +1038,7 @@
   padding: 12px 16px;
   background: rgba(var(--accent-rgb), 0.08);
   border: 1px dashed var(--amber);
-  border-radius: 6px;
+  border-radius: 14px;
   margin-bottom: 12px;
   color: var(--amber);
   text-align: center;
@@ -1059,7 +1057,7 @@
 .ww-jeo-dran {
   background: rgba(var(--accent-rgb), 0.1);
   border: 1px solid var(--amber);
-  border-radius: 6px;
+  border-radius: 14px;
   padding: 10px 14px;
   font-size: 14px;
   margin-bottom: 10px;
@@ -1068,7 +1066,7 @@
 
 .ww-jeo-picker {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 10px 14px;
+  border-radius: 14px; padding: 10px 14px;
   font-size: 13px; text-align: center;
   margin: 8px 0 12px;
 }
@@ -1084,21 +1082,21 @@
 }
 .ww-jeo-timer-bar {
   height: 8px;
-  border-radius: 4px;
+  border-radius: 12px;
   background: rgba(255,255,255,0.08);
   overflow: hidden;
 }
 .ww-jeo-timer-fill {
   height: 100%;
   background: var(--green);
-  border-radius: 4px;
+  border-radius: 12px;
   transition: width .25s linear, background .25s ease;
 }
 .ww-jeo-timer-label {
   text-align: center;
   font-size: 13px;
-  font-family: 'IBM Plex Mono', monospace;
-  letter-spacing: 0.05em;
+  font-family: var(--font);
+  letter-spacing: 0.04em;
   margin-top: 5px;
   color: var(--muted);
 }
@@ -1117,7 +1115,7 @@
   color: var(--red);
   font-size: 13px;
 }
-.ww-jeo-failed { font-size: 12px; font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.05em; }
+.ww-jeo-failed { font-size: 12px; font-family: var(--font); letter-spacing: 0.04em; }
 
 /* ============ Kitty Split ============ */
 .ww-kitty-header {
@@ -1126,11 +1124,11 @@
 }
 .ww-kitty-total { display: flex; flex-direction: column; }
 .ww-kitty-total-label {
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px;
-  letter-spacing: 0.15em; color: var(--muted);
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; color: var(--muted);
 }
 .ww-kitty-total-val {
-  font-family: 'Bebas Neue', sans-serif; font-size: 28px;
+  font-family: var(--font); font-weight: 800; font-size: 22px;
   color: var(--amber); line-height: 1;
 }
 .ww-kitty-empty {
@@ -1152,7 +1150,7 @@
 }
 .ww-kitty-exp-desc { font-size: 14px; font-weight: 600; flex: 1; min-width: 0; }
 .ww-kitty-exp-amount {
-  font-family: 'IBM Plex Mono', monospace; font-size: 15px;
+  font-family: var(--font); font-size: 15px;
   color: var(--amber); white-space: nowrap; flex-shrink: 0;
 }
 .ww-kitty-exp-meta {
@@ -1166,7 +1164,7 @@
 .ww-kitty-settlement {
   margin-top: 4px;
   background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 12px;
+  border-radius: 14px; padding: 12px;
 }
 .ww-kitty-tx {
   display: flex; align-items: center; gap: 6px;
@@ -1179,7 +1177,7 @@
 .ww-kitty-tx-arrow { color: var(--muted); }
 .ww-kitty-tx-to { flex: 1; }
 .ww-kitty-tx-amt {
-  font-family: 'IBM Plex Mono', monospace; font-size: 13px;
+  font-family: var(--font); font-size: 13px;
   color: var(--amber); white-space: nowrap;
 }
 
@@ -1188,7 +1186,7 @@
 }
 .ww-kitty-picker {
   display: flex; flex-direction: column; align-items: center;
-  gap: 3px; padding: 8px 10px; border-radius: 6px;
+  gap: 3px; padding: 8px 10px; border-radius: 14px;
   background: var(--card); border: 1px solid var(--border);
   cursor: pointer; font-size: 20px; color: var(--text);
   transition: border-color 0.12s, background 0.12s;
@@ -1198,8 +1196,8 @@
   border-color: var(--amber); background: rgba(var(--accent-rgb), 0.12);
 }
 .ww-kitty-picker-name {
-  font-size: 10px; color: var(--muted); font-family: 'IBM Plex Mono', monospace;
-  letter-spacing: 0.05em; text-transform: uppercase;
+  font-size: 11px; color: var(--muted); font-family: var(--font);
+  letter-spacing: 0.04em;
   max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
@@ -1223,18 +1221,18 @@
 .ww-event-code-card:hover { background: rgba(var(--accent-rgb), 0.14); }
 .ww-event-code-card:active { transform: scale(0.99); }
 .ww-event-code-card-label {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.2em; color: var(--muted);
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
 }
 .ww-event-code-card-val {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 26px; line-height: 1; letter-spacing: 0.1em; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 21px; line-height: 1; letter-spacing: -0.01em; color: var(--amber);
 }
 .ww-event-code-card-cta {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.15em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   background: var(--amber); color: #fff;
-  padding: 8px 12px; border-radius: 4px;
+  padding: 8px 12px; border-radius: 12px;
   white-space: nowrap;
 }
 
@@ -1242,8 +1240,8 @@
 .ww-mod-tabs-label {
   flex: 0 0 auto;
   display: inline-flex; align-items: center;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.2em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   color: var(--muted-2);
   padding: 0 6px 0 10px;
   white-space: nowrap;
@@ -1291,8 +1289,8 @@
 .ww-tools-item-icon { font-size: 24px; line-height: 1; }
 .ww-tools-item-name {
   flex: 1;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 18px; letter-spacing: 0.06em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 14px; letter-spacing: -0.01em;
 }
 
 /* ============ Kitty / module panel wrapper ============ */
@@ -1355,19 +1353,19 @@
 .ww-schnelle-counter {
   position: absolute; top: 10px; left: 12px;
   display: flex; align-items: baseline; gap: 4px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.12em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   color: var(--muted); opacity: 0.85;
 }
 .ww-schnelle-counter-num {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 18px; color: var(--amber); letter-spacing: 0.05em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 14px; color: var(--amber); letter-spacing: -0.01em;
 }
 .ww-schnelle-counter-total { font-size: 11px; }
 .ww-schnelle-question {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: var(--font); font-weight: 800;
   font-size: clamp(22px, 6vw, 30px);
-  letter-spacing: 0.04em; line-height: 1.18;
+  letter-spacing: -0.01em; line-height: 1.18;
   color: var(--text);
   text-wrap: balance;
   max-width: 32ch;
@@ -1381,7 +1379,7 @@
   padding: 14px;
   background: var(--card); color: var(--text);
   border: 2px solid var(--border-2); border-radius: 10px;
-  font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.15em; font-size: 16px;
+  font-family: var(--font); font-weight: 800; letter-spacing: -0.01em; font-size: 13px;
   cursor: pointer;
   transition: transform 0.08s ease-out, background 0.1s, border-color 0.1s;
   -webkit-tap-highlight-color: transparent;
@@ -1410,7 +1408,7 @@
 }
 .ww-mywishes-title {
   flex: 1; text-align: left;
-  font-family: 'Bebas Neue', sans-serif; font-size: 17px; letter-spacing: 0.05em;
+  font-family: var(--font); font-weight: 800; font-size: 14px; letter-spacing: -0.01em;
 }
 .ww-mywishes-summary { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
 .ww-mywishes-form { margin-top: 6px; }
@@ -1419,7 +1417,7 @@
 .ww-profile-hint {
   background: rgba(var(--accent-rgb), 0.08); border: 1px solid var(--border);
   border-left: 3px solid var(--amber);
-  border-radius: 6px; padding: 10px 12px; margin: 14px 0 6px;
+  border-radius: 14px; padding: 10px 12px; margin: 14px 0 6px;
   font-size: 12px; line-height: 1.5; color: var(--muted);
 }
 .ww-profile-hint b { color: var(--text); }
@@ -1437,11 +1435,11 @@
 }
 .ww-poll-card.closed { opacity: 0.7; }
 .ww-poll-q-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.ww-poll-q { font-family: 'Bebas Neue', sans-serif; font-size: 19px; letter-spacing: 0.03em; line-height: 1.1; }
+.ww-poll-q { font-family: var(--font); font-weight: 800; font-size: 15px; letter-spacing: -0.01em; line-height: 1.1; }
 .ww-poll-admin { display: flex; gap: 4px; flex-shrink: 0; }
 .ww-poll-closed-tag {
   display: inline-block; margin-top: 4px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: 0.2em;
+  font-family: var(--font); font-size: 11px; letter-spacing: 0.04em;
   color: var(--red);
 }
 .ww-poll-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
@@ -1449,7 +1447,7 @@
   position: relative; overflow: hidden;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   background: var(--card-2); border: 1px solid var(--border);
-  border-radius: 6px; padding: 12px 14px;
+  border-radius: 14px; padding: 12px 14px;
   color: var(--text); cursor: pointer; font-family: inherit;
   text-align: left; width: 100%;
   transition: border-color 0.12s;
@@ -1464,13 +1462,13 @@
 .ww-poll-opt-label { position: relative; z-index: 1; font-size: 14px; font-weight: 600; }
 .ww-poll-opt-count {
   position: relative; z-index: 1; flex-shrink: 0;
-  font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--muted);
+  font-family: var(--font); font-size: 12px; color: var(--muted);
 }
 .ww-poll-text { margin-top: 12px; }
 .ww-poll-answers { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .ww-poll-answer {
   font-size: 13px; line-height: 1.4;
-  background: var(--card-2); border-radius: 6px; padding: 8px 10px;
+  background: var(--card-2); border-radius: 14px; padding: 8px 10px;
 }
 .ww-poll-answer b { color: var(--amber); font-weight: 600; }
 .ww-waiting-polls { width: 100%; margin-top: 22px; text-align: left; }
@@ -1481,8 +1479,8 @@
   margin-top: 16px;
 }
 .ww-schnelle-chip {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase;
   color: var(--muted);
   background: var(--card-2); border: 1px solid var(--border);
   border-radius: 999px; padding: 4px 10px;
@@ -1490,8 +1488,8 @@
 .ww-schnelle-spotify {
   display: inline-flex; align-items: center; gap: 6px;
   margin-left: auto;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.05em;
+  font-family: var(--font);
+  font-size: 11px; letter-spacing: 0.04em;
   color: #1db954; text-decoration: none;
   background: rgba(29,185,84,0.12); border: 1px solid rgba(29,185,84,0.5);
   border-radius: 999px; padding: 5px 12px;
@@ -1514,8 +1512,8 @@
   text-shadow: 0 4px 16px rgba(0,0,0,0.4);
 }
 .ww-jeo-flag-prompt {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 18px; letter-spacing: 0.04em; color: var(--muted);
+  font-family: var(--font); font-weight: 800;
+  font-size: 14px; letter-spacing: -0.01em; color: var(--muted);
   text-align: center;
 }
 
@@ -1539,8 +1537,8 @@
 /* ============ Programm / Zeitplan ============ */
 .ww-sched-day { margin-top: 16px; }
 .ww-sched-day-head {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 18px; letter-spacing: 0.06em; color: var(--amber);
+  font-family: var(--font); font-weight: 800;
+  font-size: 14px; letter-spacing: -0.01em; color: var(--amber);
   text-transform: capitalize;
   margin-bottom: 8px; padding-bottom: 4px;
   border-bottom: 1px solid var(--border);
@@ -1554,7 +1552,7 @@
 }
 .ww-sched-time {
   flex-shrink: 0; min-width: 48px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 15px;
+  font-family: var(--font); font-size: 15px;
   color: var(--amber); font-weight: 600; padding-top: 1px;
 }
 .ww-sched-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -1573,8 +1571,8 @@
   padding: 8px 4px 4px; display: flex; flex-direction: column; gap: 10px;
 }
 .ww-jeo-recap-cat-name {
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px;
-  letter-spacing: 0.15em; text-transform: uppercase; color: var(--amber);
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; color: var(--amber);
   margin-bottom: 4px;
 }
 .ww-jeo-recap-row {
@@ -1583,7 +1581,7 @@
 }
 .ww-jeo-recap-pts {
   flex-shrink: 0; min-width: 38px; padding-top: 1px;
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px; color: var(--amber);
+  font-family: var(--font); font-size: 11px; color: var(--amber);
 }
 .ww-jeo-recap-qa { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .ww-jeo-recap-q { line-height: 1.35; }
@@ -1596,20 +1594,20 @@
   padding: 24px calc(20px + env(safe-area-inset-right)) 24px calc(20px + env(safe-area-inset-left));
 }
 .ww-pending-card {
-  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
   padding: 32px 24px; max-width: 360px; width: 100%; text-align: center;
   display: flex; flex-direction: column; align-items: center; gap: 14px;
 }
 .ww-pending-emoji { font-size: 48px; }
-.ww-pending-title { font-family: 'Bebas Neue', sans-serif; font-size: 26px; letter-spacing: 0.04em; margin: 0; }
+.ww-pending-title { font-family: var(--font); font-weight: 800; font-size: 21px; letter-spacing: -0.01em; margin: 0; }
 .ww-pending-text { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
 .ww-pending-badge {
-  margin-left: 6px; font-size: 9px; letter-spacing: 0.1em;
+  margin-left: 6px; font-size: 11px; letter-spacing: 0.04em;
   background: var(--amber); color: #000; padding: 1px 5px; border-radius: 3px;
-  font-family: 'IBM Plex Mono', monospace; vertical-align: middle;
+  font-family: var(--font); vertical-align: middle;
 }
 .ww-pending-block {
-  border: 1px solid var(--amber); border-radius: 6px; padding: 12px;
+  border: 1px solid var(--amber); border-radius: 14px; padding: 12px;
   margin-bottom: 14px; background: rgba(var(--accent-rgb), 0.06);
 }
 
@@ -1622,12 +1620,12 @@
   display: inline-flex; align-items: center; gap: 4px;
   background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
   padding: 4px 9px; border-radius: 999px; cursor: pointer;
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.06em;
+  font-family: var(--font); font-size: 11px; letter-spacing: 0.04em;
 }
 .ww-chip-toggle.on { border-color: var(--amber); color: var(--amber); background: rgba(var(--accent-rgb), 0.1); }
 .ww-daterange { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
 .ww-daterange-field { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.ww-daterange-cap { font-size: 9px; letter-spacing: 0.12em; color: var(--muted-2); font-family: 'IBM Plex Mono', monospace; }
+.ww-daterange-cap { font-size: 11px; letter-spacing: 0.04em; color: var(--muted-2); font-family: var(--font); }
 .ww-daterange-sep { color: var(--muted); padding-bottom: 10px; font-size: 14px; }
 .ww-input-date { width: 100%; }
 
@@ -1646,8 +1644,8 @@
   .ww-rotate-lock-inner { display: flex; flex-direction: column; align-items: center; gap: 14px; }
   .ww-rotate-lock-emoji { font-size: 56px; animation: ww-rotate-hint 1.8s ease-in-out infinite; }
   .ww-rotate-lock-text {
-    font-family: 'Bebas Neue', sans-serif; font-size: 24px;
-    letter-spacing: 0.04em; color: var(--amber);
+    font-family: var(--font); font-weight: 800; font-size: 19px;
+    letter-spacing: -0.01em; color: var(--amber);
   }
   /* Hide the app behind the overlay so nothing bleeds through. */
   #root { display: none; }
@@ -1691,19 +1689,19 @@
 }
 .ww-chess-zone:disabled { cursor: default; }
 .ww-chess-time {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 72px; line-height: 1; letter-spacing: 0.04em;
+  font-family: var(--font); font-weight: 800;
+  font-size: 58px; line-height: 1; letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 .ww-chess-zone.active .ww-chess-time { color: var(--green); }
 .ww-chess-zone.flag .ww-chess-time { color: var(--red); }
 .ww-chess-hint {
-  font-size: 11px; letter-spacing: 0.08em; color: var(--muted);
-  font-family: 'IBM Plex Mono', monospace; text-transform: uppercase;
+  font-size: 11px; letter-spacing: 0.04em; color: var(--muted);
+  font-family: var(--font); text-transform: uppercase;
 }
 .ww-chess-lost {
-  font-family: 'Bebas Neue', sans-serif; font-size: 18px;
-  letter-spacing: 0.12em; color: var(--red);
+  font-family: var(--font); font-weight: 800; font-size: 14px;
+  letter-spacing: -0.01em; color: var(--red);
 }
 .ww-chess-controls {
   display: flex; justify-content: center; gap: 8px; flex: 0 0 auto;
@@ -1712,14 +1710,14 @@
 /* ============ Register: verify-email confirmation ============ */
 .ww-verify-done { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 8px 0; }
 .ww-verify-emoji { font-size: 48px; }
-.ww-verify-title { font-family: 'Bebas Neue', sans-serif; font-size: 24px; letter-spacing: 0.04em; margin: 0; }
+.ww-verify-title { font-family: var(--font); font-weight: 800; font-size: 19px; letter-spacing: -0.01em; margin: 0; }
 .ww-verify-text { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
 
 /* ============ "oder" divider (jeopardy surprise) ============ */
 .ww-or-divider {
   display: flex; align-items: center; gap: 10px;
   margin: 4px 0 14px; color: var(--muted-2);
-  font-family: 'IBM Plex Mono', monospace; font-size: 10px; letter-spacing: 0.1em;
+  font-family: var(--font); font-size: 11px; letter-spacing: 0.04em;
   text-transform: uppercase;
 }
 .ww-or-divider::before, .ww-or-divider::after {
@@ -1740,19 +1738,19 @@
 .ww-chal-who { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .ww-chal-who b { color: var(--text); }
 .ww-chal-reward {
-  font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--green);
-  flex-shrink: 0; letter-spacing: 0.04em;
+  font-family: var(--font); font-weight: 800; font-size: 16px; color: var(--green);
+  flex-shrink: 0; letter-spacing: -0.01em;
 }
 .ww-chal-penalty-badge {
-  font-family: 'Bebas Neue', sans-serif; font-size: 20px; color: var(--red);
-  flex-shrink: 0; letter-spacing: 0.04em;
+  font-family: var(--font); font-weight: 800; font-size: 16px; color: var(--red);
+  flex-shrink: 0; letter-spacing: -0.01em;
 }
 .ww-chal-text { font-size: 15px; line-height: 1.4; }
 .ww-chal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .ww-chal-fail { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ww-chal-penalty { width: 70px; padding: 6px 8px; text-align: center; }
 .ww-chal-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ww-chal-status { font-size: 12px; letter-spacing: 0.06em; font-family: 'IBM Plex Mono', monospace; }
+.ww-chal-status { font-size: 12px; letter-spacing: 0.04em; font-family: var(--font); }
 .ww-chal-status.done { color: var(--green); }
 .ww-chal-status.failed { color: var(--red); }
 
@@ -1800,7 +1798,7 @@
 /* ============ Jeopardy remote-mode typed answer ============ */
 .ww-jeo-typed {
   background: var(--card-2); border: 1px solid var(--border-2);
-  border-radius: 6px; padding: 10px 12px; margin: 8px 0;
+  border-radius: 14px; padding: 10px 12px; margin: 8px 0;
   font-size: 15px; line-height: 1.35; overflow-wrap: anywhere;
 }
 .ww-jeo-typed b { color: var(--text); }
@@ -1839,12 +1837,12 @@
 .ww-compliment-card:active { cursor: grabbing; }
 .ww-compliment-spark { font-size: 34px; }
 .ww-compliment-text {
-  font-family: 'Bebas Neue', sans-serif; font-size: 32px; line-height: 1.1;
-  letter-spacing: 0.02em; color: var(--text);
+  font-family: var(--font); font-weight: 800; font-size: 26px; line-height: 1.1;
+  letter-spacing: -0.01em; color: var(--text);
 }
 .ww-compliment-swipe {
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px;
-  letter-spacing: 0.16em; color: var(--amber); text-transform: uppercase;
+  font-family: var(--font); font-size: 11px;
+  letter-spacing: 0.04em; color: var(--amber); text-transform: uppercase;
   opacity: 0.8;
 }
 .ww-compliment-hint { font-size: 12px; color: var(--muted); }
@@ -1867,7 +1865,7 @@
   position: absolute; top: 26px; font-size: 32px;
   animation: ww-gen-pulse 1.2s ease-in-out infinite;
 }
-.ww-jeo-gen-title { font-family: 'Bebas Neue', sans-serif; font-size: 24px; letter-spacing: 0.05em; color: var(--amber); margin-top: 6px; }
+.ww-jeo-gen-title { font-family: var(--font); font-weight: 800; font-size: 19px; letter-spacing: -0.01em; color: var(--amber); margin-top: 6px; }
 .ww-jeo-gen-sub { font-size: 13px; color: var(--muted); line-height: 1.4; }
 @keyframes ww-spin { to { transform: rotate(360deg); } }
 @keyframes ww-gen-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.18); } }
@@ -1895,7 +1893,7 @@
 .ww-chal-label-row { display: flex; align-items: center; justify-content: space-between; }
 .ww-chal-roll {
   display: inline-flex; align-items: center; gap: 5px; margin-top: 14px;
-  background: var(--card-2); border: 1px solid var(--border); border-radius: 6px;
+  background: var(--card-2); border: 1px solid var(--border); border-radius: 14px;
   color: var(--text); padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .ww-chal-roll:hover { border-color: var(--amber); color: var(--amber); }
@@ -1947,7 +1945,7 @@
 .ww-chal-chip {
   min-width: 38px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
   background: var(--card-2); border: 1px solid var(--border); color: var(--text);
-  font-family: 'IBM Plex Mono', monospace; font-weight: 700; font-size: 14px;
+  font-family: var(--font); font-weight: 700; font-size: 14px;
 }
 .ww-chal-chip.sel { background: rgba(var(--accent-rgb), 0.22); border-color: var(--amber); color: var(--amber); }
 .ww-chal-judge { display: flex; gap: 8px; }
@@ -1955,7 +1953,7 @@
 .ww-mini-btn.sel { outline: 2px solid currentColor; outline-offset: -2px; }
 .ww-chal-votestat {
   margin-top: 8px; font-size: 11px; color: var(--muted);
-  font-family: 'IBM Plex Mono', monospace;
+  font-family: var(--font);
 }
 
 /* ============ Onboarding gate (email + approval, parallel) ============ */
@@ -1974,7 +1972,7 @@
 /* Host manual point adjustment (user detail) */
 .ww-bonus-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ww-bonus-val { font-size: 13px; color: var(--muted); margin-left: 4px; }
-.ww-bonus-val b { color: var(--amber); font-family: 'IBM Plex Mono', monospace; }
+.ww-bonus-val b { color: var(--amber); font-family: var(--font); }
 
 /* Challenge photo proof */
 .ww-chal-photo { display: block; margin-top: 10px; }
@@ -2011,7 +2009,7 @@
   display: flex; align-items: center; justify-content: space-between;
   padding: 12px 14px; border-bottom: 1px solid var(--border);
 }
-.ww-sheet-head h3 { display: inline-flex; align-items: center; gap: 8px; font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.05em; font-size: 20px; margin: 0; }
+.ww-sheet-head h3 { display: inline-flex; align-items: center; gap: 8px; font-family: var(--font); font-weight: 800; letter-spacing: -0.01em; font-size: 16px; margin: 0; }
 .ww-notif-compose { padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--card-2); }
 .ww-notif-list { overflow-y: auto; padding: 6px; }
 .ww-notif-item { display: flex; align-items: stretch; gap: 4px; border-bottom: 1px solid var(--border); }
@@ -2030,7 +2028,7 @@
   width: 100%; display: flex; align-items: center; justify-content: space-between;
   background: none; border: none; color: var(--text); cursor: pointer; padding: 0;
 }
-.ww-collapse-head h3 { font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.05em; font-size: 18px; }
+.ww-collapse-head h3 { font-family: var(--font); font-weight: 800; letter-spacing: -0.01em; font-size: 14px; }
 .ww-chal-active { border: 1px solid var(--amber); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.08); }
 .ww-chal-card.highlight { animation: ww-chal-pulse 2.4s ease; }
 @keyframes ww-chal-pulse {
@@ -2054,7 +2052,7 @@
 .ww-invite-by { font-size: 12px; color: var(--muted); margin-top: 2px; }
 .ww-invite-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .ww-invite-chip {
-  display: inline-block; font-size: 12px; padding: 3px 8px; border-radius: 6px;
+  display: inline-block; font-size: 12px; padding: 3px 8px; border-radius: 14px;
   background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
 }
 
@@ -2121,7 +2119,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
   background: var(--grad); color: #fff; font-size: 12px; font-weight: 800;
   display: inline-flex; align-items: center; justify-content: center;
-  font-family: 'Manrope', sans-serif; letter-spacing: 0;
+  font-family: var(--font); letter-spacing: 0;
 }
 
 /* ============ Kassensturz: individuelle Aufteilung ============ */
@@ -2138,7 +2136,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ww-kitty-split-hint { width: 72px; flex-shrink: 0; text-align: center; font-size: 11px; color: var(--muted-2); }
 .ww-kitty-split-owed {
   width: 68px; flex-shrink: 0; text-align: right;
-  font-family: 'IBM Plex Mono', monospace; font-size: 13px; color: var(--amber);
+  font-family: var(--font); font-size: 13px; color: var(--amber);
 }
 
 /* Kassensturz: Aktionen pro Ausgabe (bearbeiten / löschen) */
@@ -2301,4 +2299,194 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .cp-score span { font-size: 22px; font-weight: 800; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .cp-card, .cp-pick-btn, .cp-match { transition: none; }
+}
+
+/* ============================================================
+   App shell v2 — iOS-style top bar, large titles, tab bar, grouped lists
+   ============================================================ */
+.ww-app { -webkit-font-smoothing: antialiased; font-size: 16px; }
+.ww-main { padding: 4px 16px calc(96px + env(safe-area-inset-bottom)); }
+
+.ab-top {
+  flex: 0 0 auto; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: max(10px, env(safe-area-inset-top)) 12px 8px 16px;
+  background: rgba(10, 10, 15, 0.78);
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
+}
+.ab-switch {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0; min-height: 44px;
+  padding: 0; background: none; border: none; color: var(--text);
+  font: inherit; font-size: 17px; font-weight: 700; cursor: pointer;
+}
+.ab-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-switch-chev { flex: 0 0 auto; color: var(--muted); }
+.ab-top-right { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
+.ab-iconbtn {
+  position: relative; width: 44px; height: 44px; border-radius: 22px;
+  display: grid; place-items: center; background: none; border: none;
+  color: var(--text); cursor: pointer;
+}
+.ab-iconbtn:active { background: rgba(255, 255, 255, 0.08); }
+.ab-badge {
+  position: absolute; top: 6px; right: 5px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--red); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.ab-chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 700;
+}
+.ab-chip.pause { background: rgba(255, 159, 10, 0.16); color: #ffb340; }
+
+/* Large title */
+.ab-page { padding-bottom: 8px; }
+.ab-page-head { padding: 10px 0 14px; }
+.ab-back {
+  display: inline-flex; align-items: center; gap: 0; margin: 0 0 2px -8px; min-height: 40px; padding: 0 6px 0 0;
+  background: none; border: none; color: var(--amber); font: inherit; font-size: 17px; cursor: pointer;
+}
+.ab-page-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ab-title {
+  margin: 0; font-size: 32px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.ab-subtitle { margin-top: 4px; color: var(--muted); font-size: 15px; }
+.ab-pill-btn {
+  flex: 0 0 auto; min-height: 34px; padding: 6px 14px; border-radius: 999px;
+  background: rgba(var(--accent-rgb), 0.16); color: var(--amber); border: none;
+  font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+
+/* Sections, cards, grouped lists */
+.ab-section { margin-bottom: 22px; }
+.ab-section-title {
+  margin: 0 4px 8px; font-size: 13px; font-weight: 600; color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.02em;
+}
+.ab-cards, .ab-game-list { display: flex; flex-direction: column; gap: 10px; }
+.ab-card, .ab-game {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 68px;
+  padding: 14px 14px 14px 16px; text-align: left;
+  background: var(--card); color: var(--text); border: none; border-radius: 18px;
+  font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s ease, background 0.12s;
+}
+.ab-card:active, .ab-game:active { transform: scale(0.98); background: var(--card-2); }
+.ab-card.accent { background: linear-gradient(135deg, rgba(124, 92, 255, 0.28), rgba(76, 201, 240, 0.12)); }
+.ab-card.live { background: linear-gradient(135deg, rgba(239, 68, 68, 0.22), rgba(124, 92, 255, 0.14)); }
+.ab-card-icon, .ab-game-icon {
+  flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  font-size: 24px; background: rgba(255, 255, 255, 0.06);
+}
+.ab-card-icon.time { flex-basis: 56px; flex-direction: column; gap: 1px; line-height: 1.05; }
+.ab-card-icon.time b { font-size: 16px; font-weight: 800; }
+.ab-card-icon.time small { font-size: 11px; color: var(--muted); }
+.ab-game-icon { flex-basis: 52px; height: 52px; border-radius: 14px; font-size: 28px; }
+.ab-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ab-card-title, .ab-game-name { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.ab-game-name { font-size: 17px; }
+.ab-card-sub {
+  font-size: 14px; color: var(--muted); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+.ab-group {
+  background: var(--card); border-radius: 14px; overflow: hidden; margin-bottom: 22px;
+}
+.ab-section-title + .ab-group { margin-top: 0; }
+.ab-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 50px;
+  padding: 10px 14px; text-align: left; position: relative;
+  background: none; border: none; color: var(--text); font: inherit; font-size: 16px; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ab-row + .ab-row::before {
+  content: ''; position: absolute; top: 0; right: 0; left: 56px; height: 0.5px; background: var(--border);
+}
+.ab-row:active { background: rgba(255, 255, 255, 0.05); }
+.ab-row-icon {
+  flex: 0 0 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  font-size: 18px; background: rgba(255, 255, 255, 0.06); color: var(--muted);
+}
+.ab-row-avatar { font-size: 22px; }
+.ab-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ab-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-row-sub { font-size: 13px; color: var(--muted); }
+.ab-row-value { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ab-row-chev { flex: 0 0 auto; color: var(--muted-2); }
+.ab-row-dot, .ab-tab-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: var(--amber); flex: 0 0 auto;
+}
+.ab-row.danger, .ab-row.danger .ab-row-icon { color: var(--red); }
+
+/* iOS switch */
+.ab-switch-ctl {
+  flex: 0 0 auto; position: relative; width: 51px; height: 31px; border-radius: 16px;
+  background: rgba(120, 120, 128, 0.32); transition: background 0.2s;
+}
+.ab-switch-ctl span {
+  position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3); transition: transform 0.2s;
+}
+.ab-switch-ctl.on { background: #30d158; }
+.ab-switch-ctl.on span { transform: translateX(20px); }
+
+.ab-empty { text-align: center; padding: 36px 20px; background: var(--card); border-radius: 18px; }
+.ab-empty-emoji { font-size: 44px; line-height: 1; margin-bottom: 10px; }
+.ab-empty h3 { margin: 0 0 6px; font-size: 19px; font-weight: 700; }
+.ab-empty p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+
+/* Tab bar */
+.ab-tabbar {
+  position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
+  display: flex; justify-content: space-around;
+  padding: 6px 8px max(6px, calc(env(safe-area-inset-bottom) - 12px));
+  background: rgba(16, 16, 22, 0.82);
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+}
+.ab-tab {
+  flex: 1; max-width: 110px; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  min-height: 49px; padding: 4px 2px 2px; background: none; border: none; color: var(--muted-2);
+  font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.ab-tab.active { color: var(--amber); }
+.ab-tab-icon { position: relative; display: grid; place-items: center; height: 28px; }
+.ab-tab:active .ab-tab-icon { transform: scale(0.9); }
+.ab-tab-badge {
+  position: absolute; top: -4px; left: 15px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px;
+}
+.ab-tab-dot { position: absolute; top: 0; right: -6px; width: 8px; height: 8px; }
+
+/* Tune shared building blocks to the new look */
+.ww-big-cta {
+  min-height: 52px; padding: 14px 20px; border-radius: 14px;
+  font-size: 17px; font-weight: 700; letter-spacing: 0;
+}
+.ww-input, .ww-textarea { font-size: 16px; border-radius: 12px; background: var(--card); }
+.ww-label { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.ww-icon-btn { width: 40px; height: 40px; border-radius: 20px; }
+.ww-toast {
+  border-radius: 14px; border-color: transparent; font-size: 15px; font-weight: 600;
+  background: rgba(40, 40, 50, 0.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  bottom: calc(96px + env(safe-area-inset-bottom) / 2);
+}
+.ww-section-head { color: var(--muted); }
+.ww-section-head h3 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; }
+.ww-board, .ww-stat { border: none; }
+.ww-board { border-radius: 16px; }
+.ww-board-row { border-bottom-color: rgba(255, 255, 255, 0.06); }
+.ww-board-name { font-size: 16px; font-weight: 600; letter-spacing: 0; }
+.ww-stat { border-radius: 16px; padding: 14px 8px; }
+.ww-stat.accent { background: rgba(var(--accent-rgb), 0.14); }
+.ww-stats-row { grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
+.ww-drawer { border-top: none; border-radius: 14px 14px 0 0; background: var(--bg-2); }
+.ww-drawer-head { border-bottom-color: rgba(255, 255, 255, 0.06); }
+.ww-drawer-head h3 { font-weight: 700; font-size: 17px; }
+@media (prefers-reduced-motion: reduce) {
+  .ab-card, .ab-game, .ab-switch-ctl, .ab-switch-ctl span { transition: none; }
 }
