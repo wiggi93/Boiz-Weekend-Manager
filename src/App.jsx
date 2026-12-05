@@ -788,40 +788,58 @@ export default function App() {
   }, [currentEvent]);
 
   // ---- Unread / "something new" indicators ----------------------------
-  // Per-module latest-activity timestamp (from each record's `updated`), vs a
-  // per-device "last seen" map in localStorage. A module shows a red dot when
-  // it changed since you last looked; opening it clears the dot.
+  // Per section: when something new happened there (ms), vs a per-device
+  // "last seen" map in localStorage. Only real news counts — a new result,
+  // a new challenge, a Jeopardy round starting or ending — and never your own
+  // actions; a record merely being touched (`updated`) doesn't.
   const moduleActivity = useMemo(() => {
-    const maxUpd = (arr) => (Array.isArray(arr) ? arr : []).reduce((m, x) => (x && x.updated && x.updated > m ? x.updated : m), '');
-    const act = {
-      competitions: [maxUpd(competitions), maxUpd(matches)].sort().pop() || '',
-      jeopardy: jeopardy?.updated || '',
-      schnelle_fragen: schnelleFragen?.updated || '',
-      schedule: schedule?.updated || '',
-      challenges: [maxUpd(challenges), maxUpd(challengeVotes), maxUpd(challengeEntries)].sort().pop() || '',
-      kitty: kitty?.updated || '',
-      polls: maxUpd(polls),
+    const ms = (v) => { const t = Date.parse(String(v || '').replace(' ', 'T')); return Number.isFinite(t) ? t : 0; };
+    const newest = (arr, field, isMine) => (Array.isArray(arr) ? arr : [])
+      .reduce((m, x) => (x && !isMine(x) ? Math.max(m, ms(x[field])) : m), 0);
+    const meId = me?.id;
+    const rs = Array.isArray(jeopardy?.rounds) ? jeopardy.rounds : [];
+    const last = rs[rs.length - 1];
+    return {
+      competitions: Math.max(newest(competitions, 'created', x => x.createdBy === meId), newest(matches, 'created', x => x.createdBy === meId)),
+      jeopardy: last ? Math.max(ms(last.startedAt), ms(last.finishedAt)) : 0,
+      challenges: Math.max(
+        newest(challenges, 'updated', x => x.fromUser === meId),
+        newest(challengeEntries, 'updated', x => x.user === meId),
+      ),
+      schedule: ms(schedule?.updated),
+      kitty: ms(kitty?.updated),
+      polls: newest(polls, 'created', x => x.createdBy === meId),
     };
-    return act;
-  }, [competitions, matches, jeopardy, schnelleFragen, schedule, challenges, challengeVotes, challengeEntries, kitty, polls]);
+  }, [me?.id, competitions, matches, jeopardy, schedule, challenges, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
-  const [seenMap, setSeenMap] = useState({});
-  const seenKey = currentEventId && me?.id ? `boiz_seen_${currentEventId}_${me.id}` : null;
+  // { key, map } so a switch to another event never shows the old event's map.
+  // First visit of an event on this device: everything that already exists
+  // counts as seen (`_since`), otherwise every game would light up at once.
+  const seenKey = currentEventId && me?.id ? `boiz_seen2_${currentEventId}_${me.id}` : null;
+  const [seenState, setSeenState] = useState({ key: null, map: {} });
   useEffect(() => {
-    if (!seenKey) { setSeenMap({}); return; }
-    try { setSeenMap(JSON.parse(localStorage.getItem(seenKey) || '{}')); } catch { setSeenMap({}); }
+    if (!seenKey) { setSeenState({ key: null, map: {} }); return; }
+    let map = null;
+    try { map = JSON.parse(localStorage.getItem(seenKey) || 'null'); } catch (_) {}
+    if (!map || typeof map !== 'object') {
+      map = { _since: Date.now() };
+      try { localStorage.setItem(seenKey, JSON.stringify(map)); } catch (_) {}
+    }
+    setSeenState({ key: seenKey, map });
   }, [seenKey]);
 
   const markSeen = useCallback((id) => {
     if (!id || !seenKey) return;
-    const a = moduleActivityRef.current[id] || new Date().toISOString();
-    setSeenMap(prev => {
-      if (prev[id] === a) return prev;
-      const next = { ...prev, [id]: a };
-      try { localStorage.setItem(seenKey, JSON.stringify(next)); } catch (_) {}
-      return next;
+    const activity = moduleActivityRef.current[id] || 0;
+    setSeenState(prev => {
+      if (prev.key !== seenKey) return prev;
+      const seen = prev.map[id] || 0;
+      if (seen && seen >= activity) return prev; // nothing new since the last look
+      const map = { ...prev.map, [id]: Math.max(activity, Date.now()) };
+      try { localStorage.setItem(seenKey, JSON.stringify(map)); } catch (_) {}
+      return { key: seenKey, map };
     });
   }, [seenKey]);
 
@@ -914,9 +932,11 @@ export default function App() {
   }, [inboxUnread, chatUnread]);
 
   const isUnread = useCallback((id) => {
-    const a = moduleActivity[id];
-    return !!a && (!seenMap[id] || seenMap[id] < a);
-  }, [moduleActivity, seenMap]);
+    if (seenState.key !== seenKey) return false;
+    const a = moduleActivity[id] || 0;
+    const seen = Math.max(seenState.map[id] || 0, seenState.map._since || 0);
+    return a > seen;
+  }, [moduleActivity, seenState, seenKey]);
 
   // The tab/tool you're currently looking at counts as seen (and keeps being
   // marked seen as fresh activity streams in while you watch).
@@ -1704,7 +1724,7 @@ export default function App() {
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
-        competitions={competitions} matches={matches} jeopardy={jeopardy}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges}
       />
     );
     if (t === 'challenges') return (
@@ -2881,10 +2901,12 @@ function StartView({
 
 function GamesView({
   admin, modules, onOpen, onToggleModule, isUnread = () => false,
-  competitions, matches, jeopardy,
+  competitions, matches, jeopardy, challenges = [],
 }) {
   const [manageOpen, setManageOpen] = useState(false);
-  const games = GAME_MODULES.filter(m => m.id !== 'challenges' && m.available && modules.includes(m.id));
+  // Challenges has its own tab, but it's switched on here like a game — so it
+  // shows up in this list too (otherwise "I turned it on, where is it?").
+  const games = GAME_MODULES.filter(m => m.available && modules.includes(m.id));
 
   const statusOf = (id) => {
     if (id === 'competitions') {
@@ -2898,6 +2920,10 @@ function GamesView({
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    if (id === 'challenges') {
+      const open = challenges.filter(c => c.status !== 'done' && c.status !== 'failed').length;
+      return open ? `${open} offen · auch unten im eigenen Tab` : 'Stellt euch gegenseitig Aufgaben';
+    }
     return '';
   };
 
@@ -2939,7 +2965,10 @@ function GamesView({
               return (
                 <button key={m.id} className="ab-row" onClick={() => onToggleModule(m.id)} role="switch" aria-checked={on}>
                   <span className="ab-row-icon">{m.icon}</span>
-                  <span className="ab-row-main"><span className="ab-row-title">{m.name}</span></span>
+                  <span className="ab-row-main">
+                    <span className="ab-row-title">{m.name}</span>
+                    {m.id === 'challenges' && <span className="ab-row-sub">Bekommt zusätzlich einen eigenen Tab</span>}
+                  </span>
                   <span className={`ab-switch-ctl ${on ? 'on' : ''}`} aria-hidden="true"><span /></span>
                 </button>
               );
