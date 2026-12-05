@@ -12,7 +12,7 @@ import {
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
   login, register, logout, requestPasswordReset, confirmPasswordReset, requestVerification, confirmVerification, broadcastEmail,
-  listAllEvents, getEvent, createEvent, updateEvent, deleteEvent,
+  listAllEvents, getEvent, getEventSnapshot, createEvent, updateEvent, deleteEvent,
   listMyMemberships, listEventMembers, joinByCode, leaveEvent, kickMember, updateMembership,
   listMyInvites, listEventInvites, getInviteContacts, createInvite, acceptInvite, declineInvite, subscribeMyInvites,
   loadEventStats, setStatsBonus, resetEventStats,
@@ -32,7 +32,6 @@ import {
   subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
 } from './api.js';
 import { moduleById, GAME_MODULES } from './modules.js';
-import { SCHNELLE_FRAGEN } from './schnelleFragenBank.js';
 import { flagEmoji, isFlagsCategory, pickFlagRound } from './flagsBank.js';
 import { pickCompliment } from './compliments.js';
 import { randomChallenge } from './challengeBank.js';
@@ -452,6 +451,21 @@ export default function App() {
       setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
       return;
     }
+    // Fast path: one request for the whole event.
+    try {
+      const snap = await getEventSnapshot(currentEventId);
+      if (snap.event) { eventRef.current = snap.event; setCurrentEvent(snap.event); }
+      setEventMembers(snap.members || []); setStatsMap(snap.stats || {});
+      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null);
+      setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
+      setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
+      setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
+      setMessages(snap.messages || []);
+      return;
+    } catch (_) {
+      // Older backend, not a member (site admin peeking), deleted event, or a
+      // network blip → the individual requests below sort it out precisely.
+    }
     // Fetch the event first. ONLY a genuinely missing event (404) kicks the
     // user back to the lobby — a transient failure of any sub-fetch must not.
     let ev;
@@ -657,20 +671,28 @@ export default function App() {
   useEffect(() => {
     if (!me?.id) return;
     let last = 0;
-    const onForeground = () => {
+    const onForeground = (ev) => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const isOnline = ev?.type === 'online';
       const now = Date.now();
       if (now - last < 1500) return; // debounce focus/visibility/online storms
       last = now;
       // Coming back after a real background: the HTTP/2 connection the realtime
       // SSE keeps open can return wedged (iOS suspend), failing EVERY request.
       // Drop the SSE so a fresh connection is opened, then rebuild subscriptions.
-      const wasHidden = hiddenAtRef.current && (now - hiddenAtRef.current > 8000);
+      const hiddenFor = hiddenAtRef.current ? now - hiddenAtRef.current : 0;
+      const wasHidden = hiddenFor > 8000;
+      const wasAway = hiddenFor > 2000 || isOnline;
       hiddenAtRef.current = 0;
       if (wasHidden) {
         try { pb.realtime.unsubscribe(); } catch (_) {}
         setRtEpoch(e => e + 1);
       }
+      // Re-pull only when realtime could actually have missed something: after
+      // the app was really in the background, or on a reconnect. A plain focus
+      // (closing the photo picker, a share sheet, a notification banner) used
+      // to refetch the whole event every time.
+      if (!wasAway) return;
       if (pb.authStore.isValid) {
         pb.collection('users').authRefresh().catch(() => {});
       }
@@ -4871,26 +4893,52 @@ function seededShuffle(arr, seed) {
   return a;
 }
 
+// The question bank is ~260 KB — loaded on first use of the game instead of
+// with the app, so opening the app stays fast.
+let schnelleBank = null;
+let schnelleBankPromise = null;
+function useSchnelleBank() {
+  const [bank, setBank] = useState(schnelleBank);
+  useEffect(() => {
+    if (bank) return;
+    if (!schnelleBankPromise) {
+      schnelleBankPromise = import('./schnelleFragenBank.js')
+        .then(m => { schnelleBank = m.SCHNELLE_FRAGEN; return schnelleBank; })
+        .catch(err => { schnelleBankPromise = null; throw err; });
+    }
+    let alive = true;
+    schnelleBankPromise.then(b => { if (alive) setBank(b); }).catch(() => {});
+    return () => { alive = false; };
+  }, [bank]);
+  return bank;
+}
+
 // Pick N distinct random question indices from the full bank.
-function pickFive(n = 5) {
+function pickFive(SCHNELLE_FRAGEN, n = 5) {
   const ids = SCHNELLE_FRAGEN.map((_, i) => i);
   const shuffled = seededShuffle(ids, (Date.now() ^ 0x9e3779b9) & 0xffffffff);
   return shuffled.slice(0, Math.min(n, shuffled.length));
 }
 
-function SchnelleFragenView({ state, onPatch }) {
+function SchnelleFragenView(props) {
+  const bank = useSchnelleBank();
+  if (!bank) return <div className="ww-empty" style={{ padding: 40 }}><span className="ww-spinner" /></div>;
+  return <SchnelleFragenGame {...props} SCHNELLE_FRAGEN={bank} />;
+}
+
+function SchnelleFragenGame({ state, onPatch, SCHNELLE_FRAGEN }) {
   // A round is exactly 5 questions. qIds holds those 5 bank indices.
   const qIds = Array.isArray(state?.qIds) && state.qIds.length ? state.qIds : null;
   const currentIdx = Math.max(0, Number(state?.currentIdx) || 0);
 
   const ensureDeck = () => {
     if (qIds) return qIds;
-    const five = pickFive();
+    const five = pickFive(SCHNELLE_FRAGEN);
     onPatch({ qIds: five, currentIdx: 0 });
     return five;
   };
 
-  const deck = qIds || pickFive();
+  const deck = qIds || pickFive(SCHNELLE_FRAGEN);
   const safeIdx = Math.min(currentIdx, deck.length - 1);
   const currentQ = SCHNELLE_FRAGEN[deck[safeIdx]] || SCHNELLE_FRAGEN[0];
   const total = deck.length;
@@ -4910,7 +4958,7 @@ function SchnelleFragenView({ state, onPatch }) {
   };
   const reshuffle = async () => {
     if (!await appConfirm('5 neue Fragen ziehen?', { title: 'Neue Runde?', destructive: false, okLabel: 'NEUE 5' })) return;
-    onPatch({ qIds: pickFive(), currentIdx: 0 });
+    onPatch({ qIds: pickFive(SCHNELLE_FRAGEN), currentIdx: 0 });
   };
 
   return (

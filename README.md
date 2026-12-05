@@ -114,7 +114,8 @@ Vier Container auf dem HTPC, hinter Traefik:
 - **Rechte** werden serverseitig über PocketBase API Rules und Hooks durchgesetzt.
 - **Realtime:** Änderungen erscheinen per SSE-Subscription sofort auf allen Geräten. Auf iOS erkennt die App hängende Verbindungen nach dem Aufwachen und baut sie neu auf; bei fehlender Verbindung erscheint ein Offline-Banner.
 - **Push:** Die JS-Hooks im Backend können die Web-Push-Verschlüsselung nicht selbst, deshalb übernimmt das der `push`-Container im internen Docker-Netz.
-- **Jeopardy-Fragen** generiert das Backend über die Anthropic API — serverseitig, damit die Runde auch fertig wird, wenn das Handy gesperrt ist.
+- **Jeopardy-Fragen** generiert das Backend über die Anthropic API (Claude Opus 5.5, festes JSON-Schema, Stil-Leitfaden gegen Floskeln). Danach prüft der Code jede Frage auf versteckte Antworten und Floskeln und lässt nur die auffälligen in einem kleinen zweiten Aufruf ersetzen. Das läuft serverseitig, damit die Runde auch fertig wird, wenn das Handy gesperrt ist.
+- **Laden:** Ein Event öffnet mit einem einzigen Request (`/api/boiz/snapshot`), der pro Datensatz dieselben API-Regeln prüft wie die Einzelabfragen.
 - **E-Mails** (Bestätigung, Passwort-Reset, Einladungen, Ansagen) laufen über den in PocketBase konfigurierten SMTP-Server. Die Bestätigungs- und Reset-Links zeigen auf die App, nicht aufs PocketBase-Dashboard.
 - **Datenbank:** `pb_data` als Volume auf dem HTPC. Schema-Änderungen kommen als neue Migrationen in `backend/pb_migrations/` und laufen beim Container-Start automatisch.
 
