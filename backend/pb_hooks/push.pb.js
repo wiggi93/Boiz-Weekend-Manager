@@ -48,8 +48,9 @@ routerAdd("POST", "/api/push/test", (e) => {
   }
 });
 
-// ---- Trigger 1: new challenge → ping the challenged player, and (for a
-// non-secret challenge) the rest of the crew so they vote on the points -------
+// ---- Trigger 1: new challenge → the challenged player, and (non-secret) the
+// rest of the crew so they vote on the points. Everyone gets ONE personal
+// inbox row that says what THEY should do. -------------------------------------
 onRecordAfterCreateSuccess((e) => {
   try {
     const push = require(`${__hooks}/push_lib.js`);
@@ -62,63 +63,38 @@ onRecordAfterCreateSuccess((e) => {
     const text = rec.get("text") || "";
     const nameOf = (id) => { try { return e.app.findRecordById("users", id).get("displayName") || "Jemand"; } catch (_) { return "Jemand"; } };
     const fromName = nameOf(fromUser);
+    const url = `/?event=${eventId}&goto=challenges&challenge=${rec.id}`;
 
-    // Group challenge: exactly ONE push per participant (no per-pairing voting
-    // storm), plus a single feed entry.
     if (group) {
-      const participants = push.parseArr(rec, "participants");
-      const recipients = participants.filter((id) => id && id !== fromUser);
-      if (recipients.length) {
-        push.sendPushToUsers(e.app, recipients, {
-          title: "🎯 Gruppen-Challenge!",
-          body: `${fromName}: ${text}`,
-          url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
-          tag: `chal-${rec.id}`,
-        });
-      }
-      push.logNotif(e.app, {
-        event: eventId, type: "challenge",
-        title: "🎯 Neue Gruppen-Challenge",
-        body: `${fromName}: ${text}`,
-        url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
+      push.notify(e.app, {
+        users: push.parseArr(rec, "participants"), event: eventId, category: "challenge", actor: fromUser,
+        title: "🎯 Gruppen-Challenge von " + fromName, body: text, url, tag: `chal-${rec.id}`,
       });
       e.next();
       return;
     }
 
     if (toUser && toUser !== fromUser) {
-      push.sendPushToUsers(e.app, [toUser], {
-        title: "🎯 Neue Challenge!",
-        body: `${fromName}: ${text}`,
-        url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
-        tag: `chal-${rec.id}`,
+      push.notify(e.app, {
+        users: [toUser], event: eventId, category: "challenge", actor: fromUser,
+        title: "🎯 " + fromName + " fordert dich heraus",
+        body: secret ? text : text + " — die Gruppe legt gerade die Punkte fest.",
+        url, tag: `chal-${rec.id}`,
       });
     }
-
-    // Non-secret challenges go to group voting → notify everyone else + feed.
     if (!secret) {
-      const all = push.eventMemberIds(e.app, eventId, null);
-      const voters = all.filter((id) => id !== toUser && id !== fromUser);
-      if (voters.length) {
-        push.sendPushToUsers(e.app, voters, {
-          title: "🗳️ Challenge-Voting",
-          body: `${fromName} → ${nameOf(toUser)}: Stimm ab, wie viele Punkte fair sind.`,
-          url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
-          tag: `chalvote-${rec.id}`,
-        });
-      }
-      push.logNotif(e.app, {
-        event: eventId, type: "challenge",
-        title: "🎯 Neue Challenge",
-        body: `${fromName} → ${nameOf(toUser)}: ${text}`,
-        url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
+      const voters = push.eventMemberIds(e.app, eventId, null).filter((id) => id !== toUser && id !== fromUser);
+      push.notify(e.app, {
+        users: voters, event: eventId, category: "challenge", actor: fromUser,
+        title: "🗳️ Wie viele Punkte? " + fromName + " → " + nameOf(toUser),
+        body: text, url, tag: `chalvote-${rec.id}`,
       });
     }
   } catch (err) { console.log("[push] challenge trigger:", err); }
   e.next();
 }, "challenges");
 
-// ---- Trigger 2: event flips to active → push to all members ---------------
+// ---- Trigger 2: event flips to active → all members -----------------------
 onRecordUpdateRequest((e) => {
   let wasActive = true;
   try {
@@ -127,34 +103,24 @@ onRecordUpdateRequest((e) => {
   } catch (_) {}
   const nowActive = !!e.record.get("active");
   const actor = e.auth ? e.auth.id : null;
-  e.next(); // persist first — only push when the update actually succeeded
+  e.next(); // persist first — only notify when the update actually succeeded
   try {
     if (!wasActive && nowActive) {
       const lib = require(`${__hooks}/push_lib.js`);
-      lib.sendPushToUsers(e.app, lib.eventMemberIds(e.app, e.record.id, actor), {
-        title: "🍻 Es geht los!",
-        body: `"${e.record.get("name")}" ist jetzt live — rein da!`,
-        url: `/?event=${e.record.id}`,
-        tag: `event-live-${e.record.id}`,
-      });
-      lib.logNotif(e.app, {
-        event: e.record.id, type: "event",
-        title: "🍻 Event ist live!",
-        body: `"${e.record.get("name")}" läuft jetzt.`,
-        url: `/?event=${e.record.id}`,
+      lib.notify(e.app, {
+        users: lib.eventMemberIds(e.app, e.record.id, actor), event: e.record.id, category: "event", actor,
+        title: "🍻 Es geht los!", body: `„${e.record.get("name")}" ist jetzt live — rein da!`,
+        url: `/?event=${e.record.id}`, tag: `event-live-${e.record.id}`,
       });
     }
   } catch (err) { console.log("[push] event trigger:", err); }
 }, "events");
 
 // ---- Trigger 3 (jeopardy round) is handled directly in the /start-round
-//      route (jeopardy.pb.js): the round is built + saved server-side, so a
-//      request hook wouldn't fire — it pushes the participants itself there.
+//      route (jeopardy.pb.js).
 
-// ---- Trigger 4a: new kitty expense → push everyone who shares in it -------
-// Fires on any kitty update, but only acts on expense ids that weren't there
-// before. Each recipient gets THEIR own share in the message, which matters
-// now that expenses can carry fixed/percent splits.
+// ---- Trigger 4a: new kitty expense → everyone who shares in it, each with
+// THEIR own share in the message. -------------------------------------------
 onRecordUpdateRequest((e) => {
   const lib = require(`${__hooks}/push_lib.js`);
   let prev = [];
@@ -178,60 +144,83 @@ onRecordUpdateRequest((e) => {
       const owed = lib.expenseShares(exp);
       const desc = exp.desc || "Ausgabe";
       const total = Number(exp.amount) || 0;
-
-      // Personalised: everyone involved except whoever entered it.
       for (const uid of Object.keys(owed)) {
-        if (!uid || uid === author) continue;
         const share = owed[uid];
-        if (!(share > 0.005)) continue;
-        lib.sendPushToUsers(e.app, [uid], {
+        if (!uid || uid === author || !(share > 0.005)) continue;
+        lib.notify(e.app, {
+          users: [uid], event: eventId, category: "money", actor: author,
           title: `💸 ${desc} — dein Anteil ${eur(share)}`,
-          body: `${payer} hat ${eur(total)} ausgelegt. Tippen für den Kassensturz.`,
-          url: `/?event=${eventId}&goto=kitty`,
-          tag: `kitty-exp-${exp.id}`,
+          body: `${payer} hat ${eur(total)} ausgelegt.`,
+          url: `/?event=${eventId}&goto=kitty`, tag: `kitty-exp-${exp.id}`,
         });
       }
-
-      lib.logNotif(e.app, {
-        event: eventId, type: "kitty",
-        title: `💸 Neue Ausgabe: ${desc}`,
-        body: `${payer} hat ${eur(total)} ausgelegt.`,
-        url: `/?event=${eventId}&goto=kitty`,
-        createdBy: author,
-      });
     }
   } catch (err) { console.log("[push] kitty expense trigger:", err); }
 }, "kitty");
 
-// ---- Trigger 4: kitty — everyone marked done → push to all members --------
+// ---- Trigger 4b: kitty — everyone marked done → all members ---------------
 onRecordUpdateRequest((e) => {
   const lib = require(`${__hooks}/push_lib.js`);
   let prevDone = [];
-  try {
-    const original = e.app.findRecordById("kitty", e.record.id);
-    prevDone = lib.parseArr(original, "done");
-  } catch (_) {}
+  try { prevDone = lib.parseArr(e.app.findRecordById("kitty", e.record.id), "done"); } catch (_) {}
   const nextDone = lib.parseArr(e.record, "done");
   const eventId = e.record.get("event");
   e.next();
   try {
-    const { sendPushToUsers, eventMemberIds } = lib;
-    const memberIds = eventMemberIds(e.app, eventId, null);
+    const memberIds = lib.eventMemberIds(e.app, eventId, null);
     const wasComplete = memberIds.length > 0 && memberIds.every((id) => prevDone.includes(id));
     const isComplete = memberIds.length > 0 && memberIds.every((id) => nextDone.includes(id));
     if (!wasComplete && isComplete) {
-      sendPushToUsers(e.app, memberIds, {
-        title: "💸 Kassensturz komplett!",
-        body: "Alle haben ihre Ausgaben eingereicht — ihr könnt jetzt ausgleichen.",
-        url: `/?event=${eventId}&goto=kitty`,
-        tag: `kitty-done-${e.record.id}`,
-      });
-      lib.logNotif(e.app, {
-        event: eventId, type: "kitty",
+      lib.notify(e.app, {
+        users: memberIds, event: eventId, category: "money",
         title: "💸 Kassensturz komplett",
-        body: "Alle Ausgaben sind drin — ihr könnt ausgleichen.",
-        url: `/?event=${eventId}&goto=kitty`,
+        body: "Alle Ausgaben sind drin — ihr könnt jetzt ausgleichen.",
+        url: `/?event=${eventId}&goto=kitty`, tag: `kitty-done-${e.record.id}`,
       });
     }
   } catch (err) { console.log("[push] kitty trigger:", err); }
 }, "kitty");
+
+// ---- Trigger 5: chat message → DM partner or the rest of the group --------
+// Push only: messages live in the chat (with their own unread badge), not in
+// the bell. One tag per conversation so a burst collapses into one banner.
+onRecordAfterCreateSuccess((e) => {
+  try {
+    const lib = require(`${__hooks}/push_lib.js`);
+    const rec = e.record;
+    const sender = rec.get("sender");
+    const to = rec.get("to");
+    const eventId = rec.get("event");
+    let name = "Jemand", emoji = "";
+    try { const u = e.app.findRecordById("users", sender); name = u.get("displayName") || name; emoji = u.get("emoji") || ""; } catch (_) {}
+    const text = String(rec.get("text") || "").slice(0, 180);
+    if (to) {
+      lib.notify(e.app, {
+        users: [to], event: eventId, category: "message", actor: sender, inbox: false,
+        title: `💬 ${emoji ? emoji + " " : ""}${name}`, body: text,
+        url: `/?event=${eventId}&goto=chat&chat=${sender}`, tag: `msg-${eventId}-${sender}`,
+      });
+    } else {
+      let evName = "Gruppe";
+      try { evName = e.app.findRecordById("events", eventId).get("name") || evName; } catch (_) {}
+      lib.notify(e.app, {
+        users: lib.eventMemberIds(e.app, eventId, sender), event: eventId, category: "group", actor: sender, inbox: false,
+        title: `💬 ${evName}`, body: `${name}: ${text}`,
+        url: `/?event=${eventId}&goto=chat&chat=all`, tag: `msg-${eventId}-all`,
+      });
+    }
+  } catch (err) { console.log("[push] message trigger:", err); }
+  e.next();
+}, "messages");
+
+// A DM may only go to someone in the same event (the create rule already
+// checks the sender's own membership).
+onRecordCreateRequest((e) => {
+  const to = e.record.get("to");
+  if (to) {
+    let ok = false;
+    try { e.app.findFirstRecordByFilter("event_members", `event = "${e.record.get("event")}" && user = "${to}"`); ok = true; } catch (_) {}
+    if (!ok) throw new BadRequestError("Die Person ist nicht in diesem Event.");
+  }
+  e.next();
+}, "messages");

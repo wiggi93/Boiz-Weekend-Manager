@@ -637,7 +637,7 @@ export function registerTools(server, ctx) {
 
   server.registerTool('send_announcement', {
     title: 'Nachricht an alle',
-    description: 'Schickt allen Teilnehmern eine Push-Nachricht (erscheint auch im Glocken-Feed). Nur als Host.',
+    description: 'Ansage vom Host: Push an alle Teilnehmer + Eintrag in ihrer Glocke. Nur als Host. Für normale Unterhaltung lieber send_message.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
       text: z.string().describe('Die Nachricht'),
@@ -646,6 +646,27 @@ export function registerTools(server, ctx) {
     const ev = await resolveEvent(event);
     await apiPost('/api/notify/announce', { eventId: ev.id, text });
     return ok(`📢 An alle in "${ev.name}" verschickt:\n"${text}"`);
+  }));
+
+  server.registerTool('send_message', {
+    title: 'Chat-Nachricht schreiben',
+    description: 'Schreibt im Event-Chat — an eine Person (Direktnachricht) oder in den Gruppenchat. Empfänger bekommen eine Push.',
+    inputSchema: {
+      event: z.string().describe('Event-Name oder -ID'),
+      text: z.string().describe('Die Nachricht'),
+      to: z.string().optional().describe('Name der Person für eine Direktnachricht; leer = Gruppenchat an alle'),
+    },
+  }, handler(async ({ event, text, to }) => {
+    const ev = await resolveEvent(event);
+    let toId = '';
+    let label = 'Gruppenchat';
+    if (to && to.trim()) {
+      const members = await eventMembers(ev.id);
+      toId = resolveMemberNames(members, [to])[0];
+      label = `Direktnachricht an ${members.find(m => m.id === toId)?.displayName || to}`;
+    }
+    await pb.collection('messages').create({ event: ev.id, sender: me().id, to: toId, text: String(text).slice(0, 2000) });
+    return ok(`💬 ${label} in "${ev.name}":\n"${text}"`);
   }));
 
   // ---------- Challenges ----------

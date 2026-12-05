@@ -143,7 +143,8 @@ routerAdd("POST", "/api/jeopardy/start-round", (e) => {
     const push = require(`${__hooks}/push_lib.js`);
     const targets = participants.filter(id => id && id !== actor);
     pushInfo.targeted = targets;
-    const r = push.sendPushToUsers(e.app, targets, {
+    const r = push.notify(e.app, {
+      users: targets, event: data.eventId, category: "game", actor,
       title: "🎤 Jeopardy-Runde gestartet!",
       body: "Eine neue Runde läuft — du bist dabei. Handy raus!",
       url: `/?event=${data.eventId}&goto=jeopardy`,
@@ -151,17 +152,13 @@ routerAdd("POST", "/api/jeopardy/start-round", (e) => {
     });
     pushInfo.reachable = (r && r.reachable) || [];
     pushInfo.unreachable = targets.filter(id => pushInfo.reachable.indexOf(id) === -1);
-    push.sendPushToUsers(e.app, [actor], {
+    // The starter waited for the generation — push only, no bell entry.
+    push.notify(e.app, {
+      users: [actor], event: data.eventId, category: "game", inbox: false,
       title: "✅ Deine Jeopardy-Runde ist fertig!",
       body: "Die Fragen sind generiert — los geht's! 🎤",
       url: `/?event=${data.eventId}&goto=jeopardy`,
       tag: `jeo-ready-${jrec.id}-${nextRounds.length}`,
-    });
-    push.logNotif(e.app, {
-      event: data.eventId, type: "jeopardy",
-      title: "🎤 Jeopardy-Runde gestartet",
-      body: "Eine neue Runde läuft — Handy raus!",
-      url: `/?event=${data.eventId}&goto=jeopardy`,
     });
   } catch (err) { console.log("[push] start-round:", err); }
 

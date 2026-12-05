@@ -605,13 +605,42 @@ export function challengeEntryPhotoUrl(entry, thumb) {
   catch { return ''; }
 }
 
-// ---- Notification feed ----
-export async function listNotifications(eventId) {
-  return pb.collection('notifications').getFullList({ filter: `event="${eventId}"`, sort: '-created', expand: 'createdBy' });
+// ---- Chat ----
+// Newest 400 messages of the event that I may see (group + my DMs), oldest
+// first. The API rules do the filtering, so a DM never reaches a third person.
+export async function listMessages(eventId) {
+  const res = await pb.collection('messages').getList(1, 400, { filter: `event="${eventId}"`, sort: '-created' });
+  return res.items.reverse();
 }
-export async function deleteNotification(id) {
-  return pb.collection('notifications').delete(id);
+export async function sendMessage({ eventId, to = '', text }) {
+  const meId = pb.authStore.record?.id;
+  return pb.collection('messages').create({ event: eventId, sender: meId, to: to || '', text });
 }
+export async function deleteMessage(id) {
+  return pb.collection('messages').delete(id);
+}
+
+// ---- Inbox (the bell): one row per recipient, written by the backend ----
+export async function listInbox() {
+  const meId = pb.authStore.record?.id;
+  if (!meId) return [];
+  const res = await pb.collection('inbox').getList(1, 100, { filter: `user="${meId}"`, sort: '-created' });
+  return res.items;
+}
+export async function markInboxRead(ids) {
+  return Promise.all(ids.map(id => pb.collection('inbox').update(id, { read: true }).catch(() => null)));
+}
+export async function deleteInboxItem(id) {
+  return pb.collection('inbox').delete(id);
+}
+export async function subscribeInbox(onChange) {
+  const meId = pb.authStore.record?.id;
+  if (!meId) return () => {};
+  try {
+    return await pb.collection('inbox').subscribe('*', (ev) => { if (ev.record?.user === meId) onChange(ev); });
+  } catch (_) { return () => {}; }
+}
+
 // Host broadcast → push to all members + feed entry.
 export async function sendAnnouncement(eventId, text) {
   const res = await fetch(`${PB_URL}/api/notify/announce`, {
@@ -670,7 +699,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenge_votes').subscribe('*', wrap('challenge_votes', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenge_entries').subscribe('*', wrap('challenge_entries', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('notifications').subscribe('*', wrap('notifications', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('messages').subscribe('*', wrap('messages', (ev) => ev.record?.event === eventId))),
     // poll_votes records only carry the poll id, not the event — forward all;
     // the consumer drops votes for polls it doesn't know.
     safe(pb.collection('poll_votes').subscribe('*', wrap('poll_votes'))),

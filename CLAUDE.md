@@ -17,6 +17,9 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - `stats` — (event, user) host-set `bonus` points (old `beer`/`mische` counters are unused)
 - `competitions` — per event, generic "Wettkampf" (`format` duel|ranking, `pointsWin`, `placePoints`)
 - `competition_matches` — one row per result (`sides` + `winner` for duels, `places` for rankings)
+- `messages` — event chat (`to` empty = group chat, set = DM; rules hide DMs from everyone else)
+- `inbox` — personal notifications (the bell), one row per recipient, written only by `push_lib.notify()`; `users.notifPrefs` holds per-category push switches
+- Legacy `notifications` (old event-wide bell feed) is no longer written or shown
 - Legacy, hidden, kept only as data: `flunky`, `custom_modules`, `wines`, `ml_*`, `werewolf*` (migrated into competitions by `1751300000_competitions.js`)
 
 API rules enforce that:
@@ -24,6 +27,8 @@ API rules enforce that:
 - Event hosts can update event live state, modules, score games, kick members
 - Only the event creator (or a site admin) can change `createdBy` / `hostUsers` (enforced by a hook guard, see `pb_hooks/main.pb.js`)
 - Only site admins can change global user roles
+
+All user-facing notifications go through `notify(app, {users, event, category, title, body, url, tag, actor, inbox})` in `push_lib.js` — it writes the inbox rows and sends the push filtered by each user's prefs. Don't call `sendPushToUsers` directly for new triggers.
 
 ## Maintainer's working preferences
 
@@ -50,7 +55,7 @@ If you change the backend schema or hooks, the Watchtower step will redeploy the
 ## MCP server (`mcp-server/`)
 
 Lets Claude drive the app (create events, toggle modules, start Jeopardy
-rounds, record competition results, book kitty expenses, send announcements, …). The 19 tools live in
+rounds, record competition results, book kitty expenses, send announcements and chat messages, …). The 20 tools live in
 `tools.js` and are shared by two entrypoints:
 
 - **`http.js` — the hosted one (this is what people use).** Runs as the
