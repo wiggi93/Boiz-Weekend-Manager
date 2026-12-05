@@ -296,6 +296,7 @@ export default function App() {
   const [rtEpoch, setRtEpoch] = useState(0);
   const hiddenAtRef = useRef(0);
   const [me, setMe] = useState(pb.authStore.record);
+  const [sessionExpired, setSessionExpired] = useState(false);
   // Email-verification token from the link in the verification mail (?verify=).
   const [verifyToken, setVerifyToken] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('verify') || null; } catch { return null; }
@@ -454,6 +455,18 @@ export default function App() {
     navigator.serviceWorker?.addEventListener?.('message', onMsg);
     return () => navigator.serviceWorker?.removeEventListener?.('message', onMsg);
   }, [me?.id, applyDeepLink]);
+
+  // An EXPIRED token leaves authStore.record in place while isValid flips to
+  // false. The app then still looks signed in (me is set, so no login screen),
+  // but every loader short-circuits on !isValid and returns nothing — the
+  // lobby shows "Noch keine Events", which reads as "all my events are gone".
+  // Sign out properly instead and say why.
+  useEffect(() => {
+    if (pb.authStore.record && !pb.authStore.isValid) {
+      pb.authStore.clear();
+      setSessionExpired(true);
+    }
+  }, []);
 
   // Refresh own auth record from server on boot so role changes made while
   // we were offline (e.g., admin promoted us to host) are picked up.
@@ -1582,7 +1595,12 @@ export default function App() {
     return (
       <div className="ww-app">
         <GrainOverlay />
-        <AuthScreen view={authView} setView={setAuthView} onLogin={onLogin} onRegister={onRegister} />
+        <AuthScreen
+          view={authView} setView={setAuthView}
+          onLogin={async (...a) => { const r = await onLogin(...a); setSessionExpired(false); return r; }}
+          onRegister={onRegister}
+          sessionExpired={sessionExpired}
+        />
         {toast && <Toast toast={toast} />}
         {confirmDlg && <ConfirmDialog {...confirmDlg} />}
       </div>
@@ -2059,14 +2077,18 @@ function VerifyConfirmScreen({ token, loggedIn, onRefresh, onDone }) {
 // Auth
 // ============================================================
 
-function AuthScreen({ view, setView, onLogin, onRegister }) {
+function AuthScreen({ view, setView, onLogin, onRegister, sessionExpired }) {
   return (
     <div className="ww-auth">
       <div className="ww-auth-fixed">
         <div className="ww-auth-header">
           <div className="ww-tag">BOIZ</div>
           <h1 className="ww-display ww-title-huge">Weekend Manager</h1>
-          <p className="ww-muted">Logg dich ein oder mach einen Account.</p>
+          <p className="ww-muted">
+            {sessionExpired
+              ? 'Deine Sitzung ist abgelaufen — logg dich neu ein, dann sind deine Events wieder da.'
+              : 'Logg dich ein oder mach einen Account.'}
+          </p>
         </div>
         <div className="ww-auth-tabs">
           <button className={`ww-auth-tab ${view === 'login' ? 'active' : ''}`} onClick={() => setView('login')}>LOGIN</button>
