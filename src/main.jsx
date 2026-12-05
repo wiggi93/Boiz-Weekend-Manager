@@ -96,7 +96,7 @@ const showBanner = () => {
     'position:fixed', 'left:50%', 'bottom:max(20px,env(safe-area-inset-bottom))',
     'transform:translateX(-50%)', 'z-index:9999', 'background:#f5a524',
     'color:#0a0a0b', 'padding:10px 18px', 'border-radius:999px',
-    'font-family:Manrope,system-ui,sans-serif', 'font-weight:700', 'font-size:13px',
+    'font-family:-apple-system,system-ui,sans-serif', 'font-weight:700', 'font-size:13px',
     'box-shadow:0 8px 24px rgba(0,0,0,.3)', 'cursor:pointer',
     'display:flex', 'align-items:center', 'gap:8px',
   ].join(';');

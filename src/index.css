@@ -22,7 +22,7 @@ html, body, #root {
 }
 
 body {
-  font-family: 'Manrope', system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
   background: #07080d;
   color: #f2f3f7;
   -webkit-font-smoothing: antialiased;
