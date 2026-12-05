@@ -110,17 +110,11 @@ export async function getEventByCode(code) {
   return pb.collection('events').getFirstListItem(`code="${code.trim().toUpperCase()}"`);
 }
 
-export async function createEvent({ name, date = '', endDate = '', modules = ['drinks'] }) {
+export async function createEvent({ name, date = '', endDate = '', modules = ['jeopardy', 'challenges', 'competitions'] }) {
   return pb.collection('events').create({
     name, date, endDate,
     modules,
     active: false,
-    beerLabel: 'Bier', drinkLabel: 'Mische',
-    pointsPerBeer: 1, pointsPerMische: 1,
-    drinks: [
-      { id: 'beer', emoji: '🍺', label: 'Bier', points: 1 },
-      { id: 'mische', emoji: '🍷', label: 'Mische', points: 1 },
-    ],
     createdBy: pb.authStore.record.id,
   });
 }
@@ -221,12 +215,8 @@ export async function updateMembership(memberRecordId, patch) {
 export async function loadEventStats(eventId) {
   const list = await pb.collection('stats').getFullList({ filter: `event="${eventId}"` });
   const map = {};
-  for (const s of list) map[s.user] = { id: s.id, beer: s.beer || 0, mische: s.mische || 0, counts: (s.counts && typeof s.counts === 'object') ? s.counts : {}, bonus: Number(s.bonus) || 0, log: Array.isArray(s.log) ? s.log : [] };
+  for (const s of list) map[s.user] = { id: s.id, bonus: Number(s.bonus) || 0 };
   return map;
-}
-
-export async function setMyCount(statsId, vals) {
-  return pb.collection('stats').update(statsId, vals);
 }
 
 // Host sets a participant's manual bonus (signed). Allowed by the stats rule
@@ -237,7 +227,7 @@ export async function setStatsBonus(statsId, bonus) {
 
 export async function resetEventStats(eventId) {
   const all = await pb.collection('stats').getFullList({ filter: `event="${eventId}"` });
-  await Promise.all(all.map(s => pb.collection('stats').update(s.id, { beer: 0, mische: 0, counts: {}, log: [] })));
+  await Promise.all(all.map(s => pb.collection('stats').update(s.id, { bonus: 0 })));
 }
 
 // ---- Users ----
@@ -273,17 +263,32 @@ export async function deleteUser(userId) {
   return pb.collection('users').delete(userId);
 }
 
-// ---- Flunkyball ----
-export async function getFlunky(eventId) {
-  try {
-    return await pb.collection('flunky').getFirstListItem(`event="${eventId}"`);
-  } catch {
-    return null;
-  }
+// ---- Wettkämpfe (generic competitions + their results) ----
+export async function listCompetitions(eventId) {
+  return pb.collection('competitions').getFullList({ filter: `event="${eventId}"`, sort: 'created' });
 }
-
-export async function updateFlunky(id, patch) {
-  return pb.collection('flunky').update(id, patch);
+export async function createCompetition({ eventId, ...data }) {
+  return pb.collection('competitions').create({ ...data, event: eventId, createdBy: pb.authStore.record.id });
+}
+export async function updateCompetition(id, patch) {
+  return pb.collection('competitions').update(id, patch);
+}
+export async function deleteCompetition(id) {
+  return pb.collection('competitions').delete(id);
+}
+export async function listMatches(eventId) {
+  return pb.collection('competition_matches').getFullList({ filter: `event="${eventId}"`, sort: '-created' });
+}
+export async function createMatch({ competitionId, eventId, ...data }) {
+  return pb.collection('competition_matches').create({
+    ...data, competition: competitionId, event: eventId, createdBy: pb.authStore.record.id,
+  });
+}
+export async function updateMatch(id, patch) {
+  return pb.collection('competition_matches').update(id, patch);
+}
+export async function deleteMatch(id) {
+  return pb.collection('competition_matches').delete(id);
 }
 
 // ---- Jeopardy ----
@@ -374,29 +379,6 @@ export async function startJeopardyRound(eventId, { categories, aiCategories, fl
   return res.json();
 }
 
-// ---- Wine fun facts ----
-let _wineFactsCache = null;
-export async function getWineFacts() {
-  if (_wineFactsCache) return _wineFactsCache;
-  const res = await fetch(`${PB_URL}/api/wine/facts`, {
-    headers: { Authorization: pb.authStore.token },
-  });
-  if (!res.ok) throw new Error('facts failed');
-  const data = await res.json();
-  _wineFactsCache = Array.isArray(data.facts) ? data.facts : [];
-  return _wineFactsCache;
-}
-// Host triggers a random fun-fact push to all event members.
-export async function pushWineFact(eventId) {
-  const res = await fetch(`${PB_URL}/api/wine/fact-push`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
-    body: JSON.stringify({ eventId }),
-  });
-  if (!res.ok) throw new Error(`fact-push failed (${res.status})`);
-  return res.json();
-}
-
 // ---- Kitty Split ----
 export async function getKitty(eventId) {
   try {
@@ -433,26 +415,6 @@ export async function ensureSchnelleFragen(eventId) {
   const existing = await getSchnelleFragen(eventId);
   if (existing) return existing;
   return pb.collection('schnelle_fragen').create({ event: eventId, currentIdx: 0, qIds: [] });
-}
-
-// ---- Custom modules ----
-export async function listCustomModules(eventId) {
-  return pb.collection('custom_modules').getFullList({
-    filter: `event="${eventId}"`,
-    sort: 'created',
-  });
-}
-
-export async function createCustomModule(data) {
-  return pb.collection('custom_modules').create(data);
-}
-
-export async function updateCustomModule(id, patch) {
-  return pb.collection('custom_modules').update(id, patch);
-}
-
-export async function deleteCustomModule(id) {
-  return pb.collection('custom_modules').delete(id);
 }
 
 // ---- Schedule / Programm ----
@@ -552,32 +514,6 @@ export async function ensurePushSubscription() {
   }
 }
 
-// ---- Weinwanderung (wine rating) ----
-export async function listWines(eventId) {
-  return pb.collection('wines').getFullList({ filter: `event="${eventId}"`, sort: '-created' });
-}
-export async function createWine({ eventId, name, note }) {
-  return pb.collection('wines').create({
-    event: eventId, name, note: note || '', addedBy: pb.authStore.record.id,
-  });
-}
-export async function deleteWine(id) {
-  return pb.collection('wines').delete(id);
-}
-export async function listWineRatings(eventId) {
-  return pb.collection('wine_ratings').getFullList({ filter: `wine.event="${eventId}"` });
-}
-// Upsert the current user's rating for a wine (one row per wine+user).
-export async function rateWine(wineId, rating) {
-  const meId = pb.authStore.record.id;
-  try {
-    const existing = await pb.collection('wine_ratings').getFirstListItem(`wine="${wineId}" && user="${meId}"`);
-    return pb.collection('wine_ratings').update(existing.id, { rating });
-  } catch {
-    return pb.collection('wine_ratings').create({ wine: wineId, user: meId, rating });
-  }
-}
-
 // ---- Challenges (peer dares for points) ----
 export async function listChallenges(eventId) {
   return pb.collection('challenges').getFullList({ filter: `event="${eventId}"`, sort: '-created' });
@@ -669,38 +605,6 @@ export function challengeEntryPhotoUrl(entry, thumb) {
   catch { return ''; }
 }
 
-// ---- Werwolf ----
-export async function getWerewolf(eventId) {
-  try { return await pb.collection('werewolf').getFirstListItem(`event="${eventId}"`); } catch { return null; }
-}
-export async function getMyWerewolfRole(eventId) {
-  const meId = pb.authStore.record?.id;
-  if (!meId) return null;
-  try { return await pb.collection('werewolf_roles').getFirstListItem(`event="${eventId}" && user="${meId}"`); } catch { return null; }
-}
-export async function listWerewolfRoles(eventId) {
-  try { return await pb.collection('werewolf_roles').getFullList({ filter: `event="${eventId}"` }); } catch { return []; }
-}
-export async function updateWerewolf(id, patch) {
-  return pb.collection('werewolf').update(id, patch);
-}
-export async function startWerewolf(eventId, config) {
-  const res = await fetch(`${PB_URL}/api/werewolf/start`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
-    body: JSON.stringify({ eventId, config }),
-  });
-  if (!res.ok) { const t = await res.text(); throw new Error(`${res.status}: ${t.slice(0, 200)}`); }
-  return res.json();
-}
-export async function peekWerewolf(eventId, target) {
-  const res = await fetch(`${PB_URL}/api/werewolf/peek`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
-    body: JSON.stringify({ eventId, target }),
-  });
-  if (!res.ok) throw new Error(`peek failed (${res.status})`);
-  return res.json();
-}
-
 // ---- Notification feed ----
 export async function listNotifications(eventId) {
   return pb.collection('notifications').getFullList({ filter: `event="${eventId}"`, sort: '-created', expand: 'createdBy' });
@@ -732,42 +636,6 @@ export function challengePhotoUrl(challenge, thumb) {
   catch { return ''; }
 }
 
-// ---- Wer würde eher (Most-Likely-To) ----
-export async function listMlQuestions(eventId) {
-  return pb.collection('ml_questions').getFullList({ filter: `event="${eventId}"`, sort: '-created' });
-}
-export async function createMlQuestion({ eventId, text, points, round }) {
-  return pb.collection('ml_questions').create({
-    event: eventId,
-    createdBy: pb.authStore.record.id,
-    text,
-    points: Number(points) || 2,
-    round: round || '',
-    closed: false,
-    winnerId: '',
-  });
-}
-export async function updateMlQuestion(id, patch) {
-  return pb.collection('ml_questions').update(id, patch);
-}
-export async function deleteMlQuestion(id) {
-  return pb.collection('ml_questions').delete(id);
-}
-export async function listMlVotes(eventId) {
-  return pb.collection('ml_votes').getFullList({ filter: `event="${eventId}"` });
-}
-// Upsert the current user's vote for a question (one row per question+voter).
-export async function castMlVote(questionId, eventId, targetId) {
-  const meId = pb.authStore.record?.id;
-  if (!meId) throw new Error('Not authenticated');
-  try {
-    const existing = await pb.collection('ml_votes').getFirstListItem(`question="${questionId}" && voter="${meId}"`);
-    return pb.collection('ml_votes').update(existing.id, { target: targetId });
-  } catch (_) {
-    return pb.collection('ml_votes').create({ question: questionId, event: eventId, voter: meId, target: targetId });
-  }
-}
-
 // Upsert the current user's vote for a poll (one row per poll+user).
 export async function castVote(pollId, { optionId, text }) {
   const meId = pb.authStore.record?.id;
@@ -792,9 +660,9 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('events').subscribe(eventId, wrap('events'))),
     safe(pb.collection('stats').subscribe('*', wrap('stats', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('event_members').subscribe('*', wrap('event_members', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('flunky').subscribe('*', wrap('flunky', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('competitions').subscribe('*', wrap('competitions', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('competition_matches').subscribe('*', wrap('competition_matches', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('jeopardy').subscribe('*', wrap('jeopardy', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('custom_modules').subscribe('*', wrap('custom_modules', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('kitty').subscribe('*', wrap('kitty', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schnelle_fragen').subscribe('*', wrap('schnelle_fragen', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schedule').subscribe('*', wrap('schedule', (ev) => ev.record?.event === eventId))),
@@ -803,15 +671,8 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('challenge_votes').subscribe('*', wrap('challenge_votes', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenge_entries').subscribe('*', wrap('challenge_entries', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('notifications').subscribe('*', wrap('notifications', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('werewolf').subscribe('*', wrap('werewolf', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('werewolf_roles').subscribe('*', wrap('werewolf_roles', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('ml_questions').subscribe('*', wrap('ml_questions', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('ml_votes').subscribe('*', wrap('ml_votes', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('wines').subscribe('*', wrap('wines', (ev) => ev.record?.event === eventId))),
-    // wine_ratings only carry the wine id — forward all, the consumer refetches.
-    safe(pb.collection('wine_ratings').subscribe('*', wrap('wine_ratings'))),
-    // poll_votes records only carry the poll id, not the event — forward all
-    // and let the consumer refetch (votes are low-frequency).
+    // poll_votes records only carry the poll id, not the event — forward all;
+    // the consumer drops votes for polls it doesn't know.
     safe(pb.collection('poll_votes').subscribe('*', wrap('poll_votes'))),
     safe(pb.collection('users').subscribe('*', wrap('users'))),
   ]);

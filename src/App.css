@@ -250,69 +250,11 @@
   margin-bottom: 4px;
 }
 
-.ww-counters {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
-  margin-bottom: 16px;
-}
-.ww-counter {
-  position: relative;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  overflow: hidden;
-}
-.ww-counter.ww-amber { border-color: rgba(var(--accent-rgb), 0.4); }
-.ww-counter.ww-red { border-color: rgba(239,68,68,0.4); }
-.ww-counter-tap {
-  width: 100%; min-height: 200px;
-  background: linear-gradient(160deg, var(--card-2) 0%, var(--card) 60%);
-  border: none; color: var(--text);
-  padding: 20px 12px 14px; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  transition: transform 0.08s, background 0.15s;
-  position: relative;
-}
-.ww-counter.ww-amber .ww-counter-tap:hover { background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.12), var(--card)); }
-.ww-counter.ww-red .ww-counter-tap:hover { background: linear-gradient(160deg, rgba(239,68,68,0.12), var(--card)); }
-.ww-counter-tap:active { transform: scale(0.97); }
-
-.ww-counter-icon {
-  width: 56px; height: 56px; border-radius: 50%;
-  background: var(--bg); display: flex; align-items: center; justify-content: center;
-  border: 1px solid var(--border);
-}
-.ww-counter.ww-amber .ww-counter-icon { color: var(--amber); border-color: var(--amber); }
-.ww-counter.ww-red .ww-counter-icon { color: var(--red); border-color: var(--red); }
-
-.ww-counter-label {
-  font-family: 'IBM Plex Mono', monospace; font-size: 12px; letter-spacing: 0.25em;
-  color: var(--muted);
-}
-.ww-counter-num {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 72px; line-height: 1;
-  letter-spacing: -0.02em;
-  animation: pop 0.25s ease-out;
-}
-.ww-counter.ww-amber .ww-counter-num { color: var(--amber); }
-.ww-counter.ww-red .ww-counter-num { color: var(--red); }
 @keyframes pop {
   0% { transform: scale(0.85); opacity: 0.6; }
   60% { transform: scale(1.08); }
   100% { transform: scale(1); opacity: 1; }
 }
-.ww-counter-hint {
-  font-family: 'IBM Plex Mono', monospace; font-size: 9px; letter-spacing: 0.2em;
-  color: var(--muted-2); margin-top: 2px;
-}
-.ww-counter-minus {
-  position: absolute; top: 8px; right: 8px;
-  width: 28px; height: 28px; border-radius: 50%;
-  background: rgba(0,0,0,0.4); border: 1px solid var(--border-2);
-  color: var(--muted); cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-}
-.ww-counter-minus:hover { color: var(--text); border-color: var(--text); }
 
 .ww-stats-row {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
@@ -683,9 +625,6 @@
   box-shadow: 0 4px 0 0 #16a34a, 0 8px 20px rgba(34,197,94,0.25);
 }
 
-.ww-counter.disabled .ww-counter-tap { cursor: not-allowed; opacity: 0.5; }
-.ww-counter.disabled .ww-counter-minus { opacity: 0.4; cursor: not-allowed; }
-
 /* ============ Placeholders: clearly distinct from real input ============ */
 .ww-input::placeholder,
 .ww-textarea::placeholder {
@@ -694,62 +633,10 @@
   opacity: 0.85;
 }
 
-/* ============ Flunkyball ============ */
-.ww-flunky-teams {
-  display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px;
-  align-items: stretch; margin-bottom: 14px;
-}
-.ww-flunky-team {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 10px 12px;
-  display: flex; flex-direction: column; gap: 8px;
-}
-.ww-flunky-team.mine { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.06); }
-.ww-flunky-team-head { display: flex; align-items: center; justify-content: space-between; }
-.ww-flunky-team-label {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px; letter-spacing: 0.2em; color: var(--muted);
-}
-.ww-flunky-score {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 28px; line-height: 1; color: var(--amber);
-}
+/* ============ Team rosters / assignment (team split, jeopardy teams) ============ */
+
 .ww-flunky-roster { display: flex; flex-direction: column; gap: 4px; }
 .ww-flunky-player { font-size: 12px; }
-.ww-flunky-vs {
-  align-self: center;
-  font-family: 'Bebas Neue', sans-serif;
-  color: var(--muted-2); font-size: 18px; letter-spacing: 0.1em;
-}
-
-.ww-flunky-sets {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
-  gap: 6px;
-}
-.ww-flunky-set {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 4px; padding: 8px 6px;
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-}
-.ww-flunky-set-label {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 9px; letter-spacing: 0.2em; color: var(--muted);
-}
-.ww-flunky-set-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; }
-.ww-flunky-set-btn {
-  background: var(--card-2); border: 1px solid var(--border);
-  color: var(--text); padding: 6px 0;
-  border-radius: 3px;
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 14px; letter-spacing: 0.1em; cursor: pointer;
-}
-.ww-flunky-set-btn.won {
-  background: var(--amber); color: #fff; border-color: var(--amber);
-}
-.ww-flunky-set-result {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 16px; color: var(--text);
-}
 
 .ww-flunky-controls { display: flex; gap: 6px; margin-top: 10px; }
 
@@ -759,7 +646,7 @@
   background: var(--card); border: 1px solid var(--border);
   border-radius: 4px; padding: 8px 10px;
 }
-.ww-flunky-assign-btns { display: flex; gap: 4px; }
+
 .ww-mini-btn.active { background: var(--amber); color: #fff; border-color: var(--amber); }
 
 /* ============ Home wrapper ============ */
@@ -907,32 +794,8 @@
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideup { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
-/* ============ Flunky games ============ */
-.ww-flunky-team.won {
-  border-color: var(--green); background: rgba(34,197,94,0.07);
-}
-.ww-flunky-team.lost { opacity: 0.55; }
+/* ============ Small inline icon buttons ============ */
 
-.ww-game-card {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 6px; padding: 12px;
-  margin-bottom: 10px;
-}
-.ww-game-card.live { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.04); }
-.ww-game-head {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 10px;
-}
-.ww-game-tag {
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px; letter-spacing: 0.2em; color: var(--muted);
-}
-.ww-game-tag.live { color: var(--red); }
-.ww-game-result {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 14px; color: var(--amber); letter-spacing: 0.1em;
-}
-.ww-game-head-right { display: flex; align-items: center; gap: 8px; }
 .ww-icon-del {
   width: 22px; height: 22px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -944,67 +807,12 @@
 .ww-icon-del:hover, .ww-icon-del:focus-visible {
   background: var(--red); color: white; border-color: var(--red);
 }
-.ww-game-actions {
-  display: flex; flex-direction: column; gap: 8px; margin-top: 10px;
-}
-.ww-game-list { display: flex; flex-direction: column; gap: 0; }
-
-.ww-game-composer {
-  background: var(--card); border: 1px solid var(--amber);
-  border-radius: 6px; padding: 14px; margin-top: 10px;
-}
 
 .ww-mini-btn.green { color: var(--green); }
 .ww-mini-btn.green:hover { background: var(--green); color: white; }
 
-/* ============ Sticky drinks bar ============ */
-.ww-drinks-bar {
-  display: flex; gap: 8px; align-items: center;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 999px; padding: 6px;
-  margin: 0 0 12px;
-  position: sticky; top: 0; z-index: 12;
-  box-shadow: 0 6px 10px -8px rgba(0,0,0,0.5);
-}
-.ww-drinks-bar.paused { opacity: 0.55; }
+/* ============ Shared keyframes ============ */
 
-.ww-drink-pill {
-  flex: 1;
-  display: flex; align-items: center; gap: 4px;
-  background: var(--card-2); border: 1px solid var(--border-2);
-  border-radius: 999px; padding: 3px;
-  min-width: 0;
-}
-.ww-drink-tap {
-  flex: 1; min-width: 0;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: none; border: none; color: var(--text);
-  padding: 4px 6px; cursor: pointer;
-}
-.ww-drink-tap:disabled { cursor: not-allowed; }
-.ww-drink-emoji { font-size: 18px; line-height: 1; }
-.ww-drink-count {
-  font-family: 'Bebas Neue', sans-serif;
-  font-size: 22px; line-height: 1;
-  letter-spacing: 0.04em;
-  display: inline-block;
-  animation: pulse 0.2s ease-out;
-}
-.ww-drink-btn {
-  width: 30px; height: 30px;
-  display: flex; align-items: center; justify-content: center;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 50%; color: var(--text); cursor: pointer;
-  flex: 0 0 auto;
-}
-.ww-drink-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.ww-drink-btn.plus {
-  background: var(--amber); color: #fff; border-color: var(--amber);
-  width: 36px; height: 36px;
-}
-.ww-drink-btn.minus { color: var(--muted); }
-.ww-drink-btn.minus:hover:not(:disabled) { color: var(--red); border-color: var(--red); }
-.ww-drink-btn.plus:hover:not(:disabled) { background: var(--amber-2); }
 @keyframes pulse {
   from { transform: scale(0.85); }
   to { transform: scale(1); }
@@ -1114,10 +922,6 @@
 }
 
 /* ============ Custom modules ============ */
-.ww-custom-add {
-  display: flex; justify-content: center;
-  margin: 14px 0 6px;
-}
 
 .ww-entrant-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
@@ -1952,21 +1756,6 @@
 .ww-chal-status.done { color: var(--green); }
 .ww-chal-status.failed { color: var(--red); }
 
-/* ============ Drink history timeline (user detail) ============ */
-.ww-drinklog { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
-.ww-drinklog::-webkit-scrollbar { display: none; }
-.ww-drinklog-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 6px 2px; border-bottom: 1px solid var(--border);
-}
-.ww-drinklog-row:last-child { border-bottom: none; }
-.ww-drinklog-emoji { font-size: 16px; flex-shrink: 0; }
-.ww-drinklog-label { flex: 1; font-size: 13px; }
-.ww-drinklog-time {
-  font-family: 'IBM Plex Mono', monospace; font-size: 11px;
-  color: var(--muted); letter-spacing: 0.04em; flex-shrink: 0;
-}
-
 /* ============ Kitty: done-status + externals ============ */
 .ww-kitty-done { margin-top: 18px; }
 .ww-kitty-alldone {
@@ -2007,39 +1796,6 @@
 }
 .ww-jeo-cat-roll:hover { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.1); }
 .ww-jeo-cat-roll:active { transform: scale(0.94); }
-
-/* ============ Weinwanderung module ============ */
-.ww-wine { display: flex; flex-direction: column; }
-.ww-wine-list { display: flex; flex-direction: column; gap: 8px; }
-.ww-wine-card {
-  position: relative;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 12px;
-}
-.ww-wine-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.ww-wine-head { min-width: 0; flex: 1; }
-.ww-wine-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; padding-right: 18px; }
-.ww-wine-medal { margin-right: 4px; }
-.ww-wine-meta { font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
-.ww-wine-avg { flex-shrink: 0; text-align: right; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.ww-wine-avg b { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: var(--amber); letter-spacing: 0.03em; margin-right: 2px; }
-.ww-wine-noavg { font-style: italic; color: var(--muted-2); }
-.ww-wine-rate { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
-.ww-wine-rate-label { font-size: 11px; letter-spacing: 0.06em; color: var(--muted); font-family: 'IBM Plex Mono', monospace; text-transform: uppercase; }
-.ww-wine-del {
-  position: absolute; top: 8px; right: 8px;
-  background: none; border: none; color: var(--muted-2); cursor: pointer; padding: 4px;
-}
-.ww-wine-del:hover { color: var(--red); }
-
-.ww-glasses { display: inline-flex; gap: 2px; }
-.ww-glass {
-  background: none; border: none; cursor: pointer; padding: 2px;
-  line-height: 1; filter: grayscale(1) opacity(0.35);
-  transition: filter .1s, transform .06s;
-}
-.ww-glass.on { filter: none; }
-.ww-glass:active { transform: scale(1.2); }
 
 /* ============ Jeopardy remote-mode typed answer ============ */
 .ww-jeo-typed {
@@ -2128,70 +1884,6 @@
 .ww-jeo-regen:active:not(:disabled) { transform: scale(0.99); }
 .ww-jeo-regen:disabled { opacity: 0.6; cursor: default; }
 
-/* ============ Configurable drinks settings ============ */
-.ww-drinkcfg-list { display: flex; flex-direction: column; gap: 8px; }
-.ww-drinkcfg-row { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.ww-drinkcfg-emoji {
-  flex-shrink: 0; width: 44px; height: 40px; font-size: 22px;
-  background: var(--card-2); border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
-}
-.ww-drinkcfg-emoji:hover { border-color: var(--amber); }
-.ww-drinkcfg-name { flex: 1; min-width: 90px; }
-.ww-drinkcfg-pts { width: 56px; flex-shrink: 0; text-align: center; }
-.ww-drinkcfg-pkt { font-size: 11px; color: var(--muted); flex-shrink: 0; }
-.ww-drinkcfg-emojis {
-  width: 100%; display: flex; flex-wrap: wrap; gap: 4px;
-  padding: 8px; background: var(--card); border: 1px solid var(--border); border-radius: 6px;
-}
-
-/* Drinks bar wraps to a grid when there are more than two drinks. */
-.ww-drinks-bar.multi { flex-wrap: wrap; }
-.ww-drinks-bar.multi .ww-drink-pill { flex: 1 1 calc(50% - 8px); }
-
-/* ============ Wine: who-rated-what ============ */
-.ww-wine-card.open { border-color: var(--amber); }
-.ww-wine-raters-toggle {
-  width: 100%; margin-top: 10px;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  background: var(--card-2); border: 1px solid var(--border); border-radius: 6px;
-  color: var(--muted); padding: 7px; font-size: 12px; cursor: pointer;
-}
-.ww-wine-raters-toggle:hover { border-color: var(--border-2); color: var(--text); }
-.ww-wine-raters { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
-.ww-wine-rater {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 5px 2px; border-bottom: 1px solid var(--border); font-size: 13px;
-}
-.ww-wine-rater:last-child { border-bottom: none; }
-.ww-wine-rater-name { min-width: 0; overflow-wrap: anywhere; }
-.ww-wine-rater-glasses { flex-shrink: 0; white-space: nowrap; font-size: 12px; }
-.ww-wine-rater-num { color: var(--muted); font-family: 'IBM Plex Mono', monospace; }
-
-/* ============ Wine: fun facts ("Wein-Wissen") ============ */
-.ww-funfact-head {
-  width: 100%; display: flex; align-items: center; gap: 8px;
-  background: none; border: none; color: var(--text); cursor: pointer; padding: 2px 0;
-}
-.ww-funfact-title { display: inline-flex; align-items: center; gap: 6px; font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.05em; font-size: 16px; color: var(--amber); }
-.ww-funfact-sub { margin-left: auto; font-size: 12px; color: var(--muted); }
-.ww-funfact-send {
-  width: 100%; margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 7px;
-  padding: 10px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
-  background: rgba(var(--accent-rgb), 0.12); border: 1px solid var(--amber); color: var(--amber);
-}
-.ww-funfact-send:hover:not(:disabled) { background: rgba(var(--accent-rgb), 0.2); }
-.ww-funfact-send:disabled { opacity: 0.7; cursor: default; }
-.ww-funfact-send.done { background: rgba(34,197,94,0.15); border-color: var(--green, #22c55e); color: var(--green, #22c55e); }
-.ww-funfact-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
-.ww-funfact-item { background: var(--card-2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.ww-funfact-item.open { border-color: var(--amber); }
-.ww-funfact-item-head {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  background: none; border: none; color: var(--text); cursor: pointer; padding: 11px 12px; text-align: left;
-}
-.ww-funfact-item-title { font-size: 14px; font-weight: 600; }
-.ww-funfact-item-text { padding: 0 12px 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }
-
 /* ============ Challenges: secret / photo / random ============ */
 .ww-chal-toggles { display: flex; gap: 8px; margin-top: 10px; }
 .ww-chal-toggle {
@@ -2239,32 +1931,6 @@
 .ww-chal-entry-status.failed { color: #f87171; }
 .ww-chal-entry-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
-/* ============ Wer würde eher (Most-Likely-To) ============ */
-.ww-ml-q { font-size: 16px; font-weight: 700; line-height: 1.3; }
-.ww-ml-meta { font-size: 11px; color: var(--muted); margin: 4px 0 10px; }
-.ww-ml-options { display: flex; flex-direction: column; gap: 6px; }
-.ww-ml-opt {
-  position: relative; display: flex; align-items: center; gap: 8px; overflow: hidden;
-  width: 100%; padding: 11px 12px; border-radius: 8px; cursor: pointer; text-align: left;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--text); font-size: 14px;
-}
-.ww-ml-opt:disabled { cursor: default; opacity: 0.7; }
-.ww-ml-opt.sel { border-color: var(--amber); }
-.ww-ml-opt-bar {
-  position: absolute; left: 0; top: 0; bottom: 0; z-index: 0;
-  background: rgba(var(--accent-rgb), 0.16); transition: width .25s ease;
-}
-.ww-ml-opt.sel .ww-ml-opt-bar { background: rgba(var(--accent-rgb), 0.28); }
-.ww-ml-opt-name { position: relative; z-index: 1; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ww-ml-opt-n { position: relative; z-index: 1; font-family: 'IBM Plex Mono', monospace; font-weight: 700; color: var(--amber); }
-.ww-ml-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.ww-ml-closed { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.ww-ml-closed:last-child { border-bottom: none; }
-.ww-ml-closed-q { font-size: 14px; font-weight: 600; }
-.ww-ml-winner { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; font-size: 14px; }
-.ww-ml-winner-pts { color: var(--amber); font-weight: 700; }
-.ww-ml-override { margin-top: 8px; font-size: 12px; padding: 6px 8px; }
-
 /* Standalone "Geheim" toggle (single mode only) + Fotobeweis checkbox */
 .ww-chal-toggle.solo { width: 100%; justify-content: center; }
 .ww-chal-check {
@@ -2272,11 +1938,6 @@
   font-size: 14px; cursor: pointer; user-select: none;
 }
 .ww-chal-check input { width: 18px; height: 18px; accent-color: var(--amber); cursor: pointer; }
-
-/* Fun-fact host config (schedule on/off + interval) */
-.ww-funfact-cfg { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.ww-funfact-interval { display: flex; align-items: center; gap: 8px; }
-.ww-funfact-interval .ww-input { width: auto; flex: 1; }
 
 /* ============ Challenge group voting ============ */
 .ww-chal-card.voting { border-color: var(--amber); }
@@ -2381,51 +2042,6 @@
 .ww-chal-photo-actions { display: flex; gap: 8px; margin-top: 10px; }
 .ww-chal-photo-actions .ww-chal-photo-upload { margin-top: 0; flex: 1; padding: 12px; }
 
-/* ============ Werwolf ============ */
-.ww-ww-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
-.ww-ww-phase {
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 14px; border-radius: 12px; margin-bottom: 12px; text-align: center;
-  font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.06em; font-size: 22px;
-}
-.ww-ww-phase span { font-family: 'Inter', sans-serif; letter-spacing: 0; font-size: 12px; opacity: 0.85; font-weight: 400; }
-.ww-ww-phase.night { background: linear-gradient(135deg, #1e1b4b, #312e81); color: #c7d2fe; }
-.ww-ww-phase.day { background: linear-gradient(135deg, #78350f, #b45309); color: #fde68a; }
-.ww-ww-rolecard { text-align: center; padding: 18px; border-radius: 12px; cursor: pointer; border: 1px solid var(--border); }
-.ww-ww-rolecard.wolf { background: rgba(239,68,68,0.12); border-color: #ef4444; }
-.ww-ww-rolecard.village { background: rgba(34,197,94,0.10); border-color: var(--green,#22c55e); }
-.ww-ww-roleemoji { font-size: 46px; }
-.ww-ww-rolename { font-family: 'Bebas Neue', sans-serif; font-size: 28px; letter-spacing: 0.04em; margin-top: 4px; }
-.ww-ww-roleteam { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
-.ww-ww-roledesc { font-size: 13px; line-height: 1.5; margin-top: 8px; color: var(--text); }
-.ww-ww-seer { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.ww-ww-targets { display: flex; flex-wrap: wrap; gap: 6px; }
-.ww-ww-peek { padding: 12px; border-radius: 8px; text-align: center; font-weight: 700; font-size: 15px; }
-.ww-ww-peek.wolf { background: rgba(239,68,68,0.18); color: #fca5a5; }
-.ww-ww-peek.ok { background: rgba(34,197,94,0.15); color: #86efac; }
-.ww-ww-mod { border: 1px solid var(--amber); }
-.ww-ww-script { font-size: 13px; line-height: 1.5; color: var(--muted); background: var(--card-2); padding: 10px; border-radius: 8px; }
-.ww-ww-winbanner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin: 10px 0; border-radius: 8px; background: rgba(var(--accent-rgb), 0.15); border: 1px solid var(--amber); font-weight: 700; font-size: 14px; }
-.ww-ww-modlist { display: flex; flex-direction: column; gap: 5px; }
-.ww-ww-modrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--card-2); border: 1px solid var(--border); color: var(--text); cursor: pointer; font-size: 14px; }
-.ww-ww-modrow:hover { border-color: var(--red,#ef4444); }
-.ww-ww-rolelist { display: flex; flex-direction: column; gap: 4px; }
-.ww-ww-rolerow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 2px; border-bottom: 1px solid var(--border); font-size: 14px; }
-.ww-ww-rolerow:last-child { border-bottom: none; }
-.ww-ww-rolerow.dead { opacity: 0.5; }
-.ww-ww-roletag { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
-.ww-ww-roletag.wolf { background: rgba(239,68,68,0.18); color: #fca5a5; }
-.ww-ww-roletag.village { background: rgba(34,197,94,0.15); color: #86efac; }
-.ww-ww-aliveok { font-size: 12px; color: var(--green,#22c55e); }
-.ww-ww-bigwin { font-size: 60px; }
-
-/* ============ Wer würde eher: round sections ============ */
-.ww-ml-round.done { opacity: 0.92; }
-.ww-ml-round.done .ww-collapse-head h3 { color: var(--muted); }
-.ww-ml-round-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
-.ww-ml-qcard { padding: 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--card-2); }
-.ww-ml-qcard .ww-ml-options { margin-top: 8px; }
-
 /* ============ Event invites ============ */
 .ww-invite-block { margin-bottom: 14px; }
 .ww-invite-card {
@@ -2453,18 +2069,18 @@
 .ww-auth-tabs { border-radius: 13px; padding: 3px; background: rgba(255, 255, 255, 0.04); }
 .ww-auth-tab { border-radius: 10px; }
 .ww-auth-tab.active { background: rgba(var(--accent-rgb), 0.16); box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35); }
-.ww-user-card, .ww-counter, .ww-code-box, .ww-pending-card, .ww-crew-card,
-.ww-chal-card, .ww-wine-card, .ww-ml-qcard, .ww-invite-card, .ww-ww-rolecard,
+.ww-user-card, .ww-code-box, .ww-pending-card, .ww-crew-card,
+.ww-chal-card, .ww-invite-card,
 .ww-module-toggle, .ww-drawer { border-radius: 16px; }
 .ww-mini-btn { border-radius: 10px; }
 .ww-icon-btn { border-radius: 12px; }
 .ww-mod-tab { border-radius: 12px; }
 .ww-jeo-cell { border-radius: 10px; }
-.ww-drink-pill { border-radius: 14px; }
+
 .ww-tag { border-radius: 8px; background: rgba(var(--accent-rgb), 0.10); border-color: rgba(var(--accent-rgb), 0.45); }
 
 /* Cards get a hint of depth instead of flat borders */
-.ww-user-card, .ww-crew-card, .ww-chal-card, .ww-wine-card, .ww-ml-qcard, .ww-counter {
+.ww-user-card, .ww-crew-card, .ww-chal-card{
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 18px -12px rgba(0, 0, 0, 0.8);
 }
 
@@ -2534,3 +2150,155 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 }
 .ww-kitty-exp-actions button:hover { color: var(--amber); background: var(--card-2); }
 .ww-kitty-exp-actions button:last-child:hover { color: var(--red); }
+
+/* ============ Wettkämpfe (generic competitions) ============ */
+.cp { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+.cp .ww-big-cta { margin-top: 6px; }
+.cp-label {
+  font-size: 13px; font-weight: 700; color: var(--muted);
+  margin: 14px 2px 2px; letter-spacing: 0.01em;
+}
+.cp-empty {
+  text-align: center; padding: 28px 18px 18px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+}
+.cp-empty-emoji { font-size: 44px; line-height: 1; margin-bottom: 8px; }
+.cp-empty h3 { margin: 0 0 6px; font-size: 18px; font-weight: 800; }
+.cp-empty p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+
+.cp-list, .cp-table, .cp-matches { display: flex; flex-direction: column; gap: 8px; }
+.cp-card {
+  display: flex; align-items: center; gap: 12px; width: 100%;
+  min-height: 64px; padding: 12px 14px; text-align: left;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--border); border-radius: 16px; cursor: pointer;
+  transition: transform 0.1s, border-color 0.15s;
+  -webkit-tap-highlight-color: transparent;
+}
+.cp-card:active { transform: scale(0.985); border-color: var(--border-2); }
+.cp-card-emoji {
+  flex: 0 0 44px; height: 44px; border-radius: 12px; font-size: 24px;
+  display: grid; place-items: center; background: var(--card-2);
+}
+.cp-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cp-card-name { font-size: 16px; font-weight: 800; }
+.cp-card-sub { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-chev { color: var(--muted-2); flex: 0 0 auto; }
+
+.cp-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-preset {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 8px 14px; border-radius: 999px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.cp-preset:active { background: var(--card-2); }
+
+.cp-back {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 4px 2px; background: none; border: none;
+  color: var(--amber); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+}
+.cp-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
+.cp-hero-emoji {
+  flex: 0 0 60px; height: 60px; border-radius: 18px; font-size: 34px;
+  display: grid; place-items: center;
+  background: rgba(var(--accent-rgb), 0.12); border: 1px solid rgba(var(--accent-rgb), 0.25);
+}
+.cp-hero-main { flex: 1; min-width: 0; }
+.cp-hero-main h2 { margin: 0 0 2px; font-size: 24px; font-weight: 800; line-height: 1.15; }
+.cp-rematch {
+  align-self: center; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 6px 14px; background: none; border: none;
+  color: var(--amber); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+
+.cp-table { gap: 0; background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.cp-row {
+  display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.cp-row.me { background: rgba(var(--accent-rgb), 0.08); }
+.cp-rank { flex: 0 0 20px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cp-row:nth-child(1) .cp-rank { color: #f5c542; }
+.cp-av { flex: 0 0 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); font-size: 18px; }
+.cp-row-name { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-row-meta { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cp-row-pts { min-width: 36px; text-align: right; font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cp-legend { padding: 8px 14px; font-size: 12px; color: var(--muted-2); text-align: right; }
+
+.cp-match {
+  padding: 12px 14px; background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+  transition: opacity 0.2s;
+}
+.cp-match.pending { opacity: 0.6; }
+.cp-duel { display: flex; align-items: center; gap: 10px; }
+.cp-side {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+  font-size: 14px; color: var(--muted);
+}
+.cp-side:last-child { text-align: right; align-items: flex-end; }
+.cp-side.win { color: var(--text); font-weight: 800; }
+.cp-side.win::after { content: 'Sieg'; font-size: 11px; font-weight: 800; color: var(--green); }
+.cp-side.draw { color: var(--text); }
+.cp-vs {
+  flex: 0 0 auto; padding: 4px 10px; border-radius: 10px; background: var(--card-2);
+  font-size: 13px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.cp-places { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 14px; color: var(--muted); }
+.cp-place.win { color: var(--text); font-weight: 800; }
+.cp-match-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin-top: 8px; font-size: 12px; color: var(--muted-2);
+}
+.cp-match-actions { display: flex; gap: 4px; }
+.cp-match-actions button {
+  width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px;
+  background: var(--card-2); border: none; color: var(--muted); cursor: pointer;
+}
+.cp-match-actions button:active { color: var(--text); }
+
+/* Result recorder */
+.cp-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 6px; }
+.cp-pick-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 76px; padding: 10px 6px; border-radius: 14px;
+  background: var(--card-2); color: var(--text); border: 2px solid transparent;
+  font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s, border-color 0.12s, background 0.12s;
+}
+.cp-pick-btn:active { transform: scale(0.96); }
+.cp-pick-btn.on, .cp-pick-btn.a { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.14); }
+.cp-pick-btn.b { border-color: var(--cyan); background: rgba(76, 201, 240, 0.12); }
+.cp-pick-emoji { font-size: 26px; line-height: 1; }
+.cp-pick-name { font-size: 13px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pick-badge {
+  position: absolute; top: 6px; right: 6px; min-width: 22px; height: 22px; padding: 0 5px;
+  border-radius: 11px; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: #fff; background: var(--amber);
+}
+.cp-pick-btn.b .cp-pick-badge { background: var(--cyan); color: #04111a; }
+.cp-win { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cp-win-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 64px;
+  padding: 10px 12px; border-radius: 14px; text-align: left;
+  background: var(--card-2); color: var(--text); border: 2px solid transparent;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.cp-win-btn:disabled { opacity: 0.45; cursor: default; }
+.cp-win-btn.a.on { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.16); }
+.cp-win-btn.b.on { border-color: var(--cyan); background: rgba(76, 201, 240, 0.14); }
+.cp-win-tag { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.cp-win-btn.on .cp-win-tag::after { content: ' 🏆'; }
+.cp-draw {
+  width: 100%; min-height: 44px; margin-top: 8px; border-radius: 12px;
+  background: none; border: 1px dashed var(--border-2); color: var(--muted);
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.cp-draw.on { border-style: solid; border-color: var(--text); color: var(--text); }
+.cp-score { display: flex; align-items: center; gap: 10px; }
+.cp-score .ww-input { text-align: center; font-size: 20px; font-weight: 800; margin: 0; }
+.cp-score span { font-size: 22px; font-weight: 800; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .cp-card, .cp-pick-btn, .cp-match { transition: none; }
+}

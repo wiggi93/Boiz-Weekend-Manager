@@ -1,6 +1,6 @@
 # 🍺 Boiz Weekend Manager
 
-> Die App fürs Jungs-Wochenende: Events anlegen, Leute einladen, Drinks zählen, Spiele spielen, Punkte sammeln, Kosten teilen — live auf allen Handys.
+> Die App fürs Jungs-Wochenende: Events anlegen, Leute einladen, Wettkämpfe austragen, Spiele spielen, Punkte sammeln, Kosten teilen — live auf allen Handys.
 
 ![Tech: React](https://img.shields.io/badge/react-18-61dafb?style=flat-square&logo=react&logoColor=white)
 ![Tech: Vite](https://img.shields.io/badge/vite-6-646cff?style=flat-square&logo=vite&logoColor=white)
@@ -23,16 +23,11 @@ Live unter **https://boiz.dr-disco.eu** — als PWA auf dem Handy installierbar.
 ### Spiele-Module
 | Modul | Kurz |
 |---|---|
-| 🍺 **Bier-Counter** | Tap-Buttons pro Getränk, frei konfigurierbar (Emoji, Name, Punkte), mit Zeitstempel-Historie |
-| 🎳 **Flunkyball** | Spiele eintragen, Sieger bekommen Punkte |
+| 🏆 **Wettkämpfe** | Ein Modul für alles Sportliche (Beer Pong, Padel, Kicker, Flunkyball, Darts, Go-Kart, …): **Duell** (1 gegen 1 oder Team gegen Team, optional mit Spielstand) oder **Rangliste** (Platzierungen → Punkte). Jeder kann Ergebnisse eintragen, Revanche mit einem Tap, Tabelle pro Wettkampf |
 | 🎤 **Jeopardy** | KI-generierte Fragen (eigene oder Überraschungs-Kategorien, offline Flaggen-Kategorie), rundenbasiert mit Wer-ist-dran, Team-Modus, Antwort-Timer, Remote-Modus (dran-Spieler tippt), versteckte Lösungen (jeder deckt nur für sich auf), Frage neu generieren, Spicy-Komplimente |
 | ⚡ **5 Schnelle** | Fragenkatalog, 5 Fragen pro Runde |
 | 🗓️ **Programm** | Zeitplan mit Uhrzeiten, Orten und Karten-Links |
 | 🎯 **Challenges** | Einzel-, Zufalls- und Gruppen-Challenges, Challenge-Katalog, geheime Challenges, Fotobeweis (Kamera oder Galerie), Gruppen-Voting über Punkte und Ergebnis |
-| 🍷 **Weinwanderung** | Weine eintragen, 1–5 Gläser bewerten, Ranking (berücksichtigt Anzahl der Bewertungen), Wein-Fun-Facts per Push im einstellbaren Takt |
-| 🤔 **Wer würde eher** | Rundenbasiert, eigene Fragen oder Zufallskatalog, Mehrheit gewinnt Punkte |
-| 🐺 **Werwolf** | Host moderiert, App verteilt geheime Rollen (Werwolf, Seherin, Hexe, Jäger), Nacht/Tag-Phasen, Gewinner-Erkennung |
-| ➕ **Eigene Module** | Freie Wettbewerbe mit Sieger-Wertung |
 
 ### Tools
 - 💰 **Kassensturz** — Ausgaben eintragen und bearbeiten, gleichmäßig **oder** mit festen Beträgen / Prozenten pro Person aufteilen, externe Personen ohne App, fertiger Ausgleich „wer schuldet wem". Beteiligte bekommen bei neuen Ausgaben eine Push mit ihrem Anteil.
@@ -41,7 +36,7 @@ Live unter **https://boiz.dr-disco.eu** — als PWA auf dem Handy installierbar.
 - ⏱️ **Schachuhr**
 
 ### Benachrichtigungen
-- 🔔 **Web-Push** für Challenges, Event-Start, Jeopardy-Runden, Einladungen, neue Ausgaben, Wein-Facts, Host-Ansagen
+- 🔔 **Web-Push** für Challenges, Event-Start, Jeopardy-Runden, Einladungen, neue Ausgaben, Host-Ansagen
 - 🛎️ **Glocke** mit Verlauf aller Benachrichtigungen — Antippen springt direkt zur richtigen Stelle
 - 📢 **Nachricht an alle** vom Host (Push + E-Mail + Eintrag in der Glocke)
 - 🔴 Ungelesen-Markierungen an Modulen, Tabs und Navigation
@@ -58,7 +53,7 @@ https://boiz-mcp.dr-disco.eu/mcp
 
 Anmeldung erfolgt mit dem normalen Boiz-Account. Der Server hat kein gemeinsames Geheimnis: Jede Person verbindet sich mit ihrem eigenen Login und hat über Claude genau die Rechte, die sie auch in der App hat.
 
-**Tools (19):** Events auflisten, anzeigen, erstellen, ändern, löschen · Module an/aus · Teilnehmer · Jeopardy-Runde starten + Stand · Kassensturz: Ausgabe eintragen, bearbeiten, Stand · Challenge stellen · Wer-würde-eher-Runde · Wein eintragen + Fun-Fact pushen · Getränke konfigurieren · Nachricht an alle · Test-Push an sich selbst
+**Tools (19):** Events auflisten, anzeigen, erstellen, ändern, löschen · Module an/aus · Teilnehmer · Jeopardy-Runde starten + Stand · Kassensturz: Ausgabe eintragen, bearbeiten, Stand · Challenge stellen · Wettkämpfe: anlegen, Ergebnis eintragen/löschen, Tabellen · Nachricht an alle · Test-Push an sich selbst
 
 Events und Personen werden über ihren Namen gefunden, nicht über IDs.
 
@@ -155,7 +150,7 @@ Boiz-Weekend-Manager/
 ├── backend/
 │   ├── Dockerfile
 │   ├── pb_migrations/          # Datenbank-Schema
-│   └── pb_hooks/               # Server-Logik (Push, Jeopardy, Einladungen, Werwolf, …)
+│   └── pb_hooks/               # Server-Logik (Push, Jeopardy, Einladungen, Challenges, …)
 ├── push-sender/                # Web-Push-Container
 ├── mcp-server/                 # Claude-Anbindung (http.js gehostet, index.js lokal)
 └── .github/workflows/          # docker.yml (Build + Deploy), auto-pr.yml

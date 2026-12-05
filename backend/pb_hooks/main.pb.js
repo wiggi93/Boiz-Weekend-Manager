@@ -71,13 +71,13 @@ onRecordCreateRequest((e) => {
   }
   const mods = e.record.get("modules");
   if (!mods || (Array.isArray(mods) && mods.length === 0)) {
-    e.record.set("modules", ["drinks"]);
+    e.record.set("modules", ["jeopardy", "challenges", "competitions"]);
   }
   e.next();
 }, "events");
 
 // Auto-add creator as member of the event they just created, mark
-// them as the initial event-host, and seed the per-event flunky row.
+// them as the initial event-host, and seed the single-row game records.
 onRecordAfterCreateSuccess((e) => {
   try {
     const creator = e.record.get("createdBy");
@@ -96,16 +96,6 @@ onRecordAfterCreateSuccess((e) => {
     }
   } catch (err) {
     console.log("event member post-create:", err);
-  }
-  try {
-    const flunkyCol = e.app.findCollectionByNameOrId("flunky");
-    const f = new Record(flunkyCol);
-    f.set("event", e.record.id);
-    f.set("pointsPerWin", 3);
-    f.set("games", []);
-    e.app.save(f);
-  } catch (err) {
-    console.log("flunky seed:", err);
   }
   try {
     const jCol = e.app.findCollectionByNameOrId("jeopardy");
@@ -196,8 +186,7 @@ onRecordAfterCreateSuccess((e) => {
       const stats = new Record(statsCol);
       stats.set("event", event);
       stats.set("user", user);
-      stats.set("beer", 0);
-      stats.set("mische", 0);
+      stats.set("bonus", 0);
       e.app.save(stats);
     }
   } catch (err) {

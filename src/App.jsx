@@ -1,12 +1,12 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  Beer, Wine, Trophy, Users, Settings, Plus, Minus, Check, X,
-  RotateCcw, Home, User as UserIcon, Utensils,
+  Beer, Trophy, Users, Settings, Plus, Check, X,
+  RotateCcw, Home, Utensils,
   ArrowLeft, LogOut, AlertTriangle, ShieldCheck,
   Mail, Lock, UserPlus, Shield, KeyRound, Copy, Play, Pause,
-  Hourglass, Eye, EyeOff, Dice5, Hand, Trash2, Flag, Crown,
-  ChevronRight, Bell, BellOff, Wrench, Target, Sparkles, Send, Pencil,
+  Hourglass, Eye, EyeOff, Dice5, Trash2, Flag, Crown,
+  ChevronRight, Bell, BellOff, Wrench, Target, Send, Pencil,
 } from 'lucide-react';
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
@@ -14,11 +14,11 @@ import {
   listAllEvents, getEvent, createEvent, updateEvent, deleteEvent,
   listMyMemberships, listEventMembers, joinByCode, leaveEvent, kickMember, updateMembership,
   listMyInvites, listEventInvites, getInviteContacts, createInvite, acceptInvite, declineInvite, subscribeMyInvites,
-  loadEventStats, setMyCount, setStatsBonus, resetEventStats,
+  loadEventStats, setStatsBonus, resetEventStats,
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers,
-  getFlunky, updateFlunky,
   getJeopardy, updateJeopardy, ensureJeopardy, generateJeopardyBoard, startJeopardyRound,
-  listCustomModules, createCustomModule, updateCustomModule, deleteCustomModule,
+  listCompetitions, createCompetition, updateCompetition, deleteCompetition,
+  listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
   getSchnelleFragen, updateSchnelleFragen, ensureSchnelleFragen,
   getSchedule, updateSchedule, ensureSchedule,
@@ -27,19 +27,14 @@ import {
   listChallengeVotes, castChallengeVote, uploadChallengePhoto, challengePhotoUrl,
   listChallengeEntries, updateChallengeEntry, uploadChallengeEntryPhoto, challengeEntryPhotoUrl,
   listNotifications, deleteNotification, sendAnnouncement,
-  getWerewolf, getMyWerewolfRole, listWerewolfRoles, updateWerewolf, startWerewolf, peekWerewolf,
-  listWines, createWine, deleteWine, listWineRatings, rateWine,
-  listMlQuestions, createMlQuestion, updateMlQuestion, deleteMlQuestion, listMlVotes, castMlVote,
-  getWineFacts, pushWineFact,
   ensurePushSubscription,
   subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
 } from './api.js';
-import { MODULES, moduleById, TOOL_MODULES, GAME_MODULES } from './modules.js';
+import { moduleById, TOOL_MODULES, GAME_MODULES } from './modules.js';
 import { SCHNELLE_FRAGEN } from './schnelleFragenBank.js';
 import { flagEmoji, isFlagsCategory, pickFlagRound } from './flagsBank.js';
 import { pickCompliment } from './compliments.js';
 import { randomChallenge } from './challengeBank.js';
-import { randomMostLikely } from './mostLikelyBank.js';
 import './App.css';
 
 // ---- Confirm singleton (no prop drilling) ----
@@ -90,78 +85,29 @@ function EmojiAvatarPicker({ value, onPick }) {
 // Pickable icons for custom competition modules. Bias toward sport / game / bar themes.
 const MODULE_ICONS = ['🎯','🎳','🎱','🏓','🏐','🏀','⚽','🎾','🏈','🥏','🥅','🏑','🏏','🏌️','🎮','🎲','🃏','🧠','🚣','🧗','🏇','🏎️','🛹','🚴','🏹','🪁','🥊','🥋','🍻','🍺','🥃','🔥'];
 
-// Configurable drinks: an event defines a list of drinks (emoji/label/points).
-// Falls back to the legacy beer/mische config for events created before this.
-const eventDrinks = (ev) => {
-  if (Array.isArray(ev?.drinks) && ev.drinks.length) return ev.drinks;
-  return [
-    { id: 'beer', emoji: '🍺', label: ev?.beerLabel || 'Bier', points: ev?.pointsPerBeer ?? 1 },
-    { id: 'mische', emoji: '🍷', label: ev?.drinkLabel || 'Mische', points: ev?.pointsPerMische ?? 1 },
-  ];
-};
-// Count for a given drink id on a stats row (with legacy beer/mische fallback).
-const drinkCount = (s, id) => {
-  if (s?.counts && typeof s.counts === 'object' && s.counts[id] != null) return s.counts[id] || 0;
-  if (id === 'beer') return s?.beer || 0;
-  if (id === 'mische') return s?.mische || 0;
-  return 0;
-};
-// Normalised counts map for a stats row.
-const drinkCounts = (s, ev) => {
-  const out = {};
-  for (const d of eventDrinks(ev)) out[d.id] = drinkCount(s, d.id);
-  return out;
-};
-const totalDrinkCount = (s, ev) => eventDrinks(ev).reduce((n, d) => n + drinkCount(s, d.id), 0);
-
-const computeDrinkPoints = (s, ev) =>
-  eventDrinks(ev).reduce((total, d) => total + drinkCount(s, d.id) * (Number(d.points) || 0), 0);
-
-const finishedGames = (flunky) => (flunky?.games || []).filter(g => g.winner === 'A' || g.winner === 'B');
-const currentGame = (flunky) => {
-  const games = flunky?.games || [];
-  const last = games[games.length - 1];
-  return last && last.winner == null ? last : null;
-};
-const teamOfInGame = (userId, game) => {
-  if (!game) return null;
-  if ((game.teamA || []).includes(userId)) return 'A';
-  if ((game.teamB || []).includes(userId)) return 'B';
-  return null;
-};
-const computeFlunkyPoints = (userId, flunky) => {
-  if (!flunky) return 0;
-  const ppw = flunky.pointsPerWin || 0;
-  return finishedGames(flunky).reduce((sum, g) =>
-    teamOfInGame(userId, g) === g.winner ? sum + ppw : sum, 0);
-};
-
-const customGameWins = (userId, mode, sets, teams) => {
-  let n = 0;
-  if (mode === 'teams') {
-    for (const s of sets || []) {
-      if (!s.winner) continue;
-      const t = (teams || []).find(x => x.id === s.winner);
-      if (t && Array.isArray(t.members) && t.members.includes(userId)) n++;
-    }
-  } else {
-    for (const s of sets || []) {
-      if (s.winner === userId) n++;
-    }
+// Wettkämpfe (generic competitions: Beer Pong, Padel, Darts, Go-Kart …).
+// A match is either a DUEL (sides of players, one side wins) or a RANKING
+// (every player placed). Points come from the competition's settings.
+const DEFAULT_PLACE_POINTS = [5, 3, 1];
+const placePointsOf = (comp) => (Array.isArray(comp?.placePoints) && comp.placePoints.length ? comp.placePoints : DEFAULT_PLACE_POINTS);
+const matchPointsFor = (userId, comp, m) => {
+  if (!comp || !m) return 0;
+  if (comp.format === 'ranking') {
+    const idx = (m.places || []).indexOf(userId);
+    return idx >= 0 ? (Number(placePointsOf(comp)[idx]) || 0) : 0;
   }
-  return n;
+  const sides = Array.isArray(m.sides) ? m.sides : [];
+  const w = Number(m.winner);
+  if (!(w >= 0) || !sides[w]) return 0;
+  return sides[w].includes(userId) ? (Number(comp.pointsWin) || 0) : 0;
 };
-
-const computeCustomPoints = (userId, customModules) => {
-  if (!customModules?.length) return 0;
+const matchPlayers = (m) => (m?.places?.length ? m.places : (m?.sides || []).flat());
+const computeCompetitionPoints = (userId, competitions, matches) => {
+  if (!Array.isArray(competitions) || !Array.isArray(matches)) return 0;
+  const byId = {};
+  for (const c of competitions) byId[c.id] = c;
   let total = 0;
-  for (const cm of customModules) {
-    const ppw = cm.pointsPerWin || 0;
-    total += customGameWins(userId, cm.mode, cm.sets, cm.teams) * ppw;
-    for (const g of cm.games || []) {
-      total += customGameWins(userId, g.mode || cm.mode, g.sets, g.teams) * ppw;
-    }
-  }
+  for (const m of matches) total += matchPointsFor(userId, byId[m.competition], m);
   return total;
 };
 
@@ -265,23 +211,10 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
   return total;
 };
 
-// "Wer würde eher": each closed question awards its points to the frozen winner.
-const computeMostLikelyPoints = (userId, mlQuestions) => {
-  if (!Array.isArray(mlQuestions)) return 0;
-  let total = 0;
-  for (const q of mlQuestions) {
-    if (q.closed && q.winnerId === userId) total += Number(q.points) || 0;
-  }
-  return total;
-};
-
-const computeTotalPoints = (userId, s, ev, flunky, customModules, jeopardy, challenges, mlQuestions, challengeEntries) =>
-  computeDrinkPoints(s, ev)
-  + computeFlunkyPoints(userId, flunky)
-  + computeCustomPoints(userId, customModules)
+const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries) =>
+  computeCompetitionPoints(userId, competitions, matches)
   + computeJeopardyPoints(userId, jeopardy)
   + computeChallengePoints(userId, challenges, challengeEntries)
-  + computeMostLikelyPoints(userId, mlQuestions)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
 // ============================================================
@@ -313,9 +246,6 @@ export default function App() {
   useEffect(() => { eventRef.current = currentEvent; }, [currentEvent]);
   const [eventMembers, setEventMembers] = useState([]);
   const [statsMap, setStatsMap] = useState({});
-  const [flunky, setFlunky] = useState(null);
-  const flunkyRef = useRef(null);
-  useEffect(() => { flunkyRef.current = flunky; }, [flunky]);
   const [jeopardy, setJeopardy] = useState(null);
   const jeopardyRef = useRef(null);
   useEffect(() => { jeopardyRef.current = jeopardy; }, [jeopardy]);
@@ -334,29 +264,21 @@ export default function App() {
   const [schnelleFragen, setSchnelleFragen] = useState(null);
   const schnelleFragenRef = useRef(null);
   useEffect(() => { schnelleFragenRef.current = schnelleFragen; }, [schnelleFragen]);
-  const [customModules, setCustomModules] = useState([]);
+  const [competitions, setCompetitions] = useState([]);
+  const [matches, setMatches] = useState([]);
   const [schedule, setSchedule] = useState(null);
   const scheduleRef = useRef(null);
   useEffect(() => { scheduleRef.current = schedule; }, [schedule]);
   const [polls, setPolls] = useState([]);
+  const pollsRef = useRef([]);
+  useEffect(() => { pollsRef.current = polls; }, [polls]);
   const [pollVotes, setPollVotes] = useState([]);
   const [challenges, setChallenges] = useState([]);
   const [challengeVotes, setChallengeVotes] = useState([]);
   const [challengeEntries, setChallengeEntries] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [werewolf, setWerewolf] = useState(null);
-  const [myRole, setMyRole] = useState(null);
-  const [werewolfRoles, setWerewolfRoles] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifSeenAt, setNotifSeenAt] = useState('');
-  const [wines, setWines] = useState([]);
-  const [wineRatings, setWineRatings] = useState([]);
-  const [mlQuestions, setMlQuestions] = useState([]);
-  const [mlVotes, setMlVotes] = useState([]);
-  // Tracks the latest optimistic values for my own drink stats so realtime
-  // echoes (PB broadcasts our own writes back) don't cause flicker. Updated
-  // by DrinksBar on every bump; cleared on event switch.
-  const myOptRef = useRef({ counts: {} });
   const [allEvents, setAllEvents] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
   const [view, setView] = useState('home');
@@ -364,7 +286,6 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [moduleTab, setModuleTab] = useState('overview');
   const [moduleSettingsOpen, setModuleSettingsOpen] = useState(null); // module id or null
-  const [wineFactJump, setWineFactJump] = useState(null); // fact index from a fun-fact push
   const [challengeJump, setChallengeJump] = useState(null); // challenge id from a challenge push
   const [detailUserId, setDetailUserId] = useState(null);
   const [authView, setAuthView] = useState('login');
@@ -432,8 +353,6 @@ export default function App() {
       if (goto === 'kitty') { setView('tools'); setToolOpen('kitty'); }
       else if (goto) {
         setView('home'); setModuleTab(goto);
-        // Fun-fact push deep-links straight to a specific fact in the wine module.
-        if (goto === 'wine' && params.get('fact') != null) setWineFactJump(Number(params.get('fact')));
         // Challenge push deep-links straight to a specific challenge.
         if (goto === 'challenges' && params.get('challenge')) setChallengeJump(params.get('challenge'));
       }
@@ -506,7 +425,7 @@ export default function App() {
 
   const refreshCurrentEvent = useCallback(async () => {
     if (!currentEventId) {
-      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setFlunky(null); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCustomModules([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setWines([]); setWineRatings([]); setMlQuestions([]); setMlVotes([]); setNotifications([]);
+      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setNotifications([]);
       return;
     }
     // Fetch the event first. ONLY a genuinely missing event (404) kicks the
@@ -523,30 +442,26 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, fl, je, kt, sf, cms, sc, pl, pv, ch, cvotes, cents, wn, wr, mq, mv, notifs] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, notifs] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
-        safe(getFlunky(currentEventId), null),
         safe(getJeopardy(currentEventId), null),
         safe(getKitty(currentEventId), null),
         safe(getSchnelleFragen(currentEventId), null),
-        safe(listCustomModules(currentEventId), []),
+        safe(listCompetitions(currentEventId), []),
+        safe(listMatches(currentEventId), []),
         safe(getSchedule(currentEventId), null),
         safe(listPolls(currentEventId), []),
         safe(listPollVotes(currentEventId), []),
         safe(listChallenges(currentEventId), []),
         safe(listChallengeVotes(currentEventId), []),
         safe(listChallengeEntries(currentEventId), []),
-        safe(listWines(currentEventId), []),
-        safe(listWineRatings(currentEventId), []),
-        safe(listMlQuestions(currentEventId), []),
-        safe(listMlVotes(currentEventId), []),
         safe(listNotifications(currentEventId), []),
       ]);
       setEventMembers(members); setStatsMap(stats);
-      setFlunky(fl); setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCustomModules(cms);
+      setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setWines(wn); setWineRatings(wr); setMlQuestions(mq); setMlVotes(mv); setNotifications(notifs);
+      setNotifications(notifs);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -582,24 +497,12 @@ export default function App() {
     return () => { cancelled = true; if (unsub) { try { unsub(); } catch (_) {} } };
   }, [me, refreshInvites, rtEpoch]);
 
-  useEffect(() => {
-    refreshCurrentEvent();
-    // reset own-optimistic baseline on event switch
-    myOptRef.current = { counts: {} };
-  }, [refreshCurrentEvent]);
-
-  // Sync own-optimistic baseline from initial / refreshed stats
-  useEffect(() => {
-    const mine = statsMap[me?.id];
-    if (mine) myOptRef.current = { counts: { ...drinkCounts(mine, eventRef.current) } };
-  }, [statsMap, me?.id]);
+  useEffect(() => { refreshCurrentEvent(); }, [refreshCurrentEvent]);
 
   // Stable realtime handler — applies records incrementally, no refetch storm.
   const realtimeHandler = useCallback((collection, ev) => {
     const rec = ev.record;
     if (!rec) return;
-    const myId = pb.authStore.record?.id;
-
     if (collection === 'events') {
       if (ev.action === 'delete') { setCurrentEventId(null); return; }
       const wasActive = eventRef.current?.active;
@@ -614,29 +517,26 @@ export default function App() {
       return;
     }
 
+    // Generic delta for list collections: apply the record in place instead of
+    // refetching the whole list (that was a full round trip per vote/tap).
+    // `keyOf` lets an arriving server record replace the optimistic `tmp-…`
+    // row it belongs to (same poll+user, same challenge+voter+phase), instead
+    // of showing the vote twice.
+    const upsert = (setter, prepend = false, keyOf = null) => setter(prev0 => {
+      if (ev.action === 'delete') return prev0.filter(x => x.id !== rec.id);
+      const k = keyOf ? keyOf(rec) : null;
+      const prev = k ? prev0.filter(x => !(String(x.id).startsWith('tmp-') && keyOf(x) === k)) : prev0;
+      const idx = prev.findIndex(x => x.id === rec.id);
+      if (idx === -1) return prepend ? [rec, ...prev] : [...prev, rec];
+      const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
+    });
+
     if (collection === 'stats') {
       if (ev.action === 'delete') {
         setStatsMap(m => { const c = { ...m }; delete c[rec.user]; return c; });
         return;
       }
-      // Skip our own write echo if the broadcast matches what we optimistically already show.
-      // Different values would mean an external change (e.g., admin reset) — accept those.
-      const recCounts = (rec.counts && typeof rec.counts === 'object') ? rec.counts : { beer: rec.beer || 0, mische: rec.mische || 0 };
-      if (rec.user === myId) {
-        const opt = myOptRef.current?.counts || {};
-        if (JSON.stringify(recCounts) === JSON.stringify(opt)) return;
-        myOptRef.current = { counts: { ...recCounts } };
-      }
-      setStatsMap(m => ({ ...m, [rec.user]: { id: rec.id, beer: rec.beer || 0, mische: rec.mische || 0, counts: recCounts, bonus: Number(rec.bonus) || 0, log: Array.isArray(rec.log) ? rec.log : (m[rec.user]?.log || []) } }));
-      return;
-    }
-
-    if (collection === 'flunky') {
-      setFlunky(prev => {
-        const next = prev ? { ...prev, ...rec } : rec;
-        flunkyRef.current = next;
-        return next;
-      });
+      setStatsMap(m => ({ ...m, [rec.user]: { ...(m[rec.user] || {}), id: rec.id, bonus: Number(rec.bonus) || 0 } }));
       return;
     }
 
@@ -680,51 +580,17 @@ export default function App() {
       return;
     }
 
-    if (collection === 'custom_modules') {
-      setCustomModules(prev => {
-        if (ev.action === 'delete') return prev.filter(c => c.id !== rec.id);
-        const idx = prev.findIndex(c => c.id === rec.id);
-        if (idx === -1) return [...prev, rec];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
+    if (collection === 'competitions') { upsert(setCompetitions); return; }
+    if (collection === 'competition_matches') { upsert(setMatches, true); return; }
+    if (collection === 'polls') { upsert(setPolls, true); return; }
+    if (collection === 'poll_votes') {
+      // poll_votes aren't filtered by event server-side — ignore foreign polls.
+      if (!pollsRef.current.some(p => p.id === rec.poll)) return;
+      upsert(setPollVotes, false, v => `${v.poll}|${v.user}`); return;
     }
-
-    if (collection === 'polls') {
-      setPolls(prev => {
-        if (ev.action === 'delete') return prev.filter(p => p.id !== rec.id);
-        const idx = prev.findIndex(p => p.id === rec.id);
-        if (idx === -1) return [rec, ...prev];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
-    }
-
-    if (collection === 'challenges') {
-      setChallenges(prev => {
-        if (ev.action === 'delete') return prev.filter(c => c.id !== rec.id);
-        const idx = prev.findIndex(c => c.id === rec.id);
-        if (idx === -1) return [rec, ...prev];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
-    }
-
-    if (collection === 'challenge_votes') {
-      const eid = eventRef.current?.id;
-      if (eid) listChallengeVotes(eid).then(setChallengeVotes).catch(() => {});
-      return;
-    }
-
-    if (collection === 'challenge_entries') {
-      setChallengeEntries(prev => {
-        if (ev.action === 'delete') return prev.filter(en => en.id !== rec.id);
-        const idx = prev.findIndex(en => en.id === rec.id);
-        if (idx === -1) return [...prev, rec];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
-    }
+    if (collection === 'challenges') { upsert(setChallenges, true); return; }
+    if (collection === 'challenge_votes') { upsert(setChallengeVotes, false, v => `${v.challenge}|${v.voter}|${v.phase}`); return; }
+    if (collection === 'challenge_entries') { upsert(setChallengeEntries); return; }
 
     if (collection === 'notifications') {
       setNotifications(prev => {
@@ -732,61 +598,6 @@ export default function App() {
         if (prev.some(n => n.id === rec.id)) return prev;
         return [rec, ...prev];
       });
-      return;
-    }
-
-    if (collection === 'werewolf') {
-      if (ev.action !== 'delete') setWerewolf(rec);
-      return;
-    }
-    if (collection === 'werewolf_roles') {
-      // Roles (re)assigned → refresh my own role + (host) the full list.
-      const eid = eventRef.current?.id;
-      if (eid) {
-        getMyWerewolfRole(eid).then(setMyRole).catch(() => {});
-        listWerewolfRoles(eid).then(setWerewolfRoles).catch(() => {});
-      }
-      return;
-    }
-
-    if (collection === 'wines') {
-      setWines(prev => {
-        if (ev.action === 'delete') return prev.filter(w => w.id !== rec.id);
-        const idx = prev.findIndex(w => w.id === rec.id);
-        if (idx === -1) return [rec, ...prev];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
-    }
-
-    if (collection === 'ml_questions') {
-      setMlQuestions(prev => {
-        if (ev.action === 'delete') return prev.filter(q => q.id !== rec.id);
-        const idx = prev.findIndex(q => q.id === rec.id);
-        if (idx === -1) return [rec, ...prev];
-        const copy = [...prev]; copy[idx] = { ...copy[idx], ...rec }; return copy;
-      });
-      return;
-    }
-
-    if (collection === 'ml_votes') {
-      // Votes are event-scoped; refetch all for the event (low frequency).
-      const eid = eventRef.current?.id;
-      if (eid) listMlVotes(eid).then(setMlVotes).catch(() => {});
-      return;
-    }
-
-    if (collection === 'wine_ratings') {
-      // Ratings only carry the wine id; refetch all ratings for the event.
-      const eid = eventRef.current?.id;
-      if (eid) listWineRatings(eid).then(setWineRatings).catch(() => {});
-      return;
-    }
-
-    if (collection === 'poll_votes') {
-      // Votes only carry the poll id; refetch all votes for the event.
-      const eid = eventRef.current?.id;
-      if (eid) listPollVotes(eid).then(setPollVotes).catch(() => {});
       return;
     }
 
@@ -813,14 +624,6 @@ export default function App() {
     subscribeEvent(currentEventId, realtimeHandler).then(fn => { if (cancelled) { try { fn(); } catch (_) {} } else { unsub = fn; } });
     return () => { cancelled = true; if (unsub) { try { unsub(); } catch (_) {} } };
   }, [currentEventId, realtimeHandler, rtEpoch]);
-
-  // Werwolf: load the public game state + my secret role (host gets all roles).
-  useEffect(() => {
-    if (!currentEventId) { setWerewolf(null); setMyRole(null); setWerewolfRoles([]); return; }
-    getWerewolf(currentEventId).then(setWerewolf).catch(() => {});
-    getMyWerewolfRole(currentEventId).then(setMyRole).catch(() => {});
-    listWerewolfRoles(currentEventId).then(setWerewolfRoles).catch(() => {});
-  }, [currentEventId]);
 
   // Resilience: PocketBase's realtime (SSE) can silently die on mobile —
   // backgrounding the app, a network blip, or a flaky connection — and then a
@@ -947,19 +750,16 @@ export default function App() {
   const moduleActivity = useMemo(() => {
     const maxUpd = (arr) => (Array.isArray(arr) ? arr : []).reduce((m, x) => (x && x.updated && x.updated > m ? x.updated : m), '');
     const act = {
-      flunky: flunky?.updated || '',
+      competitions: [maxUpd(competitions), maxUpd(matches)].sort().pop() || '',
       jeopardy: jeopardy?.updated || '',
       schnelle_fragen: schnelleFragen?.updated || '',
       schedule: schedule?.updated || '',
       challenges: [maxUpd(challenges), maxUpd(challengeVotes), maxUpd(challengeEntries)].sort().pop() || '',
-      mostlikely: [maxUpd(mlQuestions), maxUpd(mlVotes)].sort().pop() || '',
-      wine: [maxUpd(wines), maxUpd(wineRatings)].sort().pop() || '',
       kitty: kitty?.updated || '',
       polls: maxUpd(polls),
     };
-    for (const cm of (customModules || [])) act[`cm-${cm.id}`] = cm.updated || '';
     return act;
-  }, [flunky, jeopardy, schnelleFragen, schedule, challenges, challengeVotes, challengeEntries, mlQuestions, mlVotes, wines, wineRatings, kitty, polls, customModules]);
+  }, [competitions, matches, jeopardy, schnelleFragen, schedule, challenges, challengeVotes, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
@@ -1019,7 +819,6 @@ export default function App() {
   // would flag Home forever, since there's no tab to open and clear it.
   const gameModuleIds = [
     ...GAME_MODULES.filter(m => (currentEvent?.modules || []).includes(m.id)).map(m => m.id),
-    ...(customModules || []).map(cm => `cm-${cm.id}`),
   ];
   const homeUnread = gameModuleIds.some(id => id !== moduleTab && isUnread(id));
   const toolsUnread = ['kitty', 'polls'].some(id => isUnread(id) && !(view === 'tools' && toolOpen === id));
@@ -1075,23 +874,7 @@ export default function App() {
   };
 
   const onCreateEvent = async (data) => {
-    const { customModules: drafts = [], ...rest } = data;
-    const ev = await createEvent(rest);
-    // Best-effort: create the queued custom modules right after the event exists.
-    for (const d of drafts) {
-      try {
-        await createCustomModule({
-          name: d.name?.trim() || 'Modul',
-          icon: d.icon || '🎯',
-          mode: d.mode || 'teams',
-          teamCount: d.teamCount || 2,
-          pointsPerWin: d.pointsPerWin ?? 3,
-          totalSets: d.totalSets || 3,
-          teams: [], participants: [], sets: [],
-          event: ev.id,
-        });
-      } catch (e) { console.warn('custom module draft failed', e); }
-    }
+    const ev = await createEvent(data);
     await refreshMemberships();
     setCurrentEventId(ev.id); setLobbyView('list');
     showToast(`Event "${ev.name}" erstellt — Code ${ev.code}`);
@@ -1130,34 +913,20 @@ export default function App() {
 
   const onResetCounters = async () => {
     if (!currentEvent) return;
-    if (!await appConfirm('Alle Counter und Modul-Spiele dieses Events zurücksetzen?', { title: 'Reset?', destructive: false, okLabel: 'RESET' })) return;
+    if (!await appConfirm('Alle Wettkampf-Ergebnisse und Bonuspunkte dieses Events löschen?', { title: 'Zurücksetzen?', okLabel: 'ZURÜCKSETZEN' })) return;
     try {
-      await resetEventStats(currentEvent.id);
-      // Optimistic stats wipe so the UI updates before realtime echo arrives.
+      const ids = matches.map(m => m.id);
+      setMatches([]);
       setStatsMap(prev => {
         const next = {};
-        for (const k of Object.keys(prev)) next[k] = { ...prev[k], beer: 0, mische: 0, counts: {}, log: [] };
+        for (const k of Object.keys(prev)) next[k] = { ...prev[k], bonus: 0 };
         return next;
       });
-      myOptRef.current = { counts: {} };
-
-      const flunkyCur = flunkyRef.current;
-      if (flunkyCur?.id && (flunkyCur.games?.length || 0) > 0) {
-        const nextF = { ...flunkyCur, games: [] };
-        flunkyRef.current = nextF; setFlunky(nextF);
-        await updateFlunky(flunkyCur.id, { games: [] });
-      }
-
-      const mods = customModules || [];
-      if (mods.length) {
-        setCustomModules(prev => prev.map(c => ({ ...c, sets: [] })));
-        await Promise.all(mods.map(cm => updateCustomModule(cm.id, { sets: [] })));
-      }
-
-      showToast('Counter & Spiele zurückgesetzt 🔄');
+      await Promise.all([resetEventStats(currentEvent.id), ...ids.map(id => deleteMatch(id))]);
+      showToast('Ergebnisse zurückgesetzt 🔄');
     } catch (e) {
       console.warn('reset', e);
-      showToast('Reset fehlgeschlagen 😬');
+      showToast('Zurücksetzen fehlgeschlagen 😬');
       refreshCurrentEvent();
     }
   };
@@ -1272,93 +1041,12 @@ export default function App() {
     } catch (e) { showToast(`Upload fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`); }
   };
 
-  // ---- Wer würde eher ----
-  const onMlCreate = async ({ text, points }) => {
-    try {
-      const rec = await createMlQuestion({ eventId: currentEventId, text, points, round: `r-${Date.now()}` });
-      setMlQuestions(prev => [rec, ...prev]);
-      showToast('Frage gestellt 🤔');
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
-  };
-  // Start a round: create several questions at once, all sharing one round id.
-  const onMlCreateBatch = async (texts, points) => {
-    try {
-      const round = `r-${Date.now()}`;
-      const recs = await Promise.all((texts || []).map(t => createMlQuestion({ eventId: currentEventId, text: t, points, round })));
-      setMlQuestions(prev => [...recs.reverse(), ...prev]);
-      showToast(`Runde gestartet — ${recs.length} Fragen 🤔`);
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
-  };
-  const onMlVote = async (questionId, targetId) => {
-    const meId = me.id;
-    // Optimistic: reflect my vote immediately.
-    setMlVotes(prev => {
-      const idx = prev.findIndex(v => v.question === questionId && v.voter === meId);
-      if (idx === -1) return [...prev, { id: `tmp-${questionId}`, question: questionId, event: currentEventId, voter: meId, target: targetId }];
-      const copy = [...prev]; copy[idx] = { ...copy[idx], target: targetId }; return copy;
-    });
-    try { await castMlVote(questionId, currentEventId, targetId); }
-    catch (e) { showToast('Vote fehlgeschlagen 😬'); listMlVotes(currentEventId).then(setMlVotes).catch(() => {}); }
-  };
-  const onMlPatch = async (id, patch) => {
-    setMlQuestions(prev => prev.map(q => q.id === id ? { ...q, ...patch } : q));
-    try { await updateMlQuestion(id, patch); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
-  };
-  const onMlDelete = async (id) => {
-    if (!(await appConfirm('Frage wirklich löschen?'))) return;
-    try { await deleteMlQuestion(id); setMlQuestions(prev => prev.filter(q => q.id !== id)); showToast('Frage gelöscht'); }
-    catch (e) { showToast('Fehler 😬'); }
-  };
-
   // ---- Host: manual point adjustment ----
   const onSetBonus = async (statsId, userId, bonus) => {
     if (!statsId) { showToast('Keine Stats-Zeile für diesen Spieler'); return; }
     setStatsMap(m => ({ ...m, [userId]: { ...(m[userId] || {}), bonus } }));
     try { await setStatsBonus(statsId, bonus); }
     catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); refreshCurrentEvent(); }
-  };
-
-  // ---- Werwolf ----
-  const onWerewolfStart = async (config) => {
-    try { await startWerewolf(currentEventId, config); showToast('🐺 Rollen verteilt!'); }
-    catch (e) { showToast(`Fehler: ${e?.message || ''}`); }
-  };
-  const onWerewolfPatch = async (patch) => {
-    if (!werewolf?.id) return;
-    setWerewolf(prev => (prev ? { ...prev, ...patch } : prev));
-    try { await updateWerewolf(werewolf.id, patch); }
-    catch (e) { showToast('Fehler 😬'); getWerewolf(currentEventId).then(setWerewolf).catch(() => {}); }
-  };
-  const onWerewolfPeek = async (target) => {
-    try { return await peekWerewolf(currentEventId, target); }
-    catch (e) { showToast('Prüfen fehlgeschlagen 😬'); return null; }
-  };
-
-  // ---- Weinwanderung ----
-  const onWineCreate = async ({ name, note }) => {
-    const clean = (name || '').trim();
-    if (clean.length < 2) return;
-    if (wines.some(w => (w.name || '').trim().toLowerCase() === clean.toLowerCase())) {
-      showToast('Diesen Wein gibt es schon 🍷'); return;
-    }
-    try { await createWine({ eventId: currentEventId, name: clean, note }); showToast('Wein eingetragen 🍷'); }
-    catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
-  };
-  const onWineDelete = async (id) => {
-    if (!(await appConfirm('Wein wirklich löschen? Alle Bewertungen gehen verloren.', { title: 'Wein löschen?', destructive: true }))) return;
-    try { await deleteWine(id); setWines(prev => prev.filter(w => w.id !== id)); showToast('Wein gelöscht'); }
-    catch (e) { showToast('Fehler 😬'); }
-  };
-  const onWineRate = async (wineId, rating) => {
-    // optimistic upsert of my rating
-    setWineRatings(prev => {
-      const idx = prev.findIndex(r => r.wine === wineId && r.user === me.id);
-      if (idx === -1) return [...prev, { id: `tmp-${wineId}`, wine: wineId, user: me.id, rating }];
-      const copy = [...prev]; copy[idx] = { ...copy[idx], rating }; return copy;
-    });
-    try { await rateWine(wineId, rating); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
   };
 
   // Event-specific wishes saved on my membership row for the current event.
@@ -1369,15 +1057,6 @@ export default function App() {
     setEventMembers(prev => prev.map(m => m.id === mine.id ? { ...m, ...patch } : m));
     try { await updateMembership(mine.id, patch); showToast('Wünsche gespeichert ✓'); }
     catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
-  };
-
-  const onFlunkyPatch = async (patch) => {
-    const cur = flunkyRef.current;
-    if (!cur) return;
-    const nextF = { ...cur, ...patch };
-    flunkyRef.current = nextF; setFlunky(nextF);
-    try { await updateFlunky(cur.id, patch); }
-    catch (e) { console.warn('flunky update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
   };
 
   const onJeopardyPatch = async (patch) => {
@@ -1530,30 +1209,56 @@ export default function App() {
     catch (e) { console.warn('schedule update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
   };
 
-  // ---- Custom modules ----
-  const onCustomCreate = async (data) => {
+  // ---- Wettkämpfe ----
+  const onCompetitionCreate = async (data) => {
     try {
-      await createCustomModule({ ...data, event: currentEventId });
-      showToast('Modul erstellt 🎯');
+      const rec = await createCompetition({ eventId: currentEventId, ...data });
+      setCompetitions(prev => prev.some(c => c.id === rec.id) ? prev : [...prev, rec]);
+      return rec;
+    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); return null; }
+  };
+  const onCompetitionPatch = async (id, patch) => {
+    setCompetitions(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c));
+    try { await updateCompetition(id, patch); }
+    catch (e) { showToast('Speichern fehlgeschlagen 😬'); refreshCurrentEvent(); }
+  };
+  const onCompetitionDelete = async (id) => {
+    const comp = competitions.find(c => c.id === id);
+    if (!await appConfirm(`„${comp?.name || 'Wettkampf'}“ samt allen Ergebnissen löschen?`, { title: 'Wettkampf löschen?', okLabel: 'LÖSCHEN' })) return false;
+    setCompetitions(prev => prev.filter(c => c.id !== id));
+    setMatches(prev => prev.filter(m => m.competition !== id));
+    try { await deleteCompetition(id); showToast('Wettkampf gelöscht'); return true; }
+    catch (e) { showToast('Löschen fehlgeschlagen 😬'); refreshCurrentEvent(); return false; }
+  };
+  // Optimistic: the result shows instantly under a temp id and is swapped for
+  // the server record when it lands (or rolled back on failure).
+  const onMatchSave = async (compId, data, editId = null) => {
+    if (editId) {
+      setMatches(prev => prev.map(m => m.id === editId ? { ...m, ...data } : m));
+      try { await updateMatch(editId, data); showToast('Ergebnis geändert ✓'); }
+      catch (e) { showToast('Speichern fehlgeschlagen 😬'); refreshCurrentEvent(); }
+      return;
+    }
+    const tmpId = `tmp-${Date.now()}`;
+    setMatches(prev => [{ id: tmpId, competition: compId, event: currentEventId, createdBy: me.id, created: new Date().toISOString(), ...data }, ...prev]);
+    try {
+      const rec = await createMatch({ competitionId: compId, eventId: currentEventId, ...data });
+      setMatches(prev => {
+        const without = prev.filter(m => m.id !== tmpId && m.id !== rec.id);
+        return [rec, ...without];
+      });
+      showToast('Ergebnis eingetragen ✓');
     } catch (e) {
+      setMatches(prev => prev.filter(m => m.id !== tmpId));
       showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
     }
   };
-
-  const onCustomPatch = async (id, patch) => {
-    // optimistic
-    setCustomModules(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c));
-    try { await updateCustomModule(id, patch); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
-  };
-
-  const onCustomDelete = async (id) => {
-    if (!await appConfirm('Modul wirklich löschen?', { title: 'Modul löschen?' })) return;
-    try {
-      await deleteCustomModule(id);
-      setCustomModules(prev => prev.filter(c => c.id !== id));
-      showToast('Modul gelöscht');
-    } catch (e) { showToast('Fehler 😬'); }
+  const onMatchDelete = async (id) => {
+    if (!await appConfirm('Dieses Ergebnis löschen?', { title: 'Ergebnis löschen?', okLabel: 'LÖSCHEN' })) return;
+    const before = matches;
+    setMatches(prev => prev.filter(m => m.id !== id));
+    try { await deleteMatch(id); }
+    catch (e) { setMatches(before); showToast('Löschen fehlgeschlagen 😬'); }
   };
 
   // ---- Render ----
@@ -1759,8 +1464,10 @@ export default function App() {
         {view === 'home' && (
           <HomeView
             me={me} admin={admin} event={currentEvent}
-            members={eventMembers} statsMap={statsMap} setStatsMap={setStatsMap}
-            flunky={flunky} onFlunkyPatch={onFlunkyPatch}
+            members={eventMembers} statsMap={statsMap}
+            competitions={competitions} matches={matches}
+            onCompetitionCreate={onCompetitionCreate} onCompetitionPatch={onCompetitionPatch} onCompetitionDelete={onCompetitionDelete}
+            onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
             jeopardy={jeopardy} onJeopardyPatch={onJeopardyPatch} onJeopardyGenerate={onJeopardyGenerate} onJeopardyRegenerate={onJeopardyRegenerate}
             kitty={kitty} onKittyPatch={onKittyPatch}
             schnelleFragen={schnelleFragen} onSchnellePatch={onSchnellePatch}
@@ -1775,32 +1482,19 @@ export default function App() {
             onChallengePhoto={onChallengePhoto}
             onEntryResolve={onEntryResolve}
             onEntryPhoto={onEntryPhoto}
-            mlQuestions={mlQuestions} mlVotes={mlVotes}
-            onMlCreate={onMlCreate} onMlCreateBatch={onMlCreateBatch} onMlVote={onMlVote} onMlPatch={onMlPatch} onMlDelete={onMlDelete}
-            werewolf={werewolf} myRole={myRole} werewolfRoles={werewolfRoles}
-            onWerewolfStart={onWerewolfStart} onWerewolfPatch={onWerewolfPatch} onWerewolfPeek={onWerewolfPeek}
-            wines={wines} wineRatings={wineRatings}
-            onWineCreate={onWineCreate} onWineDelete={onWineDelete} onWineRate={onWineRate}
-            customModules={customModules}
-            onCustomCreate={onCustomCreate}
-            onCustomPatch={onCustomPatch}
-            onCustomDelete={onCustomDelete}
             modules={modules}
             onToggleModule={onToggleModule}
             moduleTab={moduleTab} setModuleTab={setModuleTab}
             moduleSettingsOpen={moduleSettingsOpen} setModuleSettingsOpen={setModuleSettingsOpen}
             onSaveEvent={onSaveEvent}
             onShowUserDetail={setDetailUserId}
-            myOptRef={myOptRef}
             isUnread={isUnread}
-            wineFactJump={wineFactJump}
-            onWineFactJumpDone={() => setWineFactJump(null)}
             challengeJump={challengeJump}
             onChallengeJumpDone={() => setChallengeJump(null)}
           />
         )}
         {view === 'crew' && (
-          <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} flunky={flunky} jeopardy={jeopardy} customModules={customModules} challenges={challenges} challengeEntries={challengeEntries} mlQuestions={mlQuestions} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />
+          <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />
         )}
         {view === 'tools' && (
           <ToolsView
@@ -1821,9 +1515,6 @@ export default function App() {
           {admin
             ? <EventSettingsView
                 event={currentEvent} me={me} members={eventMembers}
-                customModules={customModules}
-                onCustomCreate={onCustomCreate}
-                onCustomDelete={onCustomDelete}
                 onSave={onSaveEvent} onToggleActive={onToggleActive}
                 onToggleModule={onToggleModule}
                 onResetCounters={onResetCounters}
@@ -1872,13 +1563,10 @@ export default function App() {
           user={(eventMembers.find(m => m.expand?.user?.id === detailUserId) || {}).expand?.user}
           membership={eventMembers.find(m => m.expand?.user?.id === detailUserId)}
           stats={statsMap[detailUserId]}
-          event={currentEvent}
-          flunky={flunky}
+          competitions={competitions} matches={matches}
           jeopardy={jeopardy}
-          customModules={customModules}
           challenges={challenges}
           challengeEntries={challengeEntries}
-          mlQuestions={mlQuestions}
           isMe={detailUserId === me.id}
           admin={admin}
           onSetBonus={onSetBonus}
@@ -2430,16 +2118,11 @@ function CreateEventForm({ onSubmit }) {
   const [date, setDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [openEnded, setOpenEnded] = useState(false);
-  const [modules, setModules] = useState(['drinks']);
-  const [customModulesDraft, setCustomModulesDraft] = useState([]);
+  const [modules, setModules] = useState(['jeopardy', 'challenges', 'competitions']);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const [addModOpen, setAddModOpen] = useState(false);
   const valid = name.trim().length >= 2;
   const toggle = (id) => setModules(arr => arr.includes(id) ? arr.filter(x => x !== id) : [...arr, id]);
-
-  const addCustomDraft = () => setAddModOpen(true);
-  const removeCustomDraft = (i) => setCustomModulesDraft(arr => arr.filter((_, j) => j !== i));
 
   // Keep end ≥ start
   const onStartChange = (v) => {
@@ -2453,7 +2136,7 @@ function CreateEventForm({ onSubmit }) {
     const payload = openEnded
       ? { date: '', endDate: '' }
       : { date, endDate: endDate || date };
-    try { await onSubmit({ name: name.trim(), ...payload, modules, customModules: customModulesDraft }); }
+    try { await onSubmit({ name: name.trim(), ...payload, modules }); }
     catch (e) {
       const detail = e?.response?.data
         ? Object.entries(e.response.data).map(([k, v]) => `${k}: ${v.message}`).join(' / ')
@@ -2504,34 +2187,12 @@ function CreateEventForm({ onSubmit }) {
             {!m.available && <div className="ww-mod-soon">SOON</div>}
           </button>
         ))}
-        {customModulesDraft.map((cm, i) => (
-          <button key={`d-${i}`} className="ww-mod-card sel" onClick={() => removeCustomDraft(i)} title="Entfernen">
-            <div className="ww-mod-icon">{cm.icon}</div>
-            <div className="ww-mod-name">{cm.name}</div>
-            <div className="ww-mod-soon">{cm.mode.toUpperCase()} · ×</div>
-          </button>
-        ))}
-        <button className="ww-mod-card ww-mod-card-add" onClick={addCustomDraft} title="Custom Modul hinzufügen">
-          <Plus size={22} />
-          <div className="ww-mod-name">CUSTOM</div>
-        </button>
       </div>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        Custom-Module sind Competitions wie Cornhole, Tischtennis usw. Teams oder Solo-Modus, Punkte und Sätze einstellbar — die genaue Konfiguration machst du nach dem Erstellen im Event.
-      </p>
 
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
         {busy ? <span className="ww-spinner" /> : <Plus size={20} />}<span>{busy ? 'ERSTELLE…' : 'EVENT ERSTELLEN'}</span>
       </button>
-      {addModOpen && (
-        <AddCustomModuleDrawer
-          onSubmit={({ name: n, mode, icon }) =>
-            setCustomModulesDraft(arr => [...arr, { name: n, icon, mode, teamCount: 2, pointsPerWin: 3, totalSets: 3 }])
-          }
-          onClose={() => setAddModOpen(false)}
-        />
-      )}
     </div>
   );
 }
@@ -2739,40 +2400,22 @@ function WaitingScreen({ event, onLeave, me, polls = [], pollVotes = [], onVote,
 // ============================================================
 
 function HomeView({
-  me, admin, event, members, statsMap, setStatsMap, flunky, onFlunkyPatch,
+  me, admin, event, members, statsMap,
+  competitions, matches, onCompetitionCreate, onCompetitionPatch, onCompetitionDelete, onMatchSave, onMatchDelete,
   jeopardy, onJeopardyPatch, onJeopardyGenerate, onJeopardyRegenerate,
-  kitty, onKittyPatch,
   schnelleFragen, onSchnellePatch,
   schedule, onSchedulePatch,
   challenges, challengeVotes, challengeEntries, onChallengeCreate, onChallengeResolve, onChallengeDelete, onChallengeVote, onChallengePhoto, onEntryResolve, onEntryPhoto,
-  mlQuestions, mlVotes, onMlCreate, onMlCreateBatch, onMlVote, onMlPatch, onMlDelete,
-  werewolf, myRole, werewolfRoles, onWerewolfStart, onWerewolfPatch, onWerewolfPeek,
-  wines, wineRatings, onWineCreate, onWineDelete, onWineRate,
-  customModules, onCustomCreate, onCustomPatch, onCustomDelete,
   modules, onToggleModule, moduleTab, setModuleTab, moduleSettingsOpen, setModuleSettingsOpen,
-  onSaveEvent, onShowUserDetail, myOptRef, isUnread = () => false,
-  wineFactJump, onWineFactJumpDone, challengeJump, onChallengeJumpDone,
+  onShowUserDetail, isUnread = () => false,
+  challengeJump, onChallengeJumpDone,
 }) {
-  // 'drinks' is no longer a tab; it lives as the always-visible sticky bar.
   // Games are opt-in per event (modules array); tools are ALWAYS available.
   const gameTabs = GAME_MODULES
-    .filter(m => modules.includes(m.id) && m.available && m.id !== 'drinks')
+    .filter(m => modules.includes(m.id) && m.available)
     // Programm/Tagesplan always comes first (right after the Stand tab).
     .sort((a, b) => (a.id === 'schedule' ? -1 : 0) - (b.id === 'schedule' ? -1 : 0));
-  const customTabs = (customModules || []).map(cm => ({ id: `cm-${cm.id}`, name: cm.name || 'Modul', icon: cm.icon || '🎯', cm }));
-  const drinksOn = modules.includes('drinks');
-  const activeCustom = moduleTab?.startsWith?.('cm-')
-    ? customModules.find(c => `cm-${c.id}` === moduleTab)
-    : null;
   const [modulesOpen, setModulesOpen] = useState(false);
-  const [addModOpen, setAddModOpen] = useState(false);
-
-  // Scroll the main container back to top whenever the active tab changes
-  // — otherwise content can render "behind" the sticky header strip.
-  useEffect(() => {
-    const main = document.querySelector('.ww-main');
-    if (main) main.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [moduleTab]);
 
   return (
     <div className="ww-home">
@@ -2783,22 +2426,13 @@ function HomeView({
 
       <EventCodeCard event={event} />
 
-      {drinksOn && (
-        <DrinksBar
-          me={me} event={event} statsMap={statsMap} setStatsMap={setStatsMap}
-          admin={admin} active={event.active}
-          onOpenSettings={() => setModuleSettingsOpen('drinks')}
-          myOptRef={myOptRef}
-        />
-      )}
-
-      <div className="ww-mod-tabs" style={drinksOn ? { top: 60 } : undefined}>
+      <div className="ww-mod-tabs">
         <div className="ww-mod-tabs-scroll">
           <button className={`ww-mod-tab ${moduleTab === 'overview' ? 'active' : ''}`} onClick={() => setModuleTab('overview')}>
             <span className="ww-mod-tab-icon">📊</span>
             <span className="ww-mod-tab-name">Stand</span>
           </button>
-          {[...gameTabs, ...customTabs].map(t => (
+          {gameTabs.map(t => (
             <button key={t.id} className={`ww-mod-tab ${moduleTab === t.id ? 'active' : ''}`} onClick={() => setModuleTab(t.id)}>
               <span className="ww-mod-tab-icon">{t.icon}</span>
               <span className="ww-mod-tab-name">{t.name}</span>
@@ -2807,25 +2441,21 @@ function HomeView({
           ))}
         </div>
         {admin && (
-          <button
-            className="ww-mod-tab ww-tools-btn"
-            onClick={() => setModulesOpen(true)}
-            aria-label="Module verwalten"
-            title="Module verwalten"
-          >
+          <button className="ww-mod-tab ww-tools-btn" onClick={() => setModulesOpen(true)} aria-label="Spiele verwalten" title="Spiele verwalten">
             <span className="ww-mod-tab-icon">＋</span>
           </button>
         )}
       </div>
 
       {moduleTab === 'overview' && (
-        <OverviewView me={me} event={event} members={members} statsMap={statsMap} flunky={flunky} jeopardy={jeopardy} customModules={customModules} challenges={challenges} challengeEntries={challengeEntries} mlQuestions={mlQuestions} onShowUserDetail={onShowUserDetail} />
+        <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
       )}
-      {moduleTab === 'flunky' && flunky && (
-        <FlunkyView
-          me={me} flunky={flunky} members={members} admin={admin} active={event.active}
-          onPatch={onFlunkyPatch}
-          onOpenSettings={() => setModuleSettingsOpen('flunky')}
+      {moduleTab === 'competitions' && (
+        <CompetitionsView
+          me={me} admin={admin} members={members}
+          competitions={competitions} matches={matches}
+          onCreate={onCompetitionCreate} onPatch={onCompetitionPatch} onDelete={onCompetitionDelete}
+          onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
         />
       )}
       {moduleTab === 'jeopardy' && (
@@ -2850,136 +2480,34 @@ function HomeView({
           jump={challengeJump} onJumpDone={onChallengeJumpDone}
         />
       )}
-      {moduleTab === 'mostlikely' && (
-        <MostLikelyView
-          me={me} admin={admin} active={event.active} members={members}
-          questions={mlQuestions} votes={mlVotes}
-          onCreate={onMlCreate} onCreateBatch={onMlCreateBatch} onVote={onMlVote} onPatch={onMlPatch} onDelete={onMlDelete}
-        />
-      )}
-      {moduleTab === 'werewolf' && (
-        <WerewolfView
-          me={me} admin={admin} members={members}
-          game={werewolf} myRole={myRole} allRoles={werewolfRoles}
-          onStart={onWerewolfStart} onPatch={onWerewolfPatch} onPeek={onWerewolfPeek}
-        />
-      )}
-      {moduleTab === 'wine' && (
-        <WineView
-          me={me} admin={admin} eventId={event.id} event={event} members={members} wines={wines} ratings={wineRatings}
-          onCreate={onWineCreate} onDelete={onWineDelete} onRate={onWineRate}
-          factJump={wineFactJump} onFactJumpDone={onWineFactJumpDone} onSaveEvent={onSaveEvent}
-        />
-      )}
-      {/* Tools (team_split, kitty) live in their own bottom-nav "Tools"
-          view (ToolsView), not in the games tab strip. */}
-      {activeCustom && (
-        <CustomModuleView
-          me={me} mod={activeCustom} members={members} admin={admin} active={event.active}
-          onPatch={(patch) => onCustomPatch(activeCustom.id, patch)}
-          onOpenSettings={() => setModuleSettingsOpen(moduleTab)}
-        />
-      )}
 
       {modulesOpen && admin && (
-        <ModuleSettingsDrawer title="＋ Module verwalten" onClose={() => setModulesOpen(false)}>
-          <p className="ww-muted" style={{ fontSize: 12 }}>
-            An/aus für alle. Tabs verschwinden bei den Spielern, wenn du ein Spiel deaktivierst.
+        <ModuleSettingsDrawer title="Spiele verwalten" onClose={() => setModulesOpen(false)}>
+          <p className="ww-muted" style={{ fontSize: 13 }}>
+            An und aus für alle. Ausgeschaltete Spiele verschwinden bei allen aus der Leiste, ihre Ergebnisse bleiben erhalten.
           </p>
-          <label className="ww-label" style={{ marginTop: 10 }}>SPIELE</label>
-          <div className="ww-module-toggles">
+          <div className="ww-module-toggles" style={{ marginTop: 10 }}>
             {GAME_MODULES.map(m => {
               const on = (modules || []).includes(m.id);
               return (
-                <button key={m.id}
-                  className={`ww-module-toggle ${on ? 'on' : ''} ${m.available ? '' : 'disabled'}`}
-                  onClick={() => m.available && onToggleModule(m.id)}
-                  disabled={!m.available}>
+                <button key={m.id} className={`ww-module-toggle ${on ? 'on' : ''}`} onClick={() => onToggleModule(m.id)}>
                   <span className="ww-mod-icon">{m.icon}</span>
                   <span className="ww-mod-name">{m.name}</span>
-                  {m.available
-                    ? (on ? <Eye size={14} /> : <EyeOff size={14} />)
-                    : <span className="ww-mod-soon">SOON</span>}
+                  {on ? <Eye size={14} /> : <EyeOff size={14} />}
                 </button>
               );
             })}
           </div>
-
-          <label className="ww-label" style={{ marginTop: 18 }}>CUSTOM MODULE</label>
-          <div className="ww-module-toggles">
-            {(customModules || []).map(cm => (
-              <div key={cm.id} className="ww-module-toggle on">
-                <span className="ww-mod-icon">{cm.icon || '🎯'}</span>
-                <span className="ww-mod-name">{cm.name}</span>
-                <span className="ww-muted" style={{ fontSize: 10, letterSpacing: '0.1em', marginRight: 4 }}>
-                  {(cm.mode || 'teams').toUpperCase()}
-                </span>
-                <button className="ww-mini-btn red" onClick={() => onCustomDelete(cm.id)} title="Modul löschen">
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
-            <button
-              className="ww-module-toggle"
-              onClick={() => setAddModOpen(true)}
-            >
-              <span className="ww-mod-icon"><Plus size={20} /></span>
-              <span className="ww-mod-name">NEUES CUSTOM MODUL</span>
-            </button>
-          </div>
         </ModuleSettingsDrawer>
       )}
 
-      {moduleSettingsOpen === 'drinks' && admin && (
-        <ModuleSettingsDrawer title="🍺 Bier-Counter — Live Settings" onClose={() => setModuleSettingsOpen(null)}>
-          <DrinksLiveSettings event={event} onSave={onSaveEvent} />
-        </ModuleSettingsDrawer>
-      )}
-      {moduleSettingsOpen === 'flunky' && admin && flunky && (
-        <ModuleSettingsDrawer title="🎳 Flunkyball — Live Settings" onClose={() => setModuleSettingsOpen(null)}>
-          <FlunkyLiveSettings flunky={flunky} onPatch={onFlunkyPatch} />
-        </ModuleSettingsDrawer>
-      )}
       {moduleSettingsOpen === 'jeopardy' && admin && (
-        <ModuleSettingsDrawer title="🎤 Jeopardy — Live Settings" onClose={() => setModuleSettingsOpen(null)}>
+        <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
           <JeopardyLiveSettings
             jeopardy={jeopardy} members={members}
             onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate}
           />
         </ModuleSettingsDrawer>
-      )}
-      {moduleSettingsOpen?.startsWith?.('cm-') && admin && (() => {
-        const cm = customModules.find(c => `cm-${c.id}` === moduleSettingsOpen);
-        if (!cm) return null;
-        return (
-          <ModuleSettingsDrawer
-            title={`${cm.icon || '🎯'} ${cm.name} — Live Settings`}
-            onClose={() => setModuleSettingsOpen(null)}
-          >
-            <CustomModuleSettings
-              mod={cm} members={members}
-              onPatch={(patch) => onCustomPatch(cm.id, patch)}
-              onDelete={() => {
-                onCustomDelete(cm.id);
-                setModuleSettingsOpen(null);
-                setModuleTab('overview');
-              }}
-            />
-          </ModuleSettingsDrawer>
-        );
-      })()}
-
-      {addModOpen && (
-        <AddCustomModuleDrawer
-          onSubmit={async ({ name, mode, icon }) => {
-            await onCustomCreate({
-              name, icon, mode,
-              teamCount: 2, pointsPerWin: 3, totalSets: 3,
-              teams: [], participants: [], sets: [],
-            });
-          }}
-          onClose={() => setAddModOpen(false)}
-        />
       )}
     </div>
   );
@@ -3109,102 +2637,19 @@ function TeamSplitView({ event, members, admin, onSaveEvent }) {
 }
 
 // ============================================================
-// Sticky drinks bar (replaces the old drinks tab)
-// ============================================================
-
-function DrinksBar({ me, event, statsMap, setStatsMap, admin, active, onOpenSettings, myOptRef }) {
-  const myStats = statsMap[me.id] || { id: null, counts: {} };
-  const drinks = eventDrinks(event);
-  const pendingWrite = useRef(null);
-  const flushTimer = useRef(null);
-
-  const scheduleWrite = (statsId, vals) => {
-    pendingWrite.current = { statsId, vals };
-    if (flushTimer.current) clearTimeout(flushTimer.current);
-    flushTimer.current = setTimeout(async () => {
-      const w = pendingWrite.current; pendingWrite.current = null;
-      if (!w?.statsId) return;
-      try { await setMyCount(w.statsId, w.vals); }
-      catch (e) { console.warn('write failed', e); }
-    }, 350);
-  };
-
-  const bump = (drinkId, delta) => {
-    if (!active) return;
-    const cur = statsMap[me.id]; if (!cur?.id) return;
-    const counts = { ...drinkCounts(cur, event) };
-    const curVal = counts[drinkId] || 0;
-    const nextVal = Math.max(0, curVal + delta);
-    if (nextVal === curVal) return; // nothing changed (e.g. minus at 0)
-    counts[drinkId] = nextVal;
-    // Maintain the timestamped drink log alongside the counter: +1 appends a
-    // { t, k } entry (k = drink id), −1 removes the most recent of that kind.
-    let log = Array.isArray(cur.log) ? cur.log.slice() : [];
-    if (delta > 0) {
-      log.push({ t: Date.now(), k: drinkId });
-    } else {
-      for (let i = log.length - 1; i >= 0; i--) {
-        if (log[i]?.k === drinkId) { log.splice(i, 1); break; }
-      }
-    }
-    const next = { ...cur, counts, log };
-    setStatsMap(m => ({ ...m, [me.id]: next }));
-    // Update the App-level ref so the realtime handler can recognise its
-    // own echo and skip it (no flicker on rapid tapping).
-    if (myOptRef) myOptRef.current = { counts: { ...counts } };
-    scheduleWrite(cur.id, { counts, log });
-  };
-
-  return (
-    <div className={`ww-drinks-bar ${!active ? 'paused' : ''} ${drinks.length > 2 ? 'multi' : ''}`}>
-      {drinks.map(d => (
-        <DrinkPill
-          key={d.id} emoji={d.emoji || '🍺'} label={d.label} count={drinkCount(myStats, d.id)}
-          disabled={!active}
-          onInc={() => bump(d.id, +1)} onDec={() => bump(d.id, -1)}
-        />
-      ))}
-      {admin && (
-        <button className="ww-icon-btn ww-icon-btn-sm" onClick={onOpenSettings} aria-label="Drinks Settings">
-          <Settings size={14} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function DrinkPill({ emoji, label, count, disabled, onInc, onDec }) {
-  const [pulse, setPulse] = useState(0);
-  return (
-    <div className={`ww-drink-pill ${disabled ? 'disabled' : ''}`} title={label}>
-      <button className="ww-drink-btn minus" onClick={onDec} disabled={disabled} aria-label={`${label} minus`}>
-        <Minus size={12} />
-      </button>
-      <button className="ww-drink-tap" onClick={() => { if (!disabled) { onInc(); setPulse(p => p + 1); } }} disabled={disabled}>
-        <span className="ww-drink-emoji">{emoji}</span>
-        <span className="ww-drink-count" key={pulse}>{count}</span>
-      </button>
-      <button className="ww-drink-btn plus" onClick={onInc} disabled={disabled} aria-label={`${label} plus`}>
-        <Plus size={14} />
-      </button>
-    </div>
-  );
-}
-
-// ============================================================
 // Overview (leaderboard / standings)
 // ============================================================
 
-function OverviewView({ me, event, members, statsMap, flunky, jeopardy, customModules, challenges, challengeEntries, mlQuestions, onShowUserDetail }) {
+function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, challenges, challengeEntries, onShowUserDetail }) {
   const leaderboard = useMemo(() => members
     .map(m => {
       const u = m.expand?.user; if (!u) return null;
       const s = statsMap[u.id] || {};
-      return { ...u, drinkTotal: totalDrinkCount(s, event), points: computeTotalPoints(u.id, s, event, flunky, customModules, jeopardy, challenges, mlQuestions, challengeEntries) };
+      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries) };
     })
     .filter(Boolean)
     .sort((a, b) => b.points - a.points),
-    [members, statsMap, event, flunky, customModules, jeopardy, challenges, challengeEntries, mlQuestions]);
+    [members, statsMap, competitions, matches, jeopardy, challenges, challengeEntries]);
 
   const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
   const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
@@ -3213,7 +2658,6 @@ function OverviewView({ me, event, members, statsMap, flunky, jeopardy, customMo
   return (
     <>
       <div className="ww-stats-row">
-        <StatPill label="Drinks" value={myEntry?.drinkTotal || 0} />
         <StatPill label="Punkte" value={myEntry?.points || 0} accent />
         <StatPill label="Rang" value={myRank ? `#${myRank}` : '–'} />
       </div>
@@ -3269,225 +2713,6 @@ function rankBadge(i) {
   if (i === 1) return '🥈';
   if (i === 2) return '🥉';
   return `${i + 1}.`;
-}
-
-// ============================================================
-// Flunky module view (games)
-// ============================================================
-
-function FlunkyView({ me, flunky, members, admin, active, onPatch, onOpenSettings }) {
-  const [composing, setComposing] = useState(false);
-
-  const usersById = useMemo(() => {
-    const m = {};
-    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
-    return m;
-  }, [members]);
-
-  const games = flunky.games || [];
-  const cur = currentGame(flunky);
-  const finished = finishedGames(flunky);
-
-  const myWins = finished.filter(g => teamOfInGame(me.id, g) === g.winner).length;
-  const myLosses = finished.filter(g => teamOfInGame(me.id, g) && teamOfInGame(me.id, g) !== g.winner).length;
-
-  const finishGame = (winner) => {
-    if (!cur) return;
-    const next = games.map(g => g.id === cur.id ? { ...g, winner, endedAt: new Date().toISOString() } : g);
-    onPatch({ games: next });
-  };
-
-  const cancelCurrent = async () => {
-    if (!cur) return;
-    if (!await appConfirm('Spiel wirklich abbrechen?', { title: 'Spiel abbrechen?' })) return;
-    onPatch({ games: games.filter(g => g.id !== cur.id) });
-  };
-
-  const deleteGame = async (gameId) => {
-    if (!await appConfirm('Dieses Spiel wirklich löschen?', { title: 'Spiel löschen?' })) return;
-    onPatch({ games: games.filter(g => g.id !== gameId) });
-  };
-
-  const startGame = (teamA, teamB) => {
-    const next = [...games, {
-      id: String(Date.now()),
-      teamA, teamB, winner: null,
-      createdAt: new Date().toISOString(),
-    }];
-    onPatch({ games: next });
-    setComposing(false);
-  };
-
-  return (
-    <>
-      <ModuleHeader title="🎳 Flunkyball" admin={admin} onOpenSettings={onOpenSettings} />
-
-      <div className="ww-stats-row">
-        <StatPill label="Siege" value={myWins} />
-        <StatPill label="Niederl." value={myLosses} />
-        <StatPill label="Pkt" value={myWins * (flunky.pointsPerWin || 0)} accent />
-      </div>
-
-      {cur && (
-        <div className="ww-game-card live">
-          <div className="ww-game-head"><span className="ww-game-tag live">🔴 LIVE</span></div>
-          <GameView game={cur} usersById={usersById} myId={me.id} />
-          {admin && active && (
-            <div className="ww-game-actions">
-              <button className="ww-mini-btn green" onClick={() => finishGame('A')}><Flag size={11} /> Team A gewinnt</button>
-              <button className="ww-mini-btn green" onClick={() => finishGame('B')}><Flag size={11} /> Team B gewinnt</button>
-              <button className="ww-mini-btn red" onClick={cancelCurrent}><X size={11} /> Abbrechen</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {!cur && admin && active && !composing && (
-        <button className="ww-big-cta green" onClick={() => setComposing(true)}>
-          <Play size={20} /><span>NEUES SPIEL STARTEN</span>
-        </button>
-      )}
-
-      {!cur && admin && active && composing && (
-        <NewGameComposer members={members} usersById={usersById}
-          onCancel={() => setComposing(false)} onStart={startGame} />
-      )}
-
-      {!cur && !admin && (
-        <div className="ww-empty">Aktuell läuft kein Spiel — der Host startet eins, sobald's losgeht.</div>
-      )}
-
-      {finished.length > 0 && (
-        <section className="ww-section">
-          <div className="ww-section-head"><Trophy size={16} /><h3>HISTORIE</h3></div>
-          <div className="ww-game-list">
-            {[...finished].reverse().map((g, idx) => (
-              <div key={g.id} className="ww-game-card">
-                <div className="ww-game-head">
-                  <span className="ww-game-tag">SPIEL {finished.length - idx}</span>
-                  <div className="ww-game-head-right">
-                    <span className="ww-game-result">🏆 Team {g.winner}</span>
-                    {admin && (
-                      <button
-                        className="ww-icon-del"
-                        onClick={() => deleteGame(g.id)}
-                        title="Spiel löschen"
-                        aria-label="Spiel löschen"
-                      ><X size={11} /></button>
-                    )}
-                  </div>
-                </div>
-                <GameView game={g} usersById={usersById} myId={me.id} compact />
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-    </>
-  );
-}
-
-function GameView({ game, usersById, myId, compact }) {
-  const teamA = (game.teamA || []).map(id => usersById[id]).filter(Boolean);
-  const teamB = (game.teamB || []).map(id => usersById[id]).filter(Boolean);
-  const myTeam = teamOfInGame(myId, game);
-  const won = game.winner;
-  return (
-    <div className="ww-flunky-teams">
-      <div className={`ww-flunky-team ${myTeam === 'A' ? 'mine' : ''} ${won === 'A' ? 'won' : (won === 'B' ? 'lost' : '')}`}>
-        <div className="ww-flunky-team-head">
-          <span className="ww-flunky-team-label">TEAM A</span>
-          {won === 'A' && <span className="ww-flunky-score">🏆</span>}
-        </div>
-        <div className="ww-flunky-roster">
-          {teamA.map(u => (
-            <span key={u.id} className="ww-flunky-player">
-              {u.emoji || '🍺'} {compact ? (u.displayName || u.email).slice(0, 10) : (u.displayName || u.email)}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="ww-flunky-vs">VS</div>
-      <div className={`ww-flunky-team ${myTeam === 'B' ? 'mine' : ''} ${won === 'B' ? 'won' : (won === 'A' ? 'lost' : '')}`}>
-        <div className="ww-flunky-team-head">
-          <span className="ww-flunky-team-label">TEAM B</span>
-          {won === 'B' && <span className="ww-flunky-score">🏆</span>}
-        </div>
-        <div className="ww-flunky-roster">
-          {teamB.map(u => (
-            <span key={u.id} className="ww-flunky-player">
-              {u.emoji || '🍺'} {compact ? (u.displayName || u.email).slice(0, 10) : (u.displayName || u.email)}
-            </span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function NewGameComposer({ members, usersById, onCancel, onStart }) {
-  const [mode, setMode] = useState('random'); // 'random' | 'manual'
-  const [teamA, setTeamA] = useState([]);
-  const [teamB, setTeamB] = useState([]);
-
-  const shuffle = () => {
-    const ids = members.map(m => m.expand?.user?.id).filter(Boolean);
-    const shuffled = ids.map(v => [Math.random(), v]).sort((x, y) => x[0] - y[0]).map(p => p[1]);
-    const mid = Math.ceil(shuffled.length / 2);
-    setTeamA(shuffled.slice(0, mid));
-    setTeamB(shuffled.slice(mid));
-  };
-
-  useEffect(() => { if (mode === 'random') shuffle(); /* eslint-disable-next-line */ }, []);
-
-  const assign = (userId, team) => {
-    setTeamA(arr => team === 'A' ? [...arr.filter(id => id !== userId), userId] : arr.filter(id => id !== userId));
-    setTeamB(arr => team === 'B' ? [...arr.filter(id => id !== userId), userId] : arr.filter(id => id !== userId));
-  };
-
-  const teamOf_ = (id) => teamA.includes(id) ? 'A' : (teamB.includes(id) ? 'B' : null);
-
-  return (
-    <div className="ww-game-composer">
-      <div className="ww-auth-tabs" style={{ marginBottom: 14 }}>
-        <button className={`ww-auth-tab ${mode === 'random' ? 'active' : ''}`} onClick={() => setMode('random')}><Dice5 size={12} /> RANDOM</button>
-        <button className={`ww-auth-tab ${mode === 'manual' ? 'active' : ''}`} onClick={() => setMode('manual')}><Hand size={12} /> MANUELL</button>
-      </div>
-
-      {mode === 'random' && (
-        <>
-          <GameView game={{ teamA, teamB, winner: null }} usersById={usersById} myId={null} />
-          <button className="ww-mini-btn" onClick={shuffle} style={{ marginTop: 10 }}>🎲 Nochmal würfeln</button>
-        </>
-      )}
-
-      {mode === 'manual' && (
-        <div className="ww-flunky-assign" style={{ marginTop: 10 }}>
-          {members.map(m => {
-            const u = m.expand?.user; if (!u) return null;
-            const team = teamOf_(u.id);
-            return (
-              <div key={u.id} className="ww-flunky-assign-row">
-                <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-                <span className="ww-user-mgmt-name">{u.displayName || u.email}</span>
-                <div className="ww-flunky-assign-btns">
-                  <button className={`ww-mini-btn ${team === 'A' ? 'active' : ''}`} onClick={() => assign(u.id, team === 'A' ? null : 'A')}>A</button>
-                  <button className={`ww-mini-btn ${team === 'B' ? 'active' : ''}`} onClick={() => assign(u.id, team === 'B' ? null : 'B')}>B</button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="ww-game-actions" style={{ marginTop: 14 }}>
-        <button className="ww-big-cta green" onClick={() => onStart(teamA, teamB)} disabled={teamA.length === 0 || teamB.length === 0}>
-          <Play size={18} /><span>SPIEL STARTEN</span>
-        </button>
-        <button className="ww-text-btn" onClick={onCancel}><X size={14} /> abbrechen</button>
-      </div>
-    </div>
-  );
 }
 
 // ============================================================
@@ -5845,1148 +5070,431 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
 }
 
 // ============================================================
-// Wer würde eher — pose questions, everyone votes, most votes wins points
-// ============================================================
-
-// ============================================================
-// Werwolf — host-moderated secret roles + night/day phases
-// ============================================================
-
-const WW_ROLES = {
-  wolf:     { emoji: '🐺', name: 'Werwolf',       team: 'wolf',    desc: 'Nachts reißt ihr Werwölfe gemeinsam ein Dorfmitglied. Tagsüber tarnt euch und lügt, was das Zeug hält.' },
-  villager: { emoji: '🧑‍🌾', name: 'Dorfbewohner', team: 'village', desc: 'Keine Spezialkraft — nur dein Verstand. Entlarve die Werwölfe und stimme tagsüber gegen sie.' },
-  seer:     { emoji: '🔮', name: 'Seherin',       team: 'village', desc: 'Jede Nacht darfst du eine Person überprüfen und erfährst, ob sie ein Werwolf ist.' },
-  witch:    { emoji: '🧪', name: 'Hexe',          team: 'village', desc: 'Ein Heiltrank + ein Gifttrank, je einmal im Spiel. Sag dem Spielleiter heimlich, wen du rettest/vergiftest.' },
-  hunter:   { emoji: '🏹', name: 'Jäger',         team: 'village', desc: 'Stirbst du, reißt du sofort eine Person deiner Wahl mit in den Tod.' },
-};
-const wwRole = (k) => WW_ROLES[k] || { emoji: '❓', name: k || '?', team: 'village', desc: '' };
-
-function WerewolfView({ me, admin, members, game, myRole, allRoles, onStart, onPatch, onPeek }) {
-  const usersById = useMemo(() => {
-    const m = {};
-    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
-    return m;
-  }, [members]);
-  const uname = (id) => { const u = usersById[id]; return u ? `${u.emoji || '🍺'} ${u.displayName || u.email?.split('@')[0]}` : '?'; };
-
-  const phase = game?.phase || null;
-  const playing = phase === 'night' || phase === 'day';
-  const over = phase === 'over';
-  const isMod = !!game && game.moderator === me.id;
-  const alive = Array.isArray(game?.alive) ? game.alive : [];
-  const deaths = Array.isArray(game?.deaths) ? game.deaths : [];
-  const reveal = game?.reveal && typeof game.reveal === 'object' ? game.reveal : {};
-  const rolesById = useMemo(() => { const m = {}; for (const r of (allRoles || [])) m[r.user] = r.role; return m; }, [allRoles]);
-
-  const [wolves, setWolves] = useState(1);
-  const [seer, setSeer] = useState(true);
-  const [witch, setWitch] = useState(true);
-  const [hunter, setHunter] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [revealed, setRevealed] = useState(false);
-  const [peekResult, setPeekResult] = useState(null);
-  useEffect(() => { setRevealed(false); }, [phase, game?.round]);
-  useEffect(() => { setPeekResult(null); }, [phase, game?.round]);
-
-  const playerCount = Math.max(0, members.length - 1); // minus the moderator
-
-  // ---------- Setup (host) / waiting (player) ----------
-  if (!playing && !over) {
-    if (!admin) return <div className="ww-empty" style={{ marginTop: 24 }}>🐺 Warte, bis der Host das Werwolf-Spiel startet…</div>;
-    const maxWolves = Math.max(1, Math.floor(playerCount / 2));
-    const start = async () => { setBusy(true); try { await onStart({ wolves: Math.min(wolves, maxWolves), seer, witch, hunter }); } finally { setBusy(false); } };
-    return (
-      <div className="ww-werewolf">
-        <section className="ww-section">
-          <div className="ww-section-head"><span style={{ fontSize: 16 }}>🐺</span><h3>WERWOLF — SPIEL STARTEN</h3></div>
-          <p className="ww-muted" style={{ fontSize: 12, marginTop: -2 }}>
-            Du bist der <b>Spielleiter</b>: du spielst nicht mit, siehst alle Rollen und führst durch die Nächte.
-            Die App verteilt geheime Rollen an die {playerCount} Mitspieler.
-          </p>
-          {playerCount < 3 ? (
-            <div className="ww-err" style={{ marginTop: 8 }}>Zu wenige Mitspieler — es braucht mind. 3 (zusätzlich zu dir).</div>
-          ) : (<>
-            <label className="ww-label">WERWÖLFE</label>
-            <div className="ww-chal-chips">
-              {Array.from({ length: maxWolves }, (_, i) => i + 1).map(n => (
-                <button key={n} className={`ww-chal-chip ${wolves === n ? 'sel' : ''}`} onClick={() => setWolves(n)}>{n}</button>
-              ))}
-            </div>
-            <label className="ww-label">SONDERROLLEN</label>
-            <div className="ww-ww-toggles">
-              {[['seer', seer, setSeer], ['witch', witch, setWitch], ['hunter', hunter, setHunter]].map(([k, v, set]) => (
-                <button key={k} type="button" className={`ww-chal-toggle ${v ? 'on' : ''}`} onClick={() => set(x => !x)}>
-                  {wwRole(k).emoji} {wwRole(k).name}
-                </button>
-              ))}
-            </div>
-            <button className={`ww-big-cta ${busy ? 'disabled' : ''}`} disabled={busy} onClick={start}>
-              {busy ? <span className="ww-spinner" /> : <span style={{ fontSize: 18 }}>🐺</span>}<span>ROLLEN VERTEILEN & STARTEN</span>
-            </button>
-          </>)}
-        </section>
-      </div>
-    );
-  }
-
-  // ---------- Game over ----------
-  if (over) {
-    const win = game?.winner;
-    const order = members.map(m => m.expand?.user?.id).filter(id => id && id !== game?.moderator);
-    return (
-      <div className="ww-werewolf">
-        <section className="ww-section" style={{ textAlign: 'center' }}>
-          <div className="ww-ww-bigwin">{win === 'wolves' ? '🐺' : '🏘️'}</div>
-          <h2 className="ww-pending-title">{win === 'wolves' ? 'Die Werwölfe gewinnen!' : 'Das Dorf gewinnt!'}</h2>
-        </section>
-        <section className="ww-section">
-          <div className="ww-section-head"><h3>ALLE ROLLEN</h3></div>
-          <div className="ww-ww-rolelist">
-            {order.map(id => {
-              const r = wwRole(reveal[id] || rolesById[id]);
-              const dead = !alive.includes(id);
-              return (
-                <div key={id} className={`ww-ww-rolerow ${dead ? 'dead' : ''}`}>
-                  <span>{uname(id)}{dead ? ' 💀' : ''}</span>
-                  <span className={`ww-ww-roletag ${r.team}`}>{r.emoji} {r.name}</span>
-                </div>
-              );
-            })}
-          </div>
-          {isMod && (
-            <button className="ww-big-cta" style={{ marginTop: 12 }} onClick={() => onPatch({ phase: 'lobby' })}>
-              <RotateCcw size={18} /><span>NEUES SPIEL</span>
-            </button>
-          )}
-        </section>
-      </div>
-    );
-  }
-
-  // ---------- Active game ----------
-  const iAmAlive = alive.includes(me.id);
-  const myR = myRole?.role ? wwRole(myRole.role) : null;
-  const aliveWolves = alive.filter(u => rolesById[u] === 'wolf').length;
-  const aliveOthers = alive.length - aliveWolves;
-  const winner = isMod ? (aliveWolves === 0 ? 'village' : (aliveWolves >= aliveOthers && aliveWolves > 0 ? 'wolves' : '')) : '';
-
-  const markDead = (uid) => onPatch({ alive: alive.filter(x => x !== uid), deaths: [...deaths, { round: game.round, phase, userId: uid, role: rolesById[uid] || '' }] });
-  const revive = (uid) => onPatch({ alive: [...alive, uid], deaths: deaths.filter(d => d.userId !== uid) });
-  const doPeek = async (uid) => { const r = await onPeek(uid); if (r) setPeekResult({ uid, isWolf: r.isWolf }); };
-
-  const nightScript = `🌙 Nacht ${game.round}. Alle schließen die Augen. 🐺 Werwölfe wachen auf und einigen sich auf ein Opfer${game.config?.seer ? ', 🔮 Seherin überprüft eine Person' : ''}${game.config?.witch ? ', 🧪 Hexe entscheidet über ihre Tränke' : ''}. Danach markiere unten, wer gestorben ist.`;
-  const dayScript = `☀️ Tag ${game.round}. Besprecht euch und stimmt ab, wer gelyncht wird — dann markiere das Opfer unten.`;
-
-  return (
-    <div className="ww-werewolf">
-      {/* Phase banner */}
-      <div className={`ww-ww-phase ${phase}`}>
-        {phase === 'night' ? `🌙 NACHT ${game.round}` : `☀️ TAG ${game.round}`}
-        <span>{phase === 'night' ? 'Augen zu — der Spielleiter führt euch' : 'Diskutiert & stimmt ab'}</span>
-      </div>
-
-      {/* My secret role (players only) */}
-      {!isMod && myR && (
-        <section className="ww-section">
-          <div className="ww-section-head"><h3>DEINE ROLLE</h3>{!iAmAlive && <span className="ww-pending-badge" style={{ background: 'var(--red,#ef4444)', color: '#fff' }}>💀 RAUS</span>}</div>
-          {revealed ? (
-            <div className={`ww-ww-rolecard ${myR.team}`} onClick={() => setRevealed(false)}>
-              <div className="ww-ww-roleemoji">{myR.emoji}</div>
-              <div className="ww-ww-rolename">{myR.name}</div>
-              <div className="ww-ww-roleteam">{myR.team === 'wolf' ? 'Team Werwölfe' : 'Team Dorf'}</div>
-              <div className="ww-ww-roledesc">{myR.desc}</div>
-              <div className="ww-muted" style={{ fontSize: 11, marginTop: 8 }}>Tippen zum Verbergen</div>
-            </div>
-          ) : (
-            <button className="ww-big-cta" onClick={() => setRevealed(true)}><Eye size={18} /><span>MEINE ROLLE ANSEHEN</span></button>
-          )}
-
-          {/* Seer night action */}
-          {myRole?.role === 'seer' && iAmAlive && phase === 'night' && (
-            <div className="ww-ww-seer">
-              <div className="ww-muted" style={{ fontSize: 12, marginBottom: 6 }}>🔮 Überprüfe eine Person:</div>
-              {peekResult ? (
-                <div className={`ww-ww-peek ${peekResult.isWolf ? 'wolf' : 'ok'}`}>
-                  {uname(peekResult.uid)} ist {peekResult.isWolf ? 'ein 🐺 WERWOLF!' : 'KEIN Werwolf.'}
-                </div>
-              ) : (
-                <div className="ww-ww-targets">
-                  {alive.filter(id => id !== me.id).map(id => (
-                    <button key={id} className="ww-mini-btn" onClick={() => doPeek(id)}>{uname(id)}</button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* Moderator panel */}
-      {isMod && (
-        <section className="ww-section ww-ww-mod">
-          <div className="ww-section-head"><ShieldCheck size={16} /><h3>SPIELLEITER</h3></div>
-          <p className="ww-ww-script">{phase === 'night' ? nightScript : dayScript}</p>
-          {winner && (
-            <div className="ww-ww-winbanner">
-              {winner === 'wolves' ? '🐺 Werwölfe haben gewonnen!' : '🏘️ Das Dorf hat gewonnen!'}
-              <button className="ww-mini-btn green" onClick={() => onPatch({ phase: 'over', winner, reveal: rolesById })}>Spiel beenden</button>
-            </div>
-          )}
-          <div className="ww-muted" style={{ fontSize: 11, margin: '4px 0' }}>Lebende ({alive.length}) · 🐺 {aliveWolves} · tippe zum Töten:</div>
-          <div className="ww-ww-modlist">
-            {alive.map(id => {
-              const r = wwRole(rolesById[id]);
-              return (
-                <button key={id} className="ww-ww-modrow" onClick={() => markDead(id)}>
-                  <span>{uname(id)}</span>
-                  <span className={`ww-ww-roletag ${r.team}`}>{r.emoji} {r.name}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="ww-ml-actions" style={{ marginTop: 10 }}>
-            {phase === 'night'
-              ? <button className="ww-mini-btn" onClick={() => onPatch({ phase: 'day' })}>☀️ → Tag</button>
-              : <button className="ww-mini-btn" onClick={() => onPatch({ phase: 'night', round: (game.round || 1) + 1 })}>🌙 → Nacht {(game.round || 1) + 1}</button>}
-          </div>
-        </section>
-      )}
-
-      {/* Who's still in (everyone) */}
-      <section className="ww-section">
-        <div className="ww-section-head"><Users size={16} /><h3>IM SPIEL ({alive.length})</h3></div>
-        <div className="ww-ww-rolelist">
-          {members.map(m => m.expand?.user?.id).filter(id => id && id !== game?.moderator).map(id => {
-            const dead = !alive.includes(id);
-            const d = deaths.find(x => x.userId === id);
-            return (
-              <div key={id} className={`ww-ww-rolerow ${dead ? 'dead' : ''}`}>
-                <span>{uname(id)}{id === me.id ? ' (du)' : ''}</span>
-                {dead
-                  ? <span className="ww-muted" style={{ fontSize: 12 }}>💀 {isMod && d ? wwRole(d.role).name : 'tot'}{isMod && <button className="ww-mini-btn" style={{ marginLeft: 6 }} onClick={() => revive(id)}><RotateCcw size={11} /></button>}</span>
-                  : <span className="ww-ww-aliveok">lebt</span>}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function MostLikelyView({ me, admin, active, members, questions, votes, onCreate, onCreateBatch, onVote, onPatch, onDelete }) {
-  const usersById = useMemo(() => {
-    const m = {};
-    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
-    return m;
-  }, [members]);
-  const participants = members.map(m => m.expand?.user).filter(Boolean);
-
-  const [mode, setMode] = useState('round'); // 'round' (random batch) | 'custom'
-  const [roundCount, setRoundCount] = useState(5);
-  const [text, setText] = useState('');
-  const [points, setPoints] = useState(2);
-  const [busy, setBusy] = useState(false);
-
-  const votesByQ = useMemo(() => {
-    const m = {};
-    for (const v of votes) (m[v.question] = m[v.question] || []).push(v);
-    return m;
-  }, [votes]);
-
-  const uname = (id) => { const u = usersById[id]; return u ? `${u.emoji || '🍺'} ${u.displayName || u.email?.split('@')[0]}` : '?'; };
-  const myVote = (qId) => (votesByQ[qId] || []).find(v => v.voter === me.id)?.target || '';
-  const tallyOf = (qId) => { const c = {}; for (const v of votesByQ[qId] || []) c[v.target] = (c[v.target] || 0) + 1; return c; };
-  // Current leader (unique max). Returns { id, n, tie }.
-  const leaderOf = (qId) => {
-    const c = tallyOf(qId); let id = '', n = 0, tie = false;
-    for (const k of Object.keys(c)) { if (c[k] > n) { id = k; n = c[k]; tie = false; } else if (c[k] === n && n > 0) tie = true; }
-    return { id, n, tie };
-  };
-
-  const submit = async () => {
-    if (text.trim().length < 4) return;
-    setBusy(true);
-    try { await onCreate({ text: text.trim(), points: Number(points) || 2 }); setText(''); }
-    finally { setBusy(false); }
-  };
-  const startRound = async () => {
-    setBusy(true);
-    try {
-      const existing = questions.map(q => q.text);
-      const qs = randomMostLikely(Number(roundCount) || 5, existing);
-      await onCreateBatch?.(qs, Number(points) || 2);
-    } finally { setBusy(false); }
-  };
-  const closeQ = (q) => { const l = leaderOf(q.id); onPatch(q.id, { closed: true, winnerId: l.tie ? '' : (l.id || '') }); };
-
-  const valid = text.trim().length >= 4 && Number(points) > 0;
-
-  // Group questions into their rounds (the batch they were created in).
-  const rounds = useMemo(() => {
-    const map = new Map();
-    for (const q of questions) {
-      const key = q.round || `solo-${q.id}`;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(q);
-    }
-    const arr = Array.from(map.entries()).map(([key, qs]) => ({
-      key, qs,
-      earliest: qs.reduce((m, q) => ((q.created || '') < m ? q.created : m), qs[0]?.created || ''),
-    }));
-    arr.sort((a, b) => (a.earliest || '').localeCompare(b.earliest || ''));
-    arr.forEach((r, i) => { r.num = i + 1; });
-    return arr.reverse(); // newest round first
-  }, [questions]);
-  const [collapseOverride, setCollapseOverride] = useState({});
-  const roundOpen = (r) => (collapseOverride[r.key] !== undefined ? collapseOverride[r.key] : !r.qs.every(q => q.closed));
-  const toggleRound = (r) => setCollapseOverride(o => ({ ...o, [r.key]: !roundOpen(r) }));
-
-  const renderOpenQuestion = (q) => {
-    const counts = tallyOf(q.id);
-    const total = (votesByQ[q.id] || []).length;
-    const mine = myVote(q.id);
-    const lead = leaderOf(q.id);
-    const canClose = admin || q.createdBy === me.id;
-    return (
-      <div className="ww-ml-qcard" key={q.id}>
-        <div className="ww-ml-q">{q.text}</div>
-        <div className="ww-ml-meta">{uname(q.createdBy)} · {q.points} Pkt · {total} {total === 1 ? 'Stimme' : 'Stimmen'}</div>
-        <div className="ww-ml-options">
-          {participants.map(u => {
-            const n = counts[u.id] || 0;
-            const pct = total ? Math.round((n / total) * 100) : 0;
-            const sel = mine === u.id;
-            return (
-              <button key={u.id} className={`ww-ml-opt ${sel ? 'sel' : ''}`} disabled={!active} onClick={() => onVote(q.id, u.id)}>
-                <span className="ww-ml-opt-bar" style={{ width: `${pct}%` }} />
-                <span className="ww-ml-opt-name">{u.emoji || '🍺'} {u.displayName || u.email?.split('@')[0]}{sel && ' ✓'}</span>
-                <span className="ww-ml-opt-n">{n}</span>
-              </button>
-            );
-          })}
-        </div>
-        {canClose && (
-          <div className="ww-ml-actions">
-            <button className="ww-mini-btn green" disabled={!lead.id} onClick={() => closeQ(q)}>
-              <Check size={12} /> {lead.tie ? 'Beenden (unentschieden)' : (lead.id ? `Beenden → ${usersById[lead.id]?.displayName || '?'}` : 'Noch keine Stimmen')}
-            </button>
-            <button className="ww-mini-btn" onClick={() => onDelete(q.id)}><Trash2 size={12} /></button>
-          </div>
-        )}
-      </div>
-    );
-  };
-  const renderClosedQuestion = (q) => {
-    const canEdit = admin || q.createdBy === me.id;
-    return (
-      <div key={q.id} className="ww-ml-closed">
-        <div className="ww-ml-closed-q">{q.text}</div>
-        <div className="ww-ml-winner">
-          <span>🏆 {q.winnerId ? uname(q.winnerId) : 'Unentschieden'}</span>
-          {q.winnerId && <span className="ww-ml-winner-pts">+{q.points}</span>}
-        </div>
-        {admin && (
-          <select className="ww-input ww-ml-override" value={q.winnerId || ''} onChange={e => onPatch(q.id, { winnerId: e.target.value })}>
-            <option value="">— Unentschieden —</option>
-            {participants.map(u => <option key={u.id} value={u.id}>Gewinner: {u.displayName || u.email}</option>)}
-          </select>
-        )}
-        {canEdit && (
-          <div className="ww-ml-actions">
-            <button className="ww-mini-btn" onClick={() => onPatch(q.id, { closed: false, winnerId: '' })}><RotateCcw size={12} /> Wieder öffnen</button>
-            <button className="ww-mini-btn" onClick={() => onDelete(q.id)}><Trash2 size={12} /></button>
-          </div>
-        )}
-      </div>
-    );
-  };
-
-  return (
-    <div className="ww-ml">
-      <section className="ww-section">
-        <div className="ww-section-head"><span style={{ fontSize: 16 }}>🤔</span><h3>WER WÜRDE EHER…?</h3></div>
-        <p className="ww-muted" style={{ fontSize: 12, marginTop: -2 }}>
-          Startet eine Runde mit mehreren Fragen auf einmal — alle stimmen ab,
-          am Ende wertet ihr die ganze Runde zusammen aus.
-        </p>
-        <div className="ww-auth-tabs" style={{ marginTop: 4 }}>
-          <button className={`ww-auth-tab ${mode === 'round' ? 'active' : ''}`} onClick={() => setMode('round')}>🎲 ZUFALLSRUNDE</button>
-          <button className={`ww-auth-tab ${mode === 'custom' ? 'active' : ''}`} onClick={() => setMode('custom')}>✏️ EIGENE FRAGE</button>
-        </div>
-
-        {mode === 'round' ? (
-          <>
-            <label className="ww-label">WIE VIELE FRAGEN?</label>
-            <div className="ww-chal-chips">
-              {[3, 5, 8, 12].map(n => (
-                <button key={n} className={`ww-chal-chip ${Number(roundCount) === n ? 'sel' : ''}`} onClick={() => setRoundCount(n)}>{n}</button>
-              ))}
-            </div>
-            <label className="ww-label">PUNKTE PRO FRAGE</label>
-            <input className="ww-input" type="number" inputMode="numeric" min={1} max={50}
-              value={points} onChange={e => setPoints(e.target.value)} />
-            <button className={`ww-big-cta ${!busy ? '' : 'disabled'}`} disabled={busy} onClick={startRound}>
-              {busy ? <span className="ww-spinner" /> : <span style={{ fontSize: 18 }}>🎲</span>}<span>ZUFALLSRUNDE STARTEN ({roundCount})</span>
-            </button>
-          </>
-        ) : (
-          <>
-            <textarea className="ww-textarea" rows={2} maxLength={200} value={text}
-              onChange={e => setText(e.target.value)} placeholder="z.B. Wer würde am ehesten im Knast landen?" />
-            <label className="ww-label">PUNKTE FÜR DEN GEWINNER</label>
-            <input className="ww-input" type="number" inputMode="numeric" min={1} max={50}
-              value={points} onChange={e => setPoints(e.target.value)} />
-            <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} disabled={!valid || busy} onClick={submit}>
-              {busy ? <span className="ww-spinner" /> : <span style={{ fontSize: 18 }}>🤔</span>}<span>FRAGE STELLEN</span>
-            </button>
-          </>
-        )}
-      </section>
-
-      {questions.length === 0 && (
-        <div className="ww-empty">Noch keine Fragen — starte eine Runde! 🤔</div>
-      )}
-
-      {rounds.map(r => {
-        const openQs = r.qs.filter(q => !q.closed);
-        const decided = r.qs.length - openQs.length;
-        const oc = roundOpen(r);
-        const multi = r.qs.length > 1;
-        return (
-          <section className={`ww-section ww-ml-round ${openQs.length === 0 ? 'done' : ''}`} key={r.key}>
-            <button className="ww-collapse-head" onClick={() => toggleRound(r)}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <h3 style={{ margin: 0 }}>{multi ? `RUNDE ${r.num}` : 'FRAGE'}</h3>
-                <span className="ww-muted" style={{ fontSize: 12 }}>
-                  {openQs.length === 0 ? `✓ fertig · ${r.qs.length} ${r.qs.length === 1 ? 'Frage' : 'Fragen'}` : `${decided}/${r.qs.length} entschieden`}
-                </span>
-              </span>
-              <ChevronRight size={18} style={{ transform: oc ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }} />
-            </button>
-            {oc && (<>
-              {admin && openQs.length > 1 && (
-                <button className="ww-mini-btn green" style={{ marginTop: 8 }} onClick={() => openQs.forEach(q => closeQ(q))}>
-                  <Check size={12} /> Ganze Runde auswerten ({openQs.length})
-                </button>
-              )}
-              {!active && openQs.length > 0 && <div className="ww-muted" style={{ fontSize: 11, marginTop: 8 }}>Event pausiert — Abstimmen geht wieder, wenn's aktiv ist.</div>}
-              <div className="ww-ml-round-body">
-                {r.qs.map(q => (q.closed ? renderClosedQuestion(q) : renderOpenQuestion(q)))}
-              </div>
-            </>)}
-          </section>
-        );
-      })}
-    </div>
-  );
-}
-
-// ============================================================
-// Weinwanderung — log wines, everyone rates 1–5 glasses
-// ============================================================
-
-function GlassRating({ value, onPick, size = 22 }) {
-  // Interactive 1–5 wine-glass rating. value=0 means not yet rated.
-  return (
-    <div className="ww-glasses" role="radiogroup" aria-label="Bewertung">
-      {[1, 2, 3, 4, 5].map(n => (
-        <button
-          key={n} type="button"
-          className={`ww-glass ${n <= value ? 'on' : ''}`}
-          style={{ fontSize: size }}
-          onClick={() => onPick(n === value ? 0 : n)}
-          aria-label={`${n} Gläser`}
-          aria-pressed={n <= value}
-        >🍷</button>
-      ))}
-    </div>
-  );
-}
-
-function WineView({ me, admin, eventId, event, members, wines, ratings, onCreate, onDelete, onRate, factJump, onFactJumpDone, onSaveEvent }) {
-  const usersById = useMemo(() => {
-    const m = {};
-    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
-    return m;
-  }, [members]);
-
-  const [name, setName] = useState('');
-  const [note, setNote] = useState('');
-  const [sort, setSort] = useState('new'); // 'new' | 'alpha' | 'rating'
-  const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(null); // wine id whose raters are shown
-
-  // Fun facts: the full catalogue is loaded, but only facts that have actually
-  // popped up in THIS event (indices in event.wineFactsSeen) are shown.
-  const [facts, setFacts] = useState([]);
-  const [factsOpen, setFactsOpen] = useState(false);
-  const [openFact, setOpenFact] = useState(null); // global index of the expanded fact
-  const [factPushBusy, setFactPushBusy] = useState(false);
-  const [factPushed, setFactPushed] = useState(false);
-  useEffect(() => { getWineFacts().then(setFacts).catch(() => {}); }, []);
-
-  const seenSet = useMemo(() => new Set((Array.isArray(event?.wineFactsSeen) ? event.wineFactsSeen : []).map(Number)), [event?.wineFactsSeen]);
-  // Facts unlocked in this event, newest first, each keeping its global index.
-  const seenFacts = useMemo(() => facts.map((f, i) => ({ f, i })).filter(x => seenSet.has(x.i)).reverse(), [facts, seenSet]);
-  const factEnabled = event?.wineFactEnabled !== false; // default on
-  const factIntervalH = Number(event?.wineFactIntervalH) || 1;
-  // A fun-fact push deep-links here with a fact index → open it.
-  useEffect(() => {
-    if (factJump == null) return;
-    setFactsOpen(true);
-    setOpenFact(factJump);
-    setTimeout(() => { document.getElementById(`fact-${factJump}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 120);
-    onFactJumpDone?.();
-  }, [factJump]);
-
-  const sendFact = async () => {
-    setFactPushBusy(true);
-    try { await pushWineFact(eventId); setFactPushed(true); setTimeout(() => setFactPushed(false), 2500); }
-    catch (_) {}
-    finally { setFactPushBusy(false); }
-  };
-
-  // Aggregate ratings per wine + the individual ratings grouped per wine.
-  const stats = useMemo(() => {
-    const byWine = {};
-    for (const r of ratings) {
-      if (!byWine[r.wine]) byWine[r.wine] = { sum: 0, count: 0, mine: 0 };
-      byWine[r.wine].sum += Number(r.rating) || 0;
-      byWine[r.wine].count += 1;
-      if (r.user === me.id) byWine[r.wine].mine = Number(r.rating) || 0;
-    }
-    return byWine;
-  }, [ratings, me.id]);
-  const ratingsByWine = useMemo(() => {
-    const m = {};
-    for (const r of ratings) { (m[r.wine] = m[r.wine] || []).push(r); }
-    for (const k of Object.keys(m)) m[k].sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    return m;
-  }, [ratings]);
-
-  const openWine = (id) => { setExpanded(id); setSort('rating'); setTimeout(() => { document.getElementById(`wine-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 60); };
-
-  // Rank by a vote-count-aware Bayesian score, not the raw average — so a wine
-  // with one lonely 5★ doesn't outrank one that 10 people rated highly. The
-  // score pulls a wine's average toward the global mean until it has enough
-  // votes (M) to be trusted on its own.
-  const M = 3;
-  const allRatingVals = ratings.map(r => Number(r.rating) || 0);
-  const C = allRatingVals.length ? allRatingVals.reduce((a, b) => a + b, 0) / allRatingVals.length : 0;
-  const wScore = (avg, count) => count > 0 ? (count / (count + M)) * avg + (M / (count + M)) * C : 0;
-
-  const enriched = wines.map(w => {
-    const s = stats[w.id] || { sum: 0, count: 0, mine: 0 };
-    const avg = s.count ? s.sum / s.count : 0;
-    return { ...w, avg, count: s.count, mine: s.mine, score: wScore(avg, s.count) };
-  });
-
-  const ranked = [...enriched].filter(w => w.count > 0).sort((a, b) => b.score - a.score || b.count - a.count);
-  const byRating = (a, b) => {
-    if ((a.count > 0) !== (b.count > 0)) return a.count > 0 ? -1 : 1; // rated wines first
-    if (a.count > 0) return b.score - a.score || b.count - a.count;
-    return (a.name || '').localeCompare(b.name || '', 'de');
-  };
-  const list = sort === 'rating' ? [...enriched].sort(byRating)
-    : sort === 'alpha' ? [...enriched].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de'))
-    : enriched; // 'new' — already -created (newest first) from the API
-  const rankOf = (id) => ranked.findIndex(w => w.id === id);
-
-  const totalWines = wines.length;
-  const overallAvg = ranked.length ? (ranked.reduce((s, w) => s + w.avg, 0) / ranked.length) : 0;
-  const fmt1 = (n) => n.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-  const submit = async () => {
-    if (name.trim().length < 2) return;
-    setBusy(true);
-    try { await onCreate({ name, note }); setName(''); setNote(''); }
-    finally { setBusy(false); }
-  };
-
-  const medal = (id) => { const r = rankOf(id); return r === 0 ? '🥇' : r === 1 ? '🥈' : r === 2 ? '🥉' : null; };
-
-  return (
-    <div className="ww-wine">
-      <div className="ww-stats-row">
-        <StatPill label="Weine" value={totalWines} />
-        <StatPill label="Ø Wertung" value={overallAvg ? `${fmt1(overallAvg)}🍷` : '—'} accent />
-        <StatPill label="Bewertet" value={ranked.length} />
-      </div>
-
-      {/* Podium — tap a wine to jump to it + see who rated it. */}
-      {ranked.length > 0 && (
-        <section className="ww-section">
-          <div className="ww-section-head"><Trophy size={16} /><h3>TOP 3 — LIVE</h3></div>
-          <div className="ww-board">
-            {ranked.slice(0, 3).map((w, i) => (
-              <button key={w.id} className="ww-board-row clickable" style={{ width: '100%', border: 'none', background: 'none', color: 'inherit', cursor: 'pointer' }} onClick={() => openWine(w.id)}>
-                <div className="ww-board-rank">{['🥇', '🥈', '🥉'][i]}</div>
-                <div className="ww-board-name">{w.name}</div>
-                <div className="ww-board-pts">{fmt1(w.avg)}<span>🍷 ({w.count})</span></div>
-              </button>
-            ))}
-          </div>
-          <div className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-            Tipp auf einen Wein → springt hin & zeigt, wer wie bewertet hat
-          </div>
-        </section>
-      )}
-
-      {/* Wein-Wissen: only facts that have actually popped up here are readable */}
-      <section className="ww-section">
-        <button className="ww-funfact-head" onClick={() => setFactsOpen(o => !o)}>
-          <span className="ww-funfact-title"><Sparkles size={16} /> WEIN-WISSEN</span>
-          <span className="ww-funfact-sub">{seenFacts.length} freigeschaltet</span>
-          <ChevronRight size={16} style={{ transform: factsOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
-        </button>
-        {admin && (
-          <>
-            <div className="ww-funfact-cfg">
-              <button type="button" className={`ww-chal-toggle solo ${factEnabled ? 'on' : ''}`}
-                onClick={() => onSaveEvent?.({ wineFactEnabled: !factEnabled })}>
-                {factEnabled ? <Bell size={14} /> : <BellOff size={14} />} Auto-Fun-Facts {factEnabled ? 'an' : 'aus'}
-              </button>
-              {factEnabled && (
-                <div className="ww-funfact-interval">
-                  <span className="ww-muted" style={{ fontSize: 12 }}>Alle</span>
-                  <select className="ww-input" value={factIntervalH}
-                    onChange={e => onSaveEvent?.({ wineFactIntervalH: Number(e.target.value) })}>
-                    {[1, 2, 3, 4, 6, 8, 12, 24].map(h => <option key={h} value={h}>{h} {h === 1 ? 'Stunde' : 'Stunden'}</option>)}
-                  </select>
-                </div>
-              )}
-            </div>
-            <button className={`ww-funfact-send ${factPushed ? 'done' : ''}`} onClick={sendFact} disabled={factPushBusy || factPushed}>
-              {factPushed ? <><Check size={15} /> Fun-Fact verschickt!</> : <>{factPushBusy ? <span className="ww-spinner" /> : <Send size={15} />} Fun-Fact jetzt an alle pushen</>}
-            </button>
-          </>
-        )}
-        {factsOpen && (
-          <div className="ww-funfact-list">
-            {seenFacts.length === 0 && (
-              <div className="ww-empty">Noch keine Fun-Facts aufgepoppt — der erste kommt automatisch 🍷</div>
-            )}
-            {seenFacts.map(({ f, i }) => (
-              <div key={i} id={`fact-${i}`} className={`ww-funfact-item ${openFact === i ? 'open' : ''}`}>
-                <button className="ww-funfact-item-head" onClick={() => setOpenFact(openFact === i ? null : i)}>
-                  <span className="ww-funfact-item-title">🍷 {f.title}</span>
-                  <ChevronRight size={14} style={{ transform: openFact === i ? 'rotate(90deg)' : 'none', transition: 'transform .15s', flexShrink: 0 }} />
-                </button>
-                {openFact === i && <div className="ww-funfact-item-text">{f.text}</div>}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Add wine */}
-      <section className="ww-section">
-        <div className="ww-section-head"><Plus size={16} /><h3>WEIN EINTRAGEN</h3></div>
-        <input className="ww-input" placeholder="Name, z.B. Riesling Spätlese 2021"
-          value={name} maxLength={120} onChange={e => setName(e.target.value)} />
-        <input className="ww-input" style={{ marginTop: 6 }} placeholder="Notiz (Winzer / Ort / optional)"
-          value={note} maxLength={200} onChange={e => setNote(e.target.value)} />
-        <button className={`ww-big-cta ${name.trim().length >= 2 && !busy ? '' : 'disabled'}`}
-          disabled={name.trim().length < 2 || busy} onClick={submit}>
-          {busy ? <span className="ww-spinner" /> : <Plus size={20} />}<span>WEIN HINZUFÜGEN</span>
-        </button>
-      </section>
-
-      {/* Wine list */}
-      <section className="ww-section">
-        <div className="ww-section-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 8 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Wine size={16} /><h3 style={{ display: 'inline' }}>ALLE WEINE</h3></span>
-          <div className="ww-auth-tabs" style={{ margin: 0, width: 'auto' }}>
-            <button className={`ww-auth-tab ${sort === 'new' ? 'active' : ''}`} onClick={() => setSort('new')}>NEUESTE</button>
-            <button className={`ww-auth-tab ${sort === 'alpha' ? 'active' : ''}`} onClick={() => setSort('alpha')}>A–Z</button>
-            <button className={`ww-auth-tab ${sort === 'rating' ? 'active' : ''}`} onClick={() => setSort('rating')}>RATING</button>
-          </div>
-        </div>
-
-        {list.length === 0 && (
-          <div className="ww-empty">Noch keine Weine — trag den ersten ein! 🍷</div>
-        )}
-
-        <div className="ww-wine-list">
-          {list.map(w => {
-            const adder = usersById[w.addedBy];
-            const canDelete = admin || w.addedBy === me.id;
-            const raters = ratingsByWine[w.id] || [];
-            const isOpen = expanded === w.id;
-            return (
-              <div key={w.id} id={`wine-${w.id}`} className={`ww-wine-card ${isOpen ? 'open' : ''}`}>
-                <div className="ww-wine-top">
-                  <div className="ww-wine-head">
-                    <div className="ww-wine-name">{medal(w.id) && <span className="ww-wine-medal">{medal(w.id)}</span>}{w.name}</div>
-                    <div className="ww-wine-meta">
-                      {adder ? `${adder.emoji || '🍺'} ${adder.displayName || adder.email?.split('@')[0]}` : '?'}
-                      {w.note ? ` · ${w.note}` : ''}
-                    </div>
-                  </div>
-                  <div className="ww-wine-avg">
-                    {w.count ? <><b>{fmt1(w.avg)}</b><span>🍷 · {w.count}</span></> : <span className="ww-wine-noavg">noch offen</span>}
-                  </div>
-                </div>
-                <div className="ww-wine-rate">
-                  <span className="ww-wine-rate-label">{w.mine ? 'Deine Wertung' : 'Bewerten:'}</span>
-                  <GlassRating value={w.mine} onPick={(n) => onRate(w.id, n)} />
-                </div>
-                {w.count > 0 && (
-                  <button className="ww-wine-raters-toggle" onClick={() => setExpanded(isOpen ? null : w.id)}>
-                    👥 {w.count} {w.count === 1 ? 'Bewertung' : 'Bewertungen'}
-                    <ChevronRight size={14} style={{ transform: isOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
-                  </button>
-                )}
-                {isOpen && (
-                  <div className="ww-wine-raters">
-                    {raters.map(r => {
-                      const u = usersById[r.user];
-                      return (
-                        <div key={r.id} className="ww-wine-rater">
-                          <span className="ww-wine-rater-name">{u?.emoji || '🍺'} {u?.displayName || u?.email?.split('@')[0] || '?'}{r.user === me.id ? ' (du)' : ''}</span>
-                          <span className="ww-wine-rater-glasses">{'🍷'.repeat(Math.max(0, Math.min(5, r.rating || 0)))}<span className="ww-wine-rater-num"> {r.rating}</span></span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {canDelete && (
-                  <button className="ww-wine-del" onClick={() => onDelete(w.id)} aria-label="Wein löschen"><Trash2 size={13} /></button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ============================================================
 // Custom-module view + settings (generic competition)
 // ============================================================
 
 const ENTRANT_PALETTE = ['#8b7bff', '#22c55e', '#4cc9f0', '#ef4444', '#f59e0b', '#a855f7', '#eab308', '#ec4899'];
 
-function CustomModuleView({ me, mod, members, admin, active, onPatch, onOpenSettings }) {
+// ============================================================
+// Wettkämpfe — one generic module for every sport / bar game
+// ============================================================
+
+// One-tap starters. Picking one creates the competition right away; everything
+// stays editable afterwards.
+const COMPETITION_PRESETS = [
+  { name: 'Beer Pong', emoji: '🍺', format: 'duel', pointsWin: 3 },
+  { name: 'Padel', emoji: '🎾', format: 'duel', pointsWin: 3 },
+  { name: 'Kicker', emoji: '⚽', format: 'duel', pointsWin: 2 },
+  { name: 'Flunkyball', emoji: '🎳', format: 'duel', pointsWin: 3 },
+  { name: 'Darts', emoji: '🎯', format: 'ranking', placePoints: [5, 3, 1] },
+  { name: 'Go-Kart', emoji: '🏎️', format: 'ranking', placePoints: [5, 3, 1] },
+];
+
+const fmtRelTime = (iso) => {
+  if (!iso) return '';
+  const d = new Date(String(iso).replace(' ', 'T'));
+  if (isNaN(d)) return '';
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'gerade eben';
+  if (diff < 3600) return `vor ${Math.floor(diff / 60)} Min.`;
+  if (diff < 86400) return `vor ${Math.floor(diff / 3600)} Std.`;
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' · ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+};
+
+function CompetitionsView({ me, admin, members, competitions, matches, onCreate, onPatch, onDelete, onMatchSave, onMatchDelete }) {
   const usersById = useMemo(() => {
     const m = {};
     for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
     return m;
   }, [members]);
+  const [openId, setOpenId] = useState(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const open = competitions.find(c => c.id === openId) || null;
 
-  const totalSets = Math.max(1, mod.totalSets || 1);
-  const setsArr = Array.from({ length: totalSets }, (_, i) => {
-    const n = i + 1;
-    const found = (mod.sets || []).find(s => s.n === n);
-    return found || { n, winner: null };
-  });
+  // A competition that was deleted elsewhere must not leave us on a dead page.
+  useEffect(() => { if (openId && !open) setOpenId(null); }, [openId, open]);
 
-  const setWinner = (n, winner) => {
-    if (!admin || !active) return;
-    const existing = (mod.sets || []).find(s => s.n === n);
-    let nextSets;
-    if (existing && existing.winner === winner) {
-      // toggle off
-      nextSets = (mod.sets || []).filter(s => s.n !== n);
-    } else {
-      nextSets = [...(mod.sets || []).filter(s => s.n !== n), { n, winner }];
-    }
-    onPatch({ sets: nextSets });
+  const createPreset = async (p) => {
+    const rec = await onCreate(p);
+    if (rec) setOpenId(rec.id);
   };
 
-  const clearSet = (n) => {
-    if (!admin) return;
-    onPatch({ sets: (mod.sets || []).filter(s => s.n !== n) });
-  };
+  if (open) {
+    return (
+      <CompetitionDetail
+        me={me} admin={admin} comp={open} usersById={usersById} members={members}
+        matches={matches.filter(m => m.competition === open.id)}
+        onBack={() => setOpenId(null)}
+        onPatch={(patch) => onPatch(open.id, patch)}
+        onDelete={async () => { if (await onDelete(open.id)) setOpenId(null); }}
+        onMatchSave={(data, editId) => onMatchSave(open.id, data, editId)}
+        onMatchDelete={onMatchDelete}
+      />
+    );
+  }
 
-  // Score per entrant (team or participant)
-  const entrants = mod.mode === 'teams'
-    ? (mod.teams || [])
-    : (mod.participants || []).map(uid => {
-        const u = usersById[uid];
-        return { id: uid, name: u?.displayName || u?.email || '?', user: u };
-      });
-
-  const winsByEntrant = {};
-  for (const s of (mod.sets || [])) if (s.winner) winsByEntrant[s.winner] = (winsByEntrant[s.winner] || 0) + 1;
-
-  const myEntrantId = mod.mode === 'teams'
-    ? (mod.teams || []).find(t => Array.isArray(t.members) && t.members.includes(me.id))?.id
-    : (mod.participants || []).includes(me.id) ? me.id : null;
-
-  const myWins = winsByEntrant[myEntrantId] || 0;
-
-  // Only the entrant with the most sets (no tie) gets pointsPerWin
-  const maxSetsWon = Math.max(0, ...Object.values(winsByEntrant));
-  const matchWinnerId = maxSetsWon > 0 && Object.values(winsByEntrant).filter(v => v === maxSetsWon).length === 1
-    ? Object.keys(winsByEntrant).find(id => winsByEntrant[id] === maxSetsWon)
-    : null;
-  const myPts = myEntrantId && myEntrantId === matchWinnerId ? (mod.pointsPerWin || 0) : 0;
-
-  const ready = entrants.length >= 2;
-
-  const archivedGames = mod.games || [];
-  const archivedCount = archivedGames.length;
-  const currentGameDone = setsArr.filter(s => s.winner).length === totalSets;
-
-  const startNewGame = async () => {
-    const hasState = (mod.sets || []).length > 0 || (mod.teams || []).length > 0 || (mod.participants || []).length > 0;
-    if (hasState && !await appConfirm('Aktuelles Spiel archivieren und neues starten? Teams und Sets werden zurückgesetzt.', { title: 'Neues Spiel?', destructive: false, okLabel: 'STARTEN' })) return;
-    const games = hasState ? [...archivedGames, {
-      id: String(Date.now()),
-      mode: mod.mode,
-      teams: mod.teams || [],
-      participants: mod.participants || [],
-      sets: mod.sets || [],
-      endedAt: new Date().toISOString(),
-    }] : archivedGames;
-    onPatch({ games, sets: [], teams: [], participants: [] });
-  };
+  const existing = new Set(competitions.map(c => (c.name || '').toLowerCase()));
+  const presets = COMPETITION_PRESETS.filter(p => !existing.has(p.name.toLowerCase()));
 
   return (
-    <>
-      <ModuleHeader title={`${mod.icon || '🎯'} ${mod.name}`} admin={admin} onOpenSettings={onOpenSettings} />
-
-      <div className="ww-stats-row">
-        <StatPill label="Sets" value={`${setsArr.filter(s => s.winner).length}/${totalSets}`} />
-        <StatPill label={mod.mode === 'teams' ? 'Mein Team' : 'Meine Siege'} value={myWins} />
-        <StatPill label="Pkt" value={myPts} accent />
-      </div>
-
-      {admin && active && (currentGameDone || archivedCount > 0) && (
-        <button className="ww-mini-btn" onClick={startNewGame} style={{ marginBottom: 10 }}>
-          <Play size={11} /> Neues Spiel starten (Teams neu)
-        </button>
-      )}
-
-      {!ready && (
-        <div className="ww-empty">
-          {mod.mode === 'teams'
-            ? 'Host muss mind. 2 Teams einteilen (Zahnrad oben rechts).'
-            : 'Host muss mind. 2 Teilnehmer auswählen (Zahnrad oben rechts).'}
+    <div className="cp">
+      {competitions.length === 0 ? (
+        <div className="cp-empty">
+          <div className="cp-empty-emoji">🏆</div>
+          <h3>Noch kein Wettkampf</h3>
+          <p>Beer Pong, Padel, Darts oder was ihr sonst spielt: anlegen, Ergebnisse eintragen, Punkte landen automatisch in der Rangliste.</p>
+        </div>
+      ) : (
+        <div className="cp-list">
+          {competitions.map(c => {
+            const ms = matches.filter(m => m.competition === c.id);
+            const totals = {};
+            for (const m of ms) for (const uid of matchPlayers(m)) totals[uid] = (totals[uid] || 0) + matchPointsFor(uid, c, m);
+            const lead = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+            const leader = lead && lead[1] > 0 ? usersById[lead[0]] : null;
+            return (
+              <button key={c.id} className="cp-card" onClick={() => setOpenId(c.id)}>
+                <span className="cp-card-emoji">{c.emoji || '🏆'}</span>
+                <span className="cp-card-main">
+                  <span className="cp-card-name">{c.name}</span>
+                  <span className="cp-card-sub">
+                    {c.format === 'ranking' ? 'Rangliste' : 'Duell'} · {ms.length} {ms.length === 1 ? 'Spiel' : 'Spiele'}
+                    {leader && <> · {leader.emoji || '🍺'} {leader.displayName} vorn</>}
+                  </span>
+                </span>
+                <ChevronRight size={18} className="cp-chev" />
+              </button>
+            );
+          })}
         </div>
       )}
 
-      {ready && (
+      {presets.length > 0 && (
         <>
-          <section className="ww-section">
-            <div className="ww-section-head">
-              <Trophy size={16} />
-              <h3>{mod.mode === 'teams' ? 'TEAMS' : 'TEILNEHMER'}</h3>
-            </div>
-            <div className="ww-entrant-grid">
-              {entrants.map((e, idx) => {
-                const wins = winsByEntrant[e.id] || 0;
-                const isMine = e.id === myEntrantId;
-                const color = ENTRANT_PALETTE[idx % ENTRANT_PALETTE.length];
-                return (
-                  <div key={e.id} className={`ww-entrant-card ${isMine ? 'mine' : ''}`} style={{ borderColor: color }}>
-                    <div className="ww-entrant-head">
-                      <span className="ww-entrant-name" style={{ color }}>{e.name}</span>
-                      <span className="ww-entrant-score">{wins}</span>
-                    </div>
-                    {mod.mode === 'teams' && (
-                      <div className="ww-flunky-roster">
-                        {(e.members || []).map(uid => {
-                          const u = usersById[uid];
-                          if (!u) return null;
-                          return (
-                            <span key={uid} className="ww-flunky-player">
-                              {u.emoji || '🍺'} {u.displayName || u.email}
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {mod.mode === 'solo' && e.user && (
-                      <div className="ww-flunky-roster">
-                        <span className="ww-flunky-player">{e.user.emoji || '🍺'} {e.user.displayName || e.user.email}</span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <section className="ww-section">
-            <div className="ww-section-head"><Flag size={16} /><h3>SETS</h3></div>
-            <div className="ww-flunky-sets">
-              {setsArr.map(s => {
-                const winnerEntrant = entrants.find(e => e.id === s.winner);
-                return (
-                  <div key={s.n} className="ww-flunky-set">
-                    <div className="ww-flunky-set-label">SET {s.n}</div>
-                    {admin && active ? (
-                      <>
-                        <div className="ww-set-picker">
-                          {entrants.map((e, idx) => (
-                            <button
-                              key={e.id}
-                              className={`ww-flunky-set-btn ${s.winner === e.id ? 'won' : ''}`}
-                              style={s.winner === e.id ? { background: ENTRANT_PALETTE[idx % ENTRANT_PALETTE.length], borderColor: ENTRANT_PALETTE[idx % ENTRANT_PALETTE.length] } : {}}
-                              onClick={() => setWinner(s.n, e.id)}
-                            >{e.name.slice(0, 8)}</button>
-                          ))}
-                        </div>
-                        {s.winner && (
-                          <button
-                            className="ww-icon-del"
-                            onClick={() => clearSet(s.n)}
-                            title="Set leeren"
-                            aria-label="Set leeren"
-                          ><X size={10} /></button>
-                        )}
-                      </>
-                    ) : (
-                      <div className="ww-flunky-set-result">
-                        {winnerEntrant ? (
-                          <>
-                            🏆 {winnerEntrant.name.slice(0, 10)}
-                            {admin && (
-                              <button
-                                className="ww-icon-del"
-                                onClick={() => clearSet(s.n)}
-                                title="Set leeren"
-                                aria-label="Set leeren"
-                                style={{ marginLeft: 6 }}
-                              ><X size={10} /></button>
-                            )}
-                          </>
-                        ) : '—'}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 8 }}>
-              {mod.pointsPerWin || 0} Punkte für {mod.mode === 'teams' ? 'das Team mit den meisten Sätzen' : 'den Spieler mit den meisten Sätzen'}
-            </div>
-          </section>
+          <div className="cp-label">{competitions.length ? 'Weitere anlegen' : 'Schnell anlegen'}</div>
+          <div className="cp-presets">
+            {presets.map(p => (
+              <button key={p.name} className="cp-preset" onClick={() => createPreset(p)}>
+                <span>{p.emoji}</span>{p.name}
+              </button>
+            ))}
+          </div>
         </>
       )}
+      <button className="ww-big-cta" onClick={() => setCreateOpen(true)}>
+        <Plus size={20} /><span>NEUER WETTKAMPF</span>
+      </button>
 
-      {archivedCount > 0 && (
-        <section className="ww-section">
-          <div className="ww-section-head"><Trophy size={16} /><h3>VERGANGENE SPIELE ({archivedCount})</h3></div>
-          <div className="ww-game-list">
-            {[...archivedGames].reverse().map((g, idx) => {
-              const gWinsByEntrant = {};
-              for (const s of g.sets || []) if (s.winner) gWinsByEntrant[s.winner] = (gWinsByEntrant[s.winner] || 0) + 1;
-              const gEntrants = (g.mode || mod.mode) === 'teams'
-                ? (g.teams || [])
-                : (g.participants || []).map(uid => {
-                    const u = usersById[uid];
-                    return { id: uid, name: u?.displayName || u?.email || '?' };
-                  });
-              const ranking = gEntrants.map(e => ({ ...e, w: gWinsByEntrant[e.id] || 0 })).sort((a, b) => b.w - a.w);
-              return (
-                <div key={g.id} className="ww-game-card">
-                  <div className="ww-game-head">
-                    <span className="ww-game-tag">SPIEL {archivedCount - idx}</span>
-                    <span className="ww-game-result">{ranking[0]?.w > 0 ? `🏆 ${ranking[0].name.slice(0, 14)} (${ranking[0].w})` : '—'}</span>
-                  </div>
-                  <div className="ww-flunky-roster" style={{ fontSize: 11 }}>
-                    {ranking.map(e => <span key={e.id}>{e.name}: {e.w}</span>)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+      {createOpen && (
+        <ModuleSettingsDrawer title="Neuer Wettkampf" onClose={() => setCreateOpen(false)}>
+          <CompetitionForm
+            submitLabel="ANLEGEN"
+            onSubmit={async (data) => { const rec = await onCreate(data); if (rec) { setCreateOpen(false); setOpenId(rec.id); } }}
+          />
+        </ModuleSettingsDrawer>
       )}
-    </>
+    </div>
   );
 }
 
-function CustomModuleSettings({ mod, members, onPatch, onDelete }) {
-  const [name, setName] = useState(mod.name || '');
-  const [icon, setIcon] = useState(mod.icon || '🎯');
-  const [mode, setMode] = useState(mod.mode || 'teams');
-  const [teamCount, setTeamCount] = useState(mod.teamCount || 2);
-  const [pointsPerWin, setPointsPerWin] = useState(mod.pointsPerWin || 3);
-  const [totalSets, setTotalSets] = useState(mod.totalSets || 3);
-
-  useEffect(() => {
-    setName(mod.name || ''); setIcon(mod.icon || '🎯');
-    setMode(mod.mode || 'teams'); setTeamCount(mod.teamCount || 2);
-    setPointsPerWin(mod.pointsPerWin || 3); setTotalSets(mod.totalSets || 3);
-  }, [mod.id]);
-
-  const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
-
-  const saveBasics = () => onPatch({
-    name: name.trim() || 'Modul',
-    icon: icon.trim() || '🎯',
-    mode,
-    teamCount: Number(teamCount) || 2,
-    pointsPerWin: Number(pointsPerWin) || 0,
-    totalSets: Number(totalSets) || 1,
-  });
-
-  // Team management (teams mode)
-  const teams = Array.isArray(mod.teams) ? mod.teams : [];
-  const teamCountTarget = Math.max(2, Number(teamCount) || 2);
-
-  const ensureTeams = () => {
-    // Make sure teams array has exactly teamCountTarget rows, preserving existing
-    const cur = teams.slice(0, teamCountTarget);
-    while (cur.length < teamCountTarget) {
-      cur.push({ id: `t${Date.now()}-${cur.length}`, name: `Team ${String.fromCharCode(65 + cur.length)}`, members: [] });
-    }
-    onPatch({ teams: cur, teamCount: teamCountTarget });
+function CompetitionForm({ initial = {}, submitLabel, onSubmit, onDelete }) {
+  const [name, setName] = useState(initial.name || '');
+  const [emoji, setEmoji] = useState(initial.emoji || '🏆');
+  const [format, setFormat] = useState(initial.format || 'duel');
+  const [pointsWin, setPointsWin] = useState(initial.pointsWin ?? 3);
+  const [places, setPlaces] = useState(placePointsOf(initial).join(', '));
+  const [busy, setBusy] = useState(false);
+  const valid = name.trim().length >= 2;
+  const submit = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    const placePoints = places.split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 8);
+    try {
+      await onSubmit({
+        name: name.trim(), emoji, format,
+        pointsWin: Math.max(0, Number(pointsWin) || 0),
+        placePoints: placePoints.length ? placePoints : DEFAULT_PLACE_POINTS,
+      });
+    } finally { setBusy(false); }
   };
-
-  const shuffleTeams = () => {
-    const ids = [...memberIds].map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
-    const groups = Array.from({ length: teamCountTarget }, () => []);
-    ids.forEach((id, i) => { groups[i % teamCountTarget].push(id); });
-    const next = teams.length === teamCountTarget && teams.length > 0
-      ? teams.map((t, i) => ({ ...t, members: groups[i] }))
-      : groups.map((m, i) => ({ id: `t${Date.now()}-${i}`, name: `Team ${String.fromCharCode(65 + i)}`, members: m }));
-    onPatch({ teams: next, teamCount: teamCountTarget });
-  };
-
-  const assignToTeam = (userId, teamIdx) => {
-    let cur = teams.slice();
-    while (cur.length < teamCountTarget) cur.push({ id: `t${Date.now()}-${cur.length}`, name: `Team ${String.fromCharCode(65 + cur.length)}`, members: [] });
-    cur = cur.map((t, i) => ({ ...t, members: (t.members || []).filter(id => id !== userId) }));
-    if (teamIdx != null && teamIdx >= 0 && teamIdx < cur.length) {
-      cur[teamIdx] = { ...cur[teamIdx], members: [...cur[teamIdx].members, userId] };
-    }
-    onPatch({ teams: cur });
-  };
-
-  const teamIdxOf = (userId) => teams.findIndex(t => Array.isArray(t.members) && t.members.includes(userId));
-
-  // Solo management
-  const participants = Array.isArray(mod.participants) ? mod.participants : [];
-  const toggleParticipant = (userId) => {
-    const has = participants.includes(userId);
-    onPatch({ participants: has ? participants.filter(id => id !== userId) : [...participants, userId] });
-  };
-  const setAllParticipants = () => onPatch({ participants: memberIds });
-  const clearParticipants = () => onPatch({ participants: [] });
-
   return (
     <div>
-      <label className="ww-label">NAME</label>
-      <input className="ww-input" value={name} onChange={e => setName(e.target.value)} onBlur={saveBasics} maxLength={60} />
-
-      <label className="ww-label">ICON</label>
+      <label className="ww-label" htmlFor="cp-name">Name</label>
+      <input id="cp-name" className="ww-input" value={name} maxLength={40} placeholder="z.B. Tischtennis" onChange={e => setName(e.target.value)} />
+      <label className="ww-label">Symbol</label>
       <div className="ww-emoji-grid">
-        {MODULE_ICONS.map(e => (
-          <button
-            key={e} type="button"
-            className={`ww-emoji-btn ${icon === e ? 'sel' : ''}`}
-            onClick={() => { setIcon(e); onPatch({ icon: e }); }}
-          >{e}</button>
+        {['🏆', ...MODULE_ICONS.filter(e => e !== '🏆')].slice(0, 24).map(e => (
+          <button key={e} type="button" className={`ww-emoji-btn ${emoji === e ? 'sel' : ''}`} onClick={() => setEmoji(e)}>{e}</button>
         ))}
       </div>
-
-      <label className="ww-label">MODUS</label>
-      <div className="ww-auth-tabs" style={{ marginBottom: 0 }}>
-        <button className={`ww-auth-tab ${mode === 'teams' ? 'active' : ''}`} onClick={() => { setMode('teams'); onPatch({ mode: 'teams' }); }}>TEAMS</button>
-        <button className={`ww-auth-tab ${mode === 'solo' ? 'active' : ''}`} onClick={() => { setMode('solo'); onPatch({ mode: 'solo' }); }}>SOLO</button>
+      <label className="ww-label">Format</label>
+      <div className="ww-auth-tabs" style={{ marginBottom: 6 }}>
+        <button className={`ww-auth-tab ${format === 'duel' ? 'active' : ''}`} onClick={() => setFormat('duel')}>DUELL</button>
+        <button className={`ww-auth-tab ${format === 'ranking' ? 'active' : ''}`} onClick={() => setFormat('ranking')}>RANGLISTE</button>
       </div>
-
-      <div className="ww-grid2">
-        <div>
-          <label className="ww-label">PKT / SIEG</label>
-          <input className="ww-input" type="number" min={0} max={1000} value={pointsPerWin} onChange={e => setPointsPerWin(e.target.value)} onBlur={saveBasics} />
-        </div>
-        <div>
-          <label className="ww-label">ANZAHL SÄTZE</label>
-          <input className="ww-input" type="number" min={1} max={99} value={totalSets} onChange={e => setTotalSets(e.target.value)} onBlur={saveBasics} />
-        </div>
-      </div>
-
-      {mode === 'teams' && (
+      <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>
+        {format === 'duel'
+          ? 'Seite gegen Seite, 1 gegen 1 oder Team gegen Team. Die Gewinner bekommen die Punkte.'
+          : 'Alle treten an und werden platziert. Punkte nach Platzierung.'}
+      </p>
+      {format === 'duel' ? (
         <>
-          <label className="ww-label">ANZAHL TEAMS</label>
-          <input className="ww-input" type="number" min={2} max={12} value={teamCount} onChange={e => setTeamCount(e.target.value)} onBlur={saveBasics} />
+          <label className="ww-label" htmlFor="cp-pts">Punkte pro Sieg</label>
+          <input id="cp-pts" className="ww-input" type="number" inputMode="numeric" min={0} max={100} value={pointsWin} onChange={e => setPointsWin(e.target.value)} />
+        </>
+      ) : (
+        <>
+          <label className="ww-label" htmlFor="cp-places">Punkte für Platz 1, 2, 3 …</label>
+          <input id="cp-places" className="ww-input" inputMode="numeric" value={places} onChange={e => setPlaces(e.target.value)} placeholder="5, 3, 1" />
+        </>
+      )}
+      <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} disabled={!valid || busy} onClick={submit}>
+        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{submitLabel}</span>
+      </button>
+      {onDelete && (
+        <button className="ww-danger-btn red" style={{ marginTop: 14 }} onClick={onDelete}>
+          <Trash2 size={14} /> Wettkampf löschen
+        </button>
+      )}
+    </div>
+  );
+}
 
-          <div className="ww-flunky-controls" style={{ marginTop: 10 }}>
-            <button className="ww-mini-btn" onClick={ensureTeams}>Teams initialisieren</button>
-            <button className="ww-mini-btn" onClick={shuffleTeams}>🎲 Würfeln</button>
-            <button className="ww-mini-btn red" onClick={() => onPatch({ teams: teams.map(t => ({ ...t, members: [] })), sets: [] })}>↺ Reset</button>
+function CompetitionDetail({ me, admin, comp, usersById, members, matches, onBack, onPatch, onDelete, onMatchSave, onMatchDelete }) {
+  const [recordOpen, setRecordOpen] = useState(false);
+  const [editMatch, setEditMatch] = useState(null);
+  const [prefill, setPrefill] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const canManage = admin || comp.createdBy === me.id;
+  const name = (uid) => usersById[uid]?.displayName || '?';
+  const emo = (uid) => usersById[uid]?.emoji || '🍺';
+
+  const table = useMemo(() => {
+    const t = {};
+    for (const m of matches) {
+      for (const uid of matchPlayers(m)) {
+        const row = t[uid] || (t[uid] = { uid, played: 0, wins: 0, pts: 0 });
+        row.played += 1;
+        const p = matchPointsFor(uid, comp, m);
+        row.pts += p;
+        if (comp.format === 'ranking' ? (m.places || [])[0] === uid : p > 0) row.wins += 1;
+      }
+    }
+    return Object.values(t).sort((a, b) => b.pts - a.pts || b.wins - a.wins);
+  }, [matches, comp]);
+
+  const last = matches[0];
+  const startRecord = (pre = null) => { setEditMatch(null); setPrefill(pre); setRecordOpen(true); };
+
+  return (
+    <div className="cp">
+      <button className="cp-back" onClick={onBack}><ArrowLeft size={16} /> Wettkämpfe</button>
+      <div className="cp-hero">
+        <span className="cp-hero-emoji">{comp.emoji || '🏆'}</span>
+        <div className="cp-hero-main">
+          <h2>{comp.name}</h2>
+          <div className="cp-card-sub">
+            {comp.format === 'ranking'
+              ? `Rangliste · Punkte ${placePointsOf(comp).join(' / ')}`
+              : `Duell · ${Number(comp.pointsWin) || 0} Punkte pro Sieg`}
           </div>
+        </div>
+        {canManage && (
+          <button className="ww-icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Einstellungen"><Settings size={18} /></button>
+        )}
+      </div>
 
-          <label className="ww-label" style={{ marginTop: 14 }}>TEAM-NAMEN</label>
-          <div className="ww-flunky-assign">
-            {teams.slice(0, teamCountTarget).map((t, i) => (
-              <div key={t.id} className="ww-flunky-assign-row">
-                <span className="ww-user-mgmt-emoji" style={{ color: ENTRANT_PALETTE[i % ENTRANT_PALETTE.length] }}>●</span>
-                <input
-                  className="ww-input"
-                  style={{ margin: 0, flex: 1 }}
-                  value={t.name}
-                  onChange={e => {
-                    const next = teams.map((x, j) => j === i ? { ...x, name: e.target.value } : x);
-                    onPatch({ teams: next });
-                  }}
-                  maxLength={20}
-                />
+      <button className="ww-big-cta" onClick={() => startRecord()}>
+        <Plus size={20} /><span>ERGEBNIS EINTRAGEN</span>
+      </button>
+      {last && (
+        <button className="cp-rematch" onClick={() => startRecord(last)}>
+          <RotateCcw size={14} /> Revanche mit denselben {comp.format === 'ranking' ? 'Spielern' : 'Seiten'}
+        </button>
+      )}
+
+      <div className="cp-label">Rangliste</div>
+      {table.length === 0 ? (
+        <div className="ww-empty">Noch kein Ergebnis eingetragen.</div>
+      ) : (
+        <div className="cp-table">
+          {table.map((r, i) => (
+            <div key={r.uid} className={`cp-row ${r.uid === me.id ? 'me' : ''}`}>
+              <span className="cp-rank">{i + 1}</span>
+              <span className="cp-av">{emo(r.uid)}</span>
+              <span className="cp-row-name">{name(r.uid)}</span>
+              <span className="cp-row-meta">{r.wins}/{r.played}</span>
+              <span className="cp-row-pts">{r.pts}</span>
+            </div>
+          ))}
+          <div className="cp-legend">{comp.format === 'ranking' ? 'Siege / Teilnahmen' : 'Siege / Spiele'} · Punkte</div>
+        </div>
+      )}
+
+      {matches.length > 0 && <div className="cp-label">Letzte Spiele</div>}
+      <div className="cp-matches">
+        {matches.map(m => {
+          const mine = admin || comp.createdBy === me.id || m.createdBy === me.id;
+          const pending = String(m.id).startsWith('tmp-');
+          return (
+            <div key={m.id} className={`cp-match ${pending ? 'pending' : ''}`}>
+              {comp.format === 'ranking' ? (
+                <div className="cp-places">
+                  {(m.places || []).map((uid, i) => (
+                    <span key={uid} className={`cp-place ${i === 0 ? 'win' : ''}`}><b>{i + 1}.</b> {emo(uid)} {name(uid)}</span>
+                  ))}
+                </div>
+              ) : (
+                <div className="cp-duel">
+                  {(m.sides || []).map((side, si) => (
+                    <Fragment key={si}>
+                      {si > 0 && <span className="cp-vs">{Array.isArray(m.score) && m.score.length === (m.sides || []).length ? `${m.score[si - 1]}:${m.score[si]}` : 'vs'}</span>}
+                      <span className={`cp-side ${Number(m.winner) === si ? 'win' : ''} ${Number(m.winner) === -1 ? 'draw' : ''}`}>
+                        {side.map(uid => <span key={uid}>{emo(uid)} {name(uid)}</span>)}
+                      </span>
+                    </Fragment>
+                  ))}
+                </div>
+              )}
+              <div className="cp-match-foot">
+                <span>{pending ? 'Wird gespeichert…' : `${fmtRelTime(m.created)}${usersById[m.createdBy] ? ` · von ${name(m.createdBy)}` : ''}`}</span>
+                {mine && !pending && (
+                  <span className="cp-match-actions">
+                    <button onClick={() => { setEditMatch(m); setPrefill(m); setRecordOpen(true); }} aria-label="Bearbeiten"><Pencil size={14} /></button>
+                    <button onClick={() => onMatchDelete(m.id)} aria-label="Löschen"><Trash2 size={14} /></button>
+                  </span>
+                )}
               </div>
-            ))}
-          </div>
+            </div>
+          );
+        })}
+      </div>
 
-          <label className="ww-label" style={{ marginTop: 14 }}>ZUORDNUNG</label>
-          <div className="ww-flunky-assign">
-            {members.map(m => {
-              const u = m.expand?.user; if (!u) return null;
-              const idx = teamIdxOf(u.id);
-              return (
-                <div key={u.id} className="ww-flunky-assign-row">
-                  <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-                  <span className="ww-user-mgmt-name">{u.displayName || u.email}</span>
-                  <div className="ww-flunky-assign-btns">
-                    {Array.from({ length: teamCountTarget }).map((_, ti) => (
-                      <button
-                        key={ti}
-                        className={`ww-mini-btn ${idx === ti ? 'active' : ''}`}
-                        onClick={() => assignToTeam(u.id, idx === ti ? null : ti)}
-                        title={teams[ti]?.name || `Team ${String.fromCharCode(65 + ti)}`}
-                      >{String.fromCharCode(65 + ti)}</button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </>
+      {recordOpen && (
+        <ModuleSettingsDrawer title={editMatch ? 'Ergebnis ändern' : `${comp.emoji || '🏆'} Ergebnis eintragen`} onClose={() => setRecordOpen(false)}>
+          <MatchRecorder
+            comp={comp} members={members} prefill={prefill} me={me}
+            onSave={async (data) => { setRecordOpen(false); await onMatchSave(data, editMatch?.id || null); }}
+          />
+        </ModuleSettingsDrawer>
       )}
-
-      {mode === 'solo' && (
-        <>
-          <div className="ww-flunky-controls" style={{ marginTop: 10 }}>
-            <button className="ww-mini-btn" onClick={setAllParticipants}>Alle dabei</button>
-            <button className="ww-mini-btn red" onClick={clearParticipants}>↺ Leer</button>
-          </div>
-          <label className="ww-label" style={{ marginTop: 14 }}>TEILNEHMER</label>
-          <div className="ww-flunky-assign">
-            {members.map(m => {
-              const u = m.expand?.user; if (!u) return null;
-              const on = participants.includes(u.id);
-              return (
-                <div key={u.id} className="ww-flunky-assign-row">
-                  <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-                  <span className="ww-user-mgmt-name">{u.displayName || u.email}</span>
-                  <button className={`ww-mini-btn ${on ? 'active' : ''}`} onClick={() => toggleParticipant(u.id)}>
-                    {on ? <><Check size={11} /> dabei</> : 'mitspielen'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </>
+      {settingsOpen && (
+        <ModuleSettingsDrawer title="Wettkampf bearbeiten" onClose={() => setSettingsOpen(false)}>
+          <CompetitionForm
+            initial={comp} submitLabel="SPEICHERN"
+            onSubmit={async (data) => { await onPatch(data); setSettingsOpen(false); }}
+            onDelete={async () => { setSettingsOpen(false); await onDelete(); }}
+          />
+        </ModuleSettingsDrawer>
       )}
+    </div>
+  );
+}
 
-      <button className="ww-danger-btn red" onClick={onDelete} style={{ marginTop: 18 }}>
-        <Trash2 size={14} /> Modul löschen
+// Result entry. Duel: tap a player to cycle them through Seite A → Seite B →
+// out, then tap the winning side. Ranking: tap players in finishing order.
+function MatchRecorder({ comp, members, prefill, me, onSave }) {
+  const users = members.map(m => m.expand?.user).filter(Boolean);
+  const isRanking = comp.format === 'ranking';
+  const [sideOf, setSideOf] = useState(() => {
+    const map = {};
+    if (!isRanking && Array.isArray(prefill?.sides)) prefill.sides.forEach((side, i) => side.forEach(uid => { map[uid] = i; }));
+    return map;
+  });
+  const [order, setOrder] = useState(() => (isRanking && Array.isArray(prefill?.places) ? [...prefill.places] : []));
+  const [winner, setWinner] = useState(() => (prefill && prefill.winner != null && prefill.id ? Number(prefill.winner) : null));
+  const [scoreA, setScoreA] = useState(prefill?.id && Array.isArray(prefill.score) ? String(prefill.score[0] ?? '') : '');
+  const [scoreB, setScoreB] = useState(prefill?.id && Array.isArray(prefill.score) ? String(prefill.score[1] ?? '') : '');
+
+  const sideA = users.filter(u => sideOf[u.id] === 0).map(u => u.id);
+  const sideB = users.filter(u => sideOf[u.id] === 1).map(u => u.id);
+  const cycle = (uid) => setSideOf(prev => {
+    const cur = prev[uid];
+    const next = { ...prev };
+    if (cur === undefined) next[uid] = 0;
+    else if (cur === 0) next[uid] = 1;
+    else delete next[uid];
+    return next;
+  });
+  const togglePlace = (uid) => setOrder(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
+
+  const validDuel = sideA.length > 0 && sideB.length > 0 && winner !== null;
+  const validRank = order.length >= 2;
+  const save = () => {
+    if (isRanking) { if (validRank) onSave({ places: order, sides: [], winner: null, score: [] }); return; }
+    if (!validDuel) return;
+    const sa = scoreA === '' ? null : Number(scoreA);
+    const sb = scoreB === '' ? null : Number(scoreB);
+    onSave({ sides: [sideA, sideB], winner, score: sa != null && sb != null ? [sa, sb] : [], places: [] });
+  };
+  // Typing a score picks the winner, so the common path is two numbers + save.
+  useEffect(() => {
+    if (isRanking || scoreA === '' || scoreB === '') return;
+    const a = Number(scoreA), b = Number(scoreB);
+    if (Number.isFinite(a) && Number.isFinite(b)) setWinner(a > b ? 0 : b > a ? 1 : -1);
+  }, [scoreA, scoreB, isRanking]);
+
+  if (isRanking) {
+    return (
+      <div>
+        <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>Tippe die Spieler in der Reihenfolge ihrer Platzierung, Platz 1 zuerst. Nochmal tippen nimmt sie raus.</p>
+        <div className="cp-pick">
+          {users.map(u => {
+            const idx = order.indexOf(u.id);
+            return (
+              <button key={u.id} className={`cp-pick-btn ${idx >= 0 ? 'on' : ''}`} onClick={() => togglePlace(u.id)}>
+                {idx >= 0 && <span className="cp-pick-badge">{idx + 1}</span>}
+                <span className="cp-pick-emoji">{u.emoji || '🍺'}</span>
+                <span className="cp-pick-name">{u.displayName}</span>
+              </button>
+            );
+          })}
+        </div>
+        {order.length > 0 && <button className="cp-rematch" onClick={() => setOrder([])}><RotateCcw size={14} /> Reihenfolge leeren</button>}
+        <button className={`ww-big-cta ${validRank ? '' : 'disabled'}`} disabled={!validRank} onClick={save}>
+          <Check size={20} /><span>SPEICHERN</span>
+        </button>
+      </div>
+    );
+  }
+
+  const names = (ids) => ids.map(id => users.find(u => u.id === id)?.displayName || '?').join(' & ');
+  return (
+    <div>
+      <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>Tippe einen Spieler einmal für Seite A, zweimal für Seite B, dreimal zum Rausnehmen.</p>
+      <div className="cp-pick">
+        {users.map(u => {
+          const sd = sideOf[u.id];
+          return (
+            <button key={u.id} className={`cp-pick-btn ${sd === 0 ? 'a' : sd === 1 ? 'b' : ''}`} onClick={() => cycle(u.id)}>
+              {sd !== undefined && <span className="cp-pick-badge">{sd === 0 ? 'A' : 'B'}</span>}
+              <span className="cp-pick-emoji">{u.emoji || '🍺'}</span>
+              <span className="cp-pick-name">{u.displayName}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <label className="ww-label">Wer hat gewonnen?</label>
+      <div className="cp-win">
+        <button className={`cp-win-btn a ${winner === 0 ? 'on' : ''}`} disabled={!sideA.length} onClick={() => setWinner(0)}>
+          <span className="cp-win-tag">Seite A</span>{sideA.length ? names(sideA) : 'noch leer'}
+        </button>
+        <button className={`cp-win-btn b ${winner === 1 ? 'on' : ''}`} disabled={!sideB.length} onClick={() => setWinner(1)}>
+          <span className="cp-win-tag">Seite B</span>{sideB.length ? names(sideB) : 'noch leer'}
+        </button>
+      </div>
+      <button className={`cp-draw ${winner === -1 ? 'on' : ''}`} onClick={() => setWinner(-1)}>Unentschieden</button>
+
+      <label className="ww-label">Spielstand (optional)</label>
+      <div className="cp-score">
+        <input className="ww-input" inputMode="numeric" placeholder="A" value={scoreA} onChange={e => setScoreA(e.target.value.replace(/[^0-9]/g, ''))} aria-label="Punkte Seite A" />
+        <span>:</span>
+        <input className="ww-input" inputMode="numeric" placeholder="B" value={scoreB} onChange={e => setScoreB(e.target.value.replace(/[^0-9]/g, ''))} aria-label="Punkte Seite B" />
+      </div>
+
+      <button className={`ww-big-cta ${validDuel ? '' : 'disabled'}`} disabled={!validDuel} onClick={save}>
+        <Check size={20} /><span>SPEICHERN</span>
       </button>
     </div>
   );
@@ -7118,100 +5626,11 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
   );
 }
 
-const DRINK_EMOJI_CHOICES = ['🍺','🍻','🍷','🥂','🍾','🥃','🍸','🍹','🍶','🧉','🍵','☕','🥤','🧃','🧊','🔥','🍫','🌶️','🍾','🥛'];
-
-function DrinksLiveSettings({ event, onSave }) {
-  const [drinks, setDrinks] = useState(() => eventDrinks(event).map(d => ({
-    id: d.id || `dr-${Math.random().toString(36).slice(2, 8)}`,
-    emoji: d.emoji || '🍺', label: d.label || '', points: d.points ?? 1,
-  })));
-  const [emojiPickerFor, setEmojiPickerFor] = useState(null);
-
-  const update = (i, field, val) => setDrinks(arr => arr.map((d, j) => j === i ? { ...d, [field]: val } : d));
-  const addDrink = () => setDrinks(arr => [...arr, { id: `dr-${Date.now()}`, emoji: '🥤', label: '', points: 1 }]);
-  const removeDrink = (i) => setDrinks(arr => arr.filter((_, j) => j !== i));
-
-  const save = () => {
-    const cleaned = drinks
-      .map(d => ({ id: d.id, emoji: d.emoji || '🍺', label: (d.label || '').trim() || 'Drink', points: Math.max(0, Number(d.points) || 0) }))
-      .slice(0, 8);
-    if (cleaned.length === 0) return;
-    // Keep legacy fields roughly in sync for any old code paths.
-    onSave({
-      drinks: cleaned,
-      beerLabel: cleaned[0]?.label || 'Bier',
-      drinkLabel: cleaned[1]?.label || 'Mische',
-      pointsPerBeer: cleaned[0]?.points ?? 1,
-      pointsPerMische: cleaned[1]?.points ?? 1,
-    });
-  };
-
-  return (
-    <div>
-      <p className="ww-muted" style={{ fontSize: 12, marginTop: -2 }}>
-        Lege fest, womit man punktet — Emoji, Name und Punkte pro Getränk.
-        z.B. „🍷 Großer Wein" = 2 Pkt, „🥃 Kleiner Wein" = 1 Pkt.
-      </p>
-      <div className="ww-drinkcfg-list">
-        {drinks.map((d, i) => (
-          <div key={d.id} className="ww-drinkcfg-row">
-            <button type="button" className="ww-drinkcfg-emoji" onClick={() => setEmojiPickerFor(emojiPickerFor === i ? null : i)}>
-              {d.emoji}
-            </button>
-            <input className="ww-input ww-drinkcfg-name" placeholder="Name" maxLength={18}
-              value={d.label} onChange={e => update(i, 'label', e.target.value)} />
-            <input className="ww-input ww-drinkcfg-pts" type="number" inputMode="numeric" min={0} max={20}
-              value={d.points} onChange={e => update(i, 'points', e.target.value)} aria-label="Punkte" />
-            <span className="ww-drinkcfg-pkt">Pkt</span>
-            <button type="button" className="ww-mini-btn red" onClick={() => removeDrink(i)} disabled={drinks.length <= 1} aria-label="Entfernen"><X size={12} /></button>
-            {emojiPickerFor === i && (
-              <div className="ww-drinkcfg-emojis">
-                {DRINK_EMOJI_CHOICES.map(em => (
-                  <button key={em} type="button" className={`ww-emoji-btn ${d.emoji === em ? 'sel' : ''}`}
-                    onClick={() => { update(i, 'emoji', em); setEmojiPickerFor(null); }}>{em}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {drinks.length < 8 && (
-        <button className="ww-mini-btn" onClick={addDrink} style={{ marginTop: 8 }}><Plus size={12} /> Getränk hinzufügen</button>
-      )}
-      <button className="ww-big-cta" onClick={save} style={{ marginTop: 14 }}><Check size={20} /><span>SPEICHERN</span></button>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 8 }}>
-        💡 Bestehende Zähler bleiben erhalten. Löschst du ein Getränk, zählen
-        seine bisherigen Punkte nicht mehr mit (Zähler bleiben aber gespeichert).
-      </p>
-    </div>
-  );
-}
-
-function FlunkyLiveSettings({ flunky, onPatch }) {
-  const [ppw, setPpw] = useState(flunky.pointsPerWin || 3);
-  useEffect(() => setPpw(flunky.pointsPerWin || 3), [flunky.pointsPerWin]);
-  const save = () => onPatch({ pointsPerWin: Number(ppw) });
-  const clearHistory = async () => {
-    if (!await appConfirm('Alle Spiele dieses Events löschen?', { title: 'Historie löschen?' })) return;
-    onPatch({ games: [] });
-  };
-  return (
-    <div>
-      <label className="ww-label">PUNKTE PRO SIEG (pro Spieler im Sieger-Team)</label>
-      <input className="ww-input" type="number" min={0} max={100} value={ppw} onChange={e => setPpw(e.target.value)} />
-      <button className="ww-big-cta" onClick={save}><Check size={20} /><span>SPEICHERN</span></button>
-      <button className="ww-danger-btn red" onClick={clearHistory} style={{ marginTop: 8 }}>
-        <Trash2 size={14} /> Historie & laufendes Spiel löschen
-      </button>
-    </div>
-  );
-}
-
 // ============================================================
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, flunky, jeopardy, customModules, challenges, challengeEntries, mlQuestions, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
@@ -7222,8 +5641,8 @@ function CrewView({ members, statsMap, event, flunky, jeopardy, customModules, c
       <div className="ww-crew-list">
         {members.map(m => {
           const u = m.expand?.user; if (!u) return null;
-          const s = statsMap[u.id] || { beer: 0, mische: 0 };
-          const points = computeTotalPoints(u.id, s, event, flunky, customModules, jeopardy, challenges, mlQuestions, challengeEntries);
+          const s = statsMap[u.id] || {};
+          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries);
           // Event-specific wishes live on the membership row.
           const food = m.foodWishes || '';
           const drink = m.drinkWishes || '';
@@ -7234,11 +5653,6 @@ function CrewView({ members, statsMap, event, flunky, jeopardy, customModules, c
                 <div className="ww-crew-name">{u.displayName || u.email}{u.id === myId && <span className="ww-you">DU</span>}</div>
                 <div className="ww-crew-pts">{points} pkt</div>
               </button>
-              <div className="ww-crew-mini">
-                {eventDrinks(event).map(d => (
-                  <span key={d.id}>{d.emoji || '🍺'} {drinkCount(s, d.id)}</span>
-                ))}
-              </div>
               {food && <div className="ww-crew-line"><b>Essen:</b> {food}</div>}
               {drink && <div className="ww-crew-line"><b>Trinken:</b> {drink}</div>}
             </div>
@@ -7301,51 +5715,21 @@ function MyEventWishes({ membership, onSave, eventName }) {
 // User detail drawer (point breakdown)
 // ============================================================
 
-function UserDetailDrawer({ user, membership, stats, event, flunky, jeopardy, customModules, challenges, challengeEntries, mlQuestions, isMe, admin, onSetBonus, onClose }) {
+function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
   const evFood = membership?.foodWishes || '';
   const evDrink = membership?.drinkWishes || '';
-  const s = stats || {};
-  const drinks = eventDrinks(event);
-  const drinkById = {}; for (const d of drinks) drinkById[d.id] = d;
-  const drinkBreakdown = drinks.map(d => ({ d, count: drinkCount(s, d.id), pts: drinkCount(s, d.id) * (Number(d.points) || 0) }));
-  const drinkPts = drinkBreakdown.reduce((n, x) => n + x.pts, 0);
 
-  // Timestamped drink history (newest first). Drinks logged before this
-  // feature shipped have no timestamp — show them as a count-only remainder.
-  const drinkLog = (Array.isArray(s.log) ? s.log : [])
-    .filter(e => e && e.k && e.t)
-    .slice()
-    .sort((a, b) => (b.t || 0) - (a.t || 0));
-  const totalDrinks = totalDrinkCount(s, event);
-  const untrackedDrinks = Math.max(0, totalDrinks - drinkLog.length);
-
-  const ppw = flunky?.pointsPerWin || 0;
-  const allFinished = finishedGames(flunky);
-  const playedGames = allFinished.filter(g => teamOfInGame(user.id, g) !== null);
-  const wonGames = playedGames.filter(g => teamOfInGame(user.id, g) === g.winner);
-  const lostGames = playedGames.filter(g => teamOfInGame(user.id, g) !== g.winner);
-  const flunkyPts = wonGames.length * ppw;
-
-  // Per-custom-module breakdown for this user
-  const customBreakdown = (customModules || []).map(cm => {
-    const ppwc = cm.pointsPerWin || 0;
-    const sets = cm.sets || [];
-    let wins = 0;
-    if (cm.mode === 'teams') {
-      const teams = cm.teams || [];
-      for (const s of sets) {
-        if (!s.winner) continue;
-        const t = teams.find(x => x.id === s.winner);
-        if (t && Array.isArray(t.members) && t.members.includes(user.id)) wins++;
-      }
-    } else {
-      for (const s of sets) if (s.winner === user.id) wins++;
-    }
-    return { cm, wins, pts: wins * ppwc };
-  }).filter(x => x.wins > 0);
-
-  const customPts = customBreakdown.reduce((s, x) => s + x.pts, 0);
+  // Wettkämpfe: wins / placements per competition this player took part in.
+  const compBreakdown = (competitions || []).map(c => {
+    const mine = (matches || []).filter(m => m.competition === c.id && matchPlayers(m).includes(user.id));
+    const pts = mine.reduce((n, m) => n + matchPointsFor(user.id, c, m), 0);
+    const wins = c.format === 'ranking'
+      ? mine.filter(m => (m.places || [])[0] === user.id).length
+      : mine.filter(m => matchPointsFor(user.id, c, m) > 0).length;
+    return { c, played: mine.length, wins, pts };
+  }).filter(x => x.played > 0);
+  const compPts = compBreakdown.reduce((n, x) => n + x.pts, 0);
 
   // Jeopardy: per-round position + cumulative points
   const jeopardyBreakdown = [];
@@ -7375,10 +5759,9 @@ function UserDetailDrawer({ user, membership, stats, event, flunky, jeopardy, cu
   }
   const jeopardyPts = jeopardyBreakdown.reduce((s, x) => s + x.pts, 0);
   const challengePts = computeChallengePoints(user.id, challenges, challengeEntries);
-  const mlPts = computeMostLikelyPoints(user.id, mlQuestions);
   const bonus = Number(stats?.bonus) || 0;
 
-  const total = drinkPts + flunkyPts + customPts + jeopardyPts + challengePts + mlPts + bonus;
+  const total = compPts + jeopardyPts + challengePts + bonus;
   const adjustBonus = (delta) => onSetBonus?.(stats?.id, user.id, bonus + delta);
 
   return (
@@ -7410,60 +5793,13 @@ function UserDetailDrawer({ user, membership, stats, event, flunky, jeopardy, cu
           <DetailRow label="⚖️ Host-Bonus" pts={bonus} bold />
         )}
 
-        <div className="ww-detail-section">
-          <div className="ww-detail-section-head">🍺 GETRÄNKE</div>
-          {drinkBreakdown.map(({ d, count, pts }) => (
-            <DetailRow key={d.id} label={`${d.emoji || '🍺'} ${d.label} × ${Number(d.points) || 0} pkt`} count={count} pts={pts} />
-          ))}
-          <DetailRow label="Summe" pts={drinkPts} bold />
-        </div>
-
-        {(drinkLog.length > 0 || untrackedDrinks > 0) && (
+        {compBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🕓 GETRÄNKE-VERLAUF</div>
-            {drinkLog.length > 0 ? (
-              <div className="ww-drinklog">
-                {drinkLog.map((e, i) => (
-                  <div key={i} className="ww-drinklog-row">
-                    <span className="ww-drinklog-emoji">{drinkById[e.k]?.emoji || '🍺'}</span>
-                    <span className="ww-drinklog-label">{drinkById[e.k]?.label || e.k}</span>
-                    <span className="ww-drinklog-time">{formatDrinkTime(e.t)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="ww-muted" style={{ fontSize: 12, padding: '8px 0' }}>Noch keine Getränke mit Zeitstempel.</div>
-            )}
-            {untrackedDrinks > 0 && (
-              <div className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-                + {untrackedDrinks} ohne Zeitstempel (vor dieser Funktion gezählt).
-              </div>
-            )}
-          </div>
-        )}
-
-        {flunky && (
-          <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎳 FLUNKYBALL</div>
-            {playedGames.length === 0 ? (
-              <div className="ww-muted" style={{ fontSize: 12, padding: '8px 0' }}>Noch in keinem Spiel.</div>
-            ) : (
-              <>
-                <DetailRow label={`Siege × ${ppw} pkt`} count={wonGames.length} pts={flunkyPts} />
-                <DetailRow label="Niederlagen" count={lostGames.length} pts={0} />
-                <DetailRow label="Summe" pts={flunkyPts} bold />
-              </>
-            )}
-          </div>
-        )}
-
-        {customBreakdown.length > 0 && (
-          <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎯 CUSTOM MODULE</div>
-            {customBreakdown.map(({ cm, wins, pts }) => (
-              <DetailRow key={cm.id} label={`${cm.icon || '🎯'} ${cm.name} (${wins}× × ${cm.pointsPerWin || 0} pkt)`} pts={pts} />
+            <div className="ww-detail-section-head">🏆 WETTKÄMPFE</div>
+            {compBreakdown.map(({ c, played, wins, pts }) => (
+              <DetailRow key={c.id} label={`${c.emoji || '🏆'} ${c.name} · ${wins} ${c.format === 'ranking' ? '× Platz 1' : (wins === 1 ? 'Sieg' : 'Siege')} aus ${played}`} pts={pts} />
             ))}
-            <DetailRow label="Summe" pts={customPts} bold />
+            <DetailRow label="Summe" pts={compPts} bold />
           </div>
         )}
 
@@ -7490,16 +5826,6 @@ function UserDetailDrawer({ user, membership, stats, event, flunky, jeopardy, cu
               <DetailRow key={`${c.id}-f`} label={`✗ ${c.secret ? 'Geheime Challenge' : (c.text || 'Challenge')}`} pts={-(Number(c.penalty) || 0)} />
             ))}
             <DetailRow label="Summe" pts={challengePts} bold />
-          </div>
-        )}
-
-        {mlPts !== 0 && (
-          <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🤔 WER WÜRDE EHER</div>
-            {(mlQuestions || []).filter(q => q.closed && q.winnerId === user.id).map(q => (
-              <DetailRow key={q.id} label={`🏆 ${q.text || 'Frage'}`} pts={Number(q.points) || 0} />
-            ))}
-            <DetailRow label="Summe" pts={mlPts} bold />
           </div>
         )}
 
@@ -7655,7 +5981,7 @@ function InvitePeople({ eventId }) {
   );
 }
 
-function EventSettingsView({ event, me, members, customModules, onCustomCreate, onCustomDelete, onSave, onToggleActive, onToggleModule, onResetCounters, onDeleteEvent, onKickMember, onToggleEventHost }) {
+function EventSettingsView({ event, me, members, onSave, onToggleActive, onToggleModule, onResetCounters, onDeleteEvent, onKickMember, onToggleEventHost }) {
   const canManageHosts = isEventCreator(me, event) || isSiteAdmin(me);
   const [name, setName] = useState(event.name || '');
   const [date, setDate] = useState(event.date || '');
@@ -7740,7 +6066,7 @@ function EventSettingsView({ event, me, members, customModules, onCustomCreate, 
       <div className="ww-danger">
         <div className="ww-danger-head"><AlertTriangle size={14} /> DANGER ZONE</div>
         <button className="ww-danger-btn" onClick={onResetCounters}>
-          <RotateCcw size={14} /> Counter dieses Events zurücksetzen
+          <RotateCcw size={14} /> Wettkampf-Ergebnisse &amp; Bonuspunkte zurücksetzen
         </button>
         <button className="ww-danger-btn red" onClick={onDeleteEvent}>
           <X size={14} /> Event endgültig löschen
@@ -8208,53 +6534,6 @@ function ConfirmDialog({ msg, title, destructive, okLabel, resolve }) {
   );
 }
 
-function AddCustomModuleDrawer({ onSubmit, onClose }) {
-  const [name, setName] = useState('');
-  const [mode, setMode] = useState('teams');
-  const [icon, setIcon] = useState('🎯');
-  const valid = name.trim().length >= 1;
-  const submit = () => {
-    if (!valid) return;
-    onSubmit({ name: name.trim(), mode, icon });
-    onClose();
-  };
-  return (
-    <ModuleSettingsDrawer title="＋ Custom Modul" onClose={onClose}>
-      <label className="ww-label">NAME</label>
-      <input
-        className="ww-input"
-        placeholder="z.B. Cornhole, Bierpong, Dart…"
-        value={name}
-        onChange={e => setName(e.target.value)}
-        maxLength={30}
-        onKeyDown={e => e.key === 'Enter' && submit()}
-      />
-      <label className="ww-label" style={{ marginTop: 18 }}>MODUS</label>
-      <div className="ww-auth-tabs" style={{ marginBottom: 0 }}>
-        <button className={`ww-auth-tab ${mode === 'teams' ? 'active' : ''}`} onClick={() => setMode('teams')}>TEAMS</button>
-        <button className={`ww-auth-tab ${mode === 'solo' ? 'active' : ''}`} onClick={() => setMode('solo')}>SOLO</button>
-      </div>
-      <label className="ww-label" style={{ marginTop: 18 }}>ICON</label>
-      <div className="ww-emoji-grid">
-        {MODULE_ICONS.slice(0, 16).map(e => (
-          <button key={e} type="button"
-            className={`ww-emoji-btn ${icon === e ? 'sel' : ''}`}
-            onClick={() => setIcon(e)}>{e}
-          </button>
-        ))}
-      </div>
-      <button
-        className={`ww-big-cta ${valid ? '' : 'disabled'}`}
-        onClick={submit}
-        disabled={!valid}
-        style={{ marginTop: 20 }}
-      >
-        <Plus size={20} /><span>MODUL ERSTELLEN</span>
-      </button>
-    </ModuleSettingsDrawer>
-  );
-}
-
 function Toast({ toast }) { return <div className="ww-toast" key={toast.id}>{toast.msg}</div>; }
 
 function formatDate(iso) {
@@ -8264,18 +6543,6 @@ function formatDate(iso) {
     if (isNaN(d.getTime())) return iso;
     return d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
   } catch { return iso; }
-}
-
-// Drink-log timestamp: weekday + time, plus the date only if it's not today.
-function formatDrinkTime(t) {
-  const d = new Date(t);
-  if (isNaN(d.getTime())) return '';
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  const time = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-  if (sameDay) return `heute ${time}`;
-  const day = d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-  return `${day} ${time}`;
 }
 
 // Compact date used inside a range (no weekday/year noise).
