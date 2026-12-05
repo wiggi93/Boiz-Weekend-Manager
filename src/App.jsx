@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from 'react';
-import { createPortal } from 'react-dom';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment } from 'react';
+import { createPortal, flushSync } from 'react-dom';
 import {
   Beer, Trophy, Users, Settings, Plus, Check, X,
   RotateCcw, Home, Utensils,
@@ -282,16 +282,25 @@ export default function App() {
   useEffect(() => { inboxRef.current = inbox; }, [inbox]);
   const pendingReadUrlRef = useRef(null);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [inboxFresh, setInboxFresh] = useState(() => new Set()); // ids that were unread when the bell opened
-  const [chatOpen, setChatOpen] = useState(null); // null = conversation list, 'all' = group, else user id
   const [chatRead, setChatRead] = useState({}); // { convKey: ms } — last read per conversation (this device)
   const [allEvents, setAllEvents] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
-  // Event navigation: bottom tab ('start' | 'games' | 'challenges' | 'chat' | 'more'),
-  // the open game inside "Spiele" and the open page inside "Mehr".
-  const [view, setView] = useState('start');
-  const [toolOpen, setToolOpen] = useState(null);
-  const [moduleTab, setModuleTab] = useState(null);
+  // Event navigation, iOS style: a bottom tab plus one page stack per tab.
+  // A stack entry is a route like { p: 'jeopardy' } or { p: 'thread', id }.
+  // Opening something pushes onto the CURRENT tab's stack, so "back" always
+  // returns to where you came from; each tab keeps its own stack.
+  const [nav, setNav] = useState(NAV_INIT);
+  const view = nav.tab;
+  const navStack = nav.stacks[nav.tab] || [];
+  const navTop = navStack[navStack.length - 1] || null;
+  const curPage = navTop ? navTop.p : null; // page on screen, null = tab root
+  const chatOpen = navTop?.p === 'thread' ? navTop.id : null;
+  const navPush = useCallback((route) => setNav(n => ({ ...n, stacks: { ...n.stacks, [n.tab]: [...(n.stacks[n.tab] || []), route] } })), []);
+  const navPop = useCallback(() => setNav(n => ({ ...n, stacks: { ...n.stacks, [n.tab]: (n.stacks[n.tab] || []).slice(0, -1) } })), []);
+  const navReset = useCallback(() => setNav(NAV_INIT), []);
+  const scrollMemo = useRef({}); // `${tab}:${pageKey}` → scrollTop, survives tab switches
   const [moduleSettingsOpen, setModuleSettingsOpen] = useState(null); // module id or null
   const [challengeJump, setChallengeJump] = useState(null); // challenge id from a challenge push
   const [detailUserId, setDetailUserId] = useState(null);
@@ -342,19 +351,17 @@ export default function App() {
   // Deep links from push notifications: /?event=<id>&goto=challenges|jeopardy|kitty
   // Applied once on boot (cold launch via notification tap) and whenever the
   // already-running app gets a navigate message from the service worker.
-  // One place that knows where every section lives in the tab layout. Used by
-  // deep links (push, bell) and the cards on the start tab.
+  // Deep links (push, bell) land in the section's home tab with a fresh stack
+  // — like tapping a notification in any iOS app.
   const openSection = useCallback((target, sub = null) => {
-    const MORE = ['kitty', 'polls', 'schedule', 'team_split', 'chessclock', 'crew', 'invite', 'profile', 'settings'];
-    const GAMES = ['competitions', 'jeopardy', 'schnelle_fragen'];
-    if (target === 'challenges') {
-      setView('challenges');
-      if (sub) setChallengeJump(sub);
-    } else if (target === 'chat') { setView('chat'); setChatOpen(sub || null); } else if (target === 'games') { setView('games'); setModuleTab(sub || null); }
-    else if (target === 'more') { setView('more'); setToolOpen(sub || null); }
-    else if (GAMES.includes(target)) { setView('games'); setModuleTab(target); }
-    else if (MORE.includes(target)) { setView('more'); setToolOpen(target); }
-    else { setView('start'); }
+    let tab = 'start'; let stack = [];
+    if (target === 'challenges') { tab = 'challenges'; if (sub) setChallengeJump(sub); }
+    else if (target === 'chat') { tab = 'chat'; if (sub) stack = [{ p: 'thread', id: sub }]; }
+    else if (target === 'games') { tab = 'games'; if (sub) stack = [{ p: sub }]; }
+    else if (target === 'more') { tab = 'more'; if (sub) stack = [{ p: sub }]; }
+    else if (GAME_PAGES.includes(target)) { tab = 'games'; stack = [{ p: target }]; }
+    else if (MORE_PAGES.includes(target)) { tab = 'more'; stack = [{ p: target }]; }
+    setNav({ tab, stacks: { ...NAV_INIT.stacks, [tab]: stack } });
   }, []);
 
   const applyDeepLink = useCallback((urlOrSearch) => {
@@ -771,14 +778,14 @@ export default function App() {
   useEffect(() => {
     if (!currentEvent) return;
     const mods = currentEvent.modules || [];
-    if (moduleTab && !mods.includes(moduleTab)) setModuleTab(null);
-  }, [currentEvent, moduleTab]);
-
-  // Switching module tabs / bottom-nav views / tools starts you at the top —
-  // keeping the previous tab's scroll offset just dumped you mid-page.
-  useEffect(() => {
-    document.querySelector('.ww-main')?.scrollTo?.({ top: 0 });
-  }, [moduleTab, view, toolOpen]);
+    const gone = (r) => (GAME_PAGES.includes(r.p) || r.p === 'challenges') && !mods.includes(r.p);
+    setNav(n => {
+      if (!Object.values(n.stacks).some(st => st.some(gone))) return n;
+      const stacks = {};
+      for (const [k, st] of Object.entries(n.stacks)) { const i = st.findIndex(gone); stacks[k] = i < 0 ? st : st.slice(0, i); }
+      return { tab: n.tab === 'challenges' && !mods.includes('challenges') ? 'start' : n.tab, stacks };
+    });
+  }, [currentEvent]);
 
   // ---- Unread / "something new" indicators ----------------------------
   // Per-module latest-activity timestamp (from each record's `updated`), vs a
@@ -913,13 +920,11 @@ export default function App() {
 
   // The tab/tool you're currently looking at counts as seen (and keeps being
   // marked seen as fresh activity streams in while you watch).
+  const challengesOnScreen = curPage === 'challenges' || (view === 'challenges' && !curPage);
   useEffect(() => {
-    if (view === 'games' && moduleTab) markSeen(moduleTab);
-    if (view === 'challenges') markSeen('challenges');
-  }, [view, moduleTab, moduleActivity, markSeen]);
-  useEffect(() => {
-    if (view === 'more' && toolOpen) markSeen(toolOpen);
-  }, [view, toolOpen, moduleActivity, markSeen]);
+    if (curPage && curPage !== 'thread' && curPage !== 'challenges') markSeen(curPage);
+    if (challengesOnScreen) markSeen('challenges');
+  }, [curPage, challengesOnScreen, moduleActivity, markSeen]);
 
   // Roll-ups for the bottom nav (when you're NOT on that section). Only count
   // modules that are actually enabled (i.e. have a visible tab) — otherwise a
@@ -928,9 +933,9 @@ export default function App() {
   const gameModuleIds = [
     ...GAME_MODULES.filter(m => (currentEvent?.modules || []).includes(m.id)).map(m => m.id),
   ];
-  const gamesUnread = gameModuleIds.some(id => id !== 'challenges' && !(view === 'games' && id === moduleTab) && isUnread(id));
-  const challengesUnread = gameModuleIds.includes('challenges') && view !== 'challenges' && isUnread('challenges');
-  const moreUnread = ['kitty', 'polls', 'schedule'].some(id => isUnread(id) && !(view === 'more' && toolOpen === id));
+  const gamesUnread = gameModuleIds.some(id => id !== 'challenges' && curPage !== id && isUnread(id));
+  const challengesUnread = gameModuleIds.includes('challenges') && !challengesOnScreen && isUnread('challenges');
+  const moreUnread = ['kitty', 'polls', 'schedule'].some(id => isUnread(id) && curPage !== id);
 
   // ---- Handlers ----
   const onLogin = async (email, password) => {
@@ -958,14 +963,14 @@ export default function App() {
   }, []);
   const onLogout = () => {
     logout(); setCurrentEventId(null); setMyMemberships([]);
-    setView('start'); setModuleTab(null); setToolOpen(null); setLobbyView('list'); setAuthView('login');
+    navReset(); setLobbyView('list'); setAuthView('login');
     showToast('Tschüss 👋');
   };
 
   const onJoin = async (code) => {
     const ev = await joinByCode(code);
     await refreshMemberships();
-    setCurrentEventId(ev.id); setLobbyView('list');
+    setCurrentEventId(ev.id); navReset(); setLobbyView('list');
     showToast(`In "${ev.name}" eingecheckt 🚪`);
   };
   const onAcceptInvite = async (invite) => {
@@ -973,7 +978,7 @@ export default function App() {
       await acceptInvite(invite);
       setMyInvites(prev => prev.filter(i => i.id !== invite.id));
       await refreshMemberships();
-      setCurrentEventId(invite.event); setLobbyView('list');
+      setCurrentEventId(invite.event); navReset(); setLobbyView('list');
       showToast('Beigetreten 🍻');
     } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
   };
@@ -985,7 +990,7 @@ export default function App() {
   const onCreateEvent = async (data) => {
     const ev = await createEvent(data);
     await refreshMemberships();
-    setCurrentEventId(ev.id); setLobbyView('list');
+    setCurrentEventId(ev.id); navReset(); setLobbyView('list');
     showToast(`Event "${ev.name}" erstellt — Code ${ev.code}`);
   };
 
@@ -1462,7 +1467,7 @@ export default function App() {
           me={me} memberships={myMemberships} allEvents={allEvents} allUsers={allUsers}
           view={lobbyView} setView={setLobbyView}
           invites={myInvites} onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite}
-          onPick={(id) => { setCurrentEventId(id); setView('start'); setModuleTab(null); setToolOpen(null); }}
+          onPick={(id) => { setCurrentEventId(id); navReset(); }}
           onJoin={onJoin} onCreate={onCreateEvent} onLogout={onLogout}
           onSaveProfile={onSaveProfile}
           onRefreshAll={refreshAllEvents}
@@ -1548,13 +1553,31 @@ export default function App() {
     />
   ) : null;
 
-  const exitEvent = () => { setCurrentEventId(null); setModuleTab(null); setToolOpen(null); setChatOpen(null); setView('start'); };
+  const exitEvent = () => { setSwitcherOpen(false); setCurrentEventId(null); navReset(); };
+  const unreadByEvent = {};
+  for (const n of inbox) if (!n.read && n.event) unreadByEvent[n.event] = (unreadByEvent[n.event] || 0) + 1;
+  const otherEventsUnread = Object.entries(unreadByEvent).some(([id, n]) => id !== currentEventId && n > 0);
+  const switcher = switcherOpen ? (
+    <EventSwitcher
+      me={me} memberships={myMemberships} currentId={currentEventId} unreadByEvent={unreadByEvent}
+      onPick={(id) => { setSwitcherOpen(false); if (id !== currentEventId) { setCurrentEventId(id); navReset(); } }}
+      onJoin={async (code) => { await onJoin(code); setSwitcherOpen(false); }}
+      onCreate={async (data) => { await onCreateEvent(data); setSwitcherOpen(false); }}
+      onOverview={exitEvent}
+      onClose={() => setSwitcherOpen(false)}
+    />
+  ) : null;
+  const topBarProps = {
+    event: currentEvent, notifUnread: inboxUnread, onOpenNotifs: openNotifs,
+    onOpenSwitcher: () => setSwitcherOpen(o => !o), switcherOpen, switcherDot: otherEventsUnread,
+  };
 
   if (!currentEvent.active && !admin) {
     return (
       <div className="ww-app">
-        <TopBar event={currentEvent} notifUnread={inboxUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
+        <TopBar {...topBarProps} />
         {notifPanel}
+        {switcher}
         <main className="ww-main">
           <WaitingScreen
             event={currentEvent} onLeave={onLeaveEvent}
@@ -1575,23 +1598,62 @@ export default function App() {
     { k: 'chat', label: 'Chat', icon: <MessageCircle size={23} />, badge: view === 'chat' && !chatOpen ? 0 : chatUnread },
     { k: 'more', label: 'Mehr', icon: <LayoutGrid size={23} />, dot: moreUnread },
   ];
-  // Tapping the active tab again pops back to that tab's root (iOS behaviour).
+  // Tapping the active tab pops back to its root, or — already there — scrolls
+  // to the top (iOS behaviour).
   const selectTab = (k) => {
-    if (k === view) { if (k === 'games') setModuleTab(null); if (k === 'more') setToolOpen(null); if (k === 'chat') setChatOpen(null); }
-    setView(k);
+    if (k !== view) { setNav(n => ({ ...n, tab: k })); return; }
+    if (navStack.length) setNav(n => ({ ...n, stacks: { ...n.stacks, [k]: [] } }));
+    else document.querySelector('.nv-layer.nv-top')?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  // Opening something from a page pushes it onto the current tab's stack.
+  const openPage = (p, jump = null) => {
+    if (p === 'challenges' && jump) setChallengeJump(jump);
+    navPush({ p });
   };
 
-  let morePage = null;
-  if (view === 'more' && toolOpen) {
-    if (toolOpen === 'crew') morePage = <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
-    else if (toolOpen === 'schedule') morePage = <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
-    else if (toolOpen === 'kitty') morePage = <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
-    else if (toolOpen === 'polls') morePage = <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
-    else if (toolOpen === 'team_split') morePage = <TeamSplitView event={currentEvent} members={eventMembers} admin={admin} onSaveEvent={onSaveEvent} />;
-    else if (toolOpen === 'chessclock') morePage = <ChessClockView />;
-    else if (toolOpen === 'invite') morePage = <InviteView event={currentEvent} admin={admin} />;
-    else if (toolOpen === 'profile') morePage = <ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSaveNotifPrefs} onLogout={onLogout} />;
-    else if (toolOpen === 'settings') morePage = admin
+  const challengesBody = modules.includes('challenges') ? (
+    <ChallengesView
+      me={me} admin={admin} members={eventMembers} challenges={challenges} votes={challengeVotes} entries={challengeEntries}
+      onCreate={onChallengeCreate} onResolve={onChallengeResolve} onDelete={onChallengeDelete} onVote={onChallengeVote} onPhoto={onChallengePhoto}
+      onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto}
+      jump={challengeJump} onJumpDone={() => setChallengeJump(null)}
+    />
+  ) : null;
+
+  const pageTitle = (p) => {
+    if (GAME_PAGES.includes(p)) { const m = moduleById(p); return m ? `${m.icon} ${m.name}` : ''; }
+    if (p === 'challenges') return 'Challenges';
+    return MORE_TITLES[p] || '';
+  };
+
+  // Content of a pushed page (its title lives in the top bar).
+  const renderPage = (p) => {
+    if (p === 'challenges') return challengesBody;
+    if (p === 'competitions') return (
+      <CompetitionsView
+        me={me} admin={admin} members={eventMembers}
+        competitions={competitions} matches={matches}
+        onCreate={onCompetitionCreate} onPatch={onCompetitionPatch} onDelete={onCompetitionDelete}
+        onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
+      />
+    );
+    if (p === 'jeopardy') return (
+      <JeopardyView
+        me={me} jeopardy={jeopardy} members={eventMembers} admin={admin} active={currentEvent.active}
+        onPatch={onJeopardyPatch} onJeopardyRegenerate={onJeopardyRegenerate}
+        onOpenSettings={() => setModuleSettingsOpen('jeopardy')}
+      />
+    );
+    if (p === 'schnelle_fragen') return <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
+    if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
+    if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
+    if (p === 'team_split') return <TeamSplitView event={currentEvent} members={eventMembers} admin={admin} onSaveEvent={onSaveEvent} />;
+    if (p === 'chessclock') return <ChessClockView />;
+    if (p === 'invite') return <InviteView event={currentEvent} admin={admin} />;
+    if (p === 'profile') return <ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSaveNotifPrefs} onLogout={onLogout} />;
+    if (p === 'settings') return admin
       ? <EventSettingsView
           event={currentEvent} me={me} members={eventMembers}
           onSave={onSaveEvent} onToggleActive={onToggleActive}
@@ -1600,9 +1662,9 @@ export default function App() {
           onDeleteEvent={async () => {
             if (!await appConfirm('Event endgültig löschen?', { title: 'Event löschen?' })) return;
             const id = currentEvent.id;
-            // Close the drawer + leave the event UI first so a stale
-            // currentEvent can't crash the settings view mid-delete.
-            setToolOpen(null);
+            // Leave the settings page first so a stale currentEvent can't
+            // crash it mid-delete.
+            navReset();
             try {
               await deleteEvent(id);
               setCurrentEventId(null);
@@ -1633,61 +1695,67 @@ export default function App() {
             }
           }}
         />
-      : <NotAllowed onBack={() => setToolOpen(null)} />;
-  }
+      : <NotAllowed onBack={navPop} />;
+    return null;
+  };
+
+  // Root page of each tab (with its own large title).
+  const renderRoot = (t) => {
+    if (t === 'games') return (
+      <GamesView
+        admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
+        competitions={competitions} matches={matches} jeopardy={jeopardy}
+      />
+    );
+    if (t === 'challenges') return (
+      <div className="ab-page">
+        <PageHeader title="Challenges" />
+        {challengesBody}
+      </div>
+    );
+    if (t === 'chat') return (
+      <ChatView
+        me={me} event={currentEvent} members={eventMembers} messages={messages}
+        unreadBy={chatUnreadBy} open={chatOpen} onOpen={(k) => navPush({ p: 'thread', id: k })} onBack={navPop}
+        onSend={onSendMessage} onDelete={onDeleteMessage}
+      />
+    );
+    if (t === 'more') return (
+      <MoreView me={me} admin={admin} members={eventMembers} onOpen={openPage}
+        isUnread={isUnread} onSwitchEvent={() => setSwitcherOpen(true)} onLogout={onLogout} />
+    );
+    return (
+      <StartView
+        me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
+        competitions={competitions} matches={matches} jeopardy={jeopardy}
+        challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
+        kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
+        onGo={openPage} onShowUserDetail={setDetailUserId}
+      />
+    );
+  };
+
+  // The chat thread is a full-screen layer of its own (it follows the
+  // keyboard), so it isn't one of the stack's pages.
+  const stackPages = navStack.filter(r => r.p !== 'thread');
+  const pages = [
+    { key: 'root', title: TAB_TITLES[view], node: renderRoot(view) },
+    ...stackPages.map((r, i) => ({ key: `${i}:${r.p}`, title: pageTitle(r.p), node: <div className="ab-page pushed">{renderPage(r.p)}</div> })),
+  ];
+  const topPage = pages[pages.length - 1];
+  const prevPage = pages.length > 1 ? pages[pages.length - 2] : null;
 
   return (
     <div className="ww-app">
-      <TopBar event={currentEvent} notifUnread={inboxUnread} onOpenNotifs={openNotifs} onSwitchEvent={exitEvent} />
+      <TopBar {...topBarProps} back={prevPage?.title} title={topPage.title} onBack={navPop} />
       {notifPanel}
-      <main className="ww-main">
-        {view === 'start' && (
-          <StartView
-            me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
-            competitions={competitions} matches={matches} jeopardy={jeopardy}
-            challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
-            kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
-            onGo={openSection} onShowUserDetail={setDetailUserId}
-          />
-        )}
-        {view === 'games' && (
-          <GamesView
-            me={me} admin={admin} event={currentEvent} members={eventMembers}
-            modules={modules} moduleTab={moduleTab} setModuleTab={setModuleTab}
-            onToggleModule={onToggleModule} isUnread={isUnread}
-            competitions={competitions} matches={matches}
-            onCompetitionCreate={onCompetitionCreate} onCompetitionPatch={onCompetitionPatch} onCompetitionDelete={onCompetitionDelete}
-            onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
-            jeopardy={jeopardy} onJeopardyPatch={onJeopardyPatch} onJeopardyGenerate={onJeopardyGenerate} onJeopardyRegenerate={onJeopardyRegenerate}
-            schnelleFragen={schnelleFragen} onSchnellePatch={onSchnellePatch}
-            moduleSettingsOpen={moduleSettingsOpen} setModuleSettingsOpen={setModuleSettingsOpen}
-          />
-        )}
-        {view === 'challenges' && modules.includes('challenges') && (
-          <div className="ab-page">
-            <PageHeader title="Challenges" />
-            <ChallengesView
-              me={me} admin={admin} members={eventMembers} challenges={challenges} votes={challengeVotes} entries={challengeEntries}
-              onCreate={onChallengeCreate} onResolve={onChallengeResolve} onDelete={onChallengeDelete} onVote={onChallengeVote} onPhoto={onChallengePhoto}
-              onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto}
-              jump={challengeJump} onJumpDone={() => setChallengeJump(null)}
-            />
-          </div>
-        )}
-        {view === 'chat' && (
-          <ChatView
-            me={me} event={currentEvent} members={eventMembers} messages={messages}
-            unreadBy={chatUnreadBy} open={chatOpen} setOpen={setChatOpen}
-            onSend={onSendMessage} onDelete={onDeleteMessage}
-          />
-        )}
-        {view === 'more' && (
-          <MoreView me={me} admin={admin} members={eventMembers} open={toolOpen} setOpen={setToolOpen}
-            isUnread={isUnread} onSwitchEvent={exitEvent} onLogout={onLogout}>
-            {morePage}
-          </MoreView>
-        )}
-      </main>
+      {switcher}
+      <NavStack key={view} pages={pages} onPop={navPop} scrollMemo={scrollMemo} memoPrefix={`${view}:`} />
+      {moduleSettingsOpen === 'jeopardy' && admin && (
+        <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
+          <JeopardyLiveSettings jeopardy={jeopardy} members={eventMembers} onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate} />
+        </ModuleSettingsDrawer>
+      )}
       <TabBar view={view} onSelect={selectTab} tabs={tabs} />
       {detailUserId && (
         <UserDetailDrawer
@@ -2357,13 +2425,26 @@ function AdminAllEvents({ events, onPick, onDelete, onToggleActive }) {
 // App shell: top bar, page header, tab bar
 // ============================================================
 
-function TopBar({ event, notifUnread = 0, onOpenNotifs, onSwitchEvent }) {
+// Top bar. On a tab's root it shows the event (tap → event switcher); on a
+// pushed page it turns into an iOS nav bar: back button + page title.
+function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, switcherOpen, switcherDot, back, title, onBack }) {
   return (
-    <header className="ab-top">
-      <button className="ab-switch" onClick={onSwitchEvent} aria-label="Event wechseln">
-        <span className="ab-switch-name">{event.name}</span>
-        <ChevronDown size={16} className="ab-switch-chev" />
-      </button>
+    <header className={`ab-top ${back ? 'nav' : ''}`}>
+      {back ? (
+        <button key={`b-${back}`} className="ab-top-back" onClick={onBack} aria-label={`Zurück zu ${back}`}>
+          <ChevronLeft size={28} strokeWidth={2.4} /><span className="ab-top-back-label">{back}</span>
+        </button>
+      ) : (
+        <button className={`ab-switch ${switcherOpen ? 'open' : ''}`} onClick={onOpenSwitcher}
+          aria-haspopup="menu" aria-expanded={!!switcherOpen} aria-label={`${event.name} — Event wechseln`}>
+          <span className="ab-switch-name">{event.name}</span>
+          <span className="ab-switch-chev-wrap">
+            <ChevronDown size={16} className="ab-switch-chev" />
+            {switcherDot && <span className="ab-switch-dot" aria-label="Neues in anderen Events" />}
+          </span>
+        </button>
+      )}
+      {back && <span key={`t-${title}`} className="ab-top-title">{title}</span>}
       <div className="ab-top-right">
         {event.active === false && <span className="ab-chip pause"><Pause size={10} /> Pausiert</span>}
         <button className="ab-iconbtn" onClick={onOpenNotifs}
@@ -2373,6 +2454,238 @@ function TopBar({ event, notifUnread = 0, onOpenNotifs, onSwitchEvent }) {
         </button>
       </div>
     </header>
+  );
+}
+
+// ============================================================
+// iOS-style navigation: one stack of pages per tab. Pages slide in from the
+// right; swipe right anywhere on a page to go back (the page underneath
+// follows with the usual parallax). Every page is its own scroller, so going
+// back lands exactly where you left off.
+// ============================================================
+
+const NAV_MS = 300;
+const prefersReducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+// A touch starting here should keep its normal meaning: text fields, sliders,
+// and horizontal scrollers that can still scroll back to the left.
+function swipeBlocked(el, stop) {
+  for (let n = el; n && n !== stop && n.nodeType === 1; n = n.parentElement) {
+    if (n.matches('input, textarea, select, [contenteditable="true"], [data-noswipe]')) return true;
+    if (n.scrollLeft > 0 && n.scrollWidth > n.clientWidth + 1) {
+      const ox = getComputedStyle(n).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return true;
+    }
+  }
+  return false;
+}
+
+// "Swipe right to go back" on `hostRef`. getLayers() returns the element
+// that follows the finger (`top`) and optionally the one revealed under it
+// (`below`, moved with parallax). onCommit runs once the page has slid out.
+function useSwipeBack(hostRef, { enabled, getLayers, onCommit }) {
+  const opts = useRef(null);
+  opts.current = { enabled, getLayers, onCommit };
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return undefined;
+    let st = null;
+    let busy = false;
+    const paint = (s, d) => {
+      s.top.style.transform = `translate3d(${d}px,0,0)`;
+      if (s.below) s.below.style.transform = `translate3d(${(d / s.w - 1) * 30}%,0,0)`;
+    };
+    const onStart = (e) => {
+      st = null;
+      if (busy || !opts.current.enabled || e.touches.length !== 1) return;
+      if (swipeBlocked(e.target, host)) return;
+      const t = e.touches[0];
+      st = { x0: t.clientX, y0: t.clientY, dx: 0, lock: false, lx: t.clientX, lt: e.timeStamp, v: 0 };
+    };
+    const onMove = (e) => {
+      if (!st) return;
+      const t = e.touches[0];
+      const dx = t.clientX - st.x0;
+      const dy = t.clientY - st.y0;
+      if (!st.lock) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (dx <= 0 || Math.abs(dx) < Math.abs(dy) * 1.3) { st = null; return; }
+        const layers = opts.current.getLayers();
+        if (!layers?.top) { st = null; return; }
+        Object.assign(st, layers, { lock: true, w: host.clientWidth || window.innerWidth });
+        host.classList.add('nv-dragging');
+        st.top.style.transition = 'none';
+        if (st.below) st.below.style.transition = 'none';
+      }
+      if (e.cancelable) e.preventDefault();
+      st.dx = Math.max(0, dx);
+      const dt = e.timeStamp - st.lt;
+      if (dt > 0) { st.v = (t.clientX - st.lx) / dt; st.lx = t.clientX; st.lt = e.timeStamp; }
+      paint(st, st.dx);
+    };
+    const onEnd = () => {
+      const s = st;
+      st = null;
+      if (!s || !s.lock) return;
+      const commit = s.dx > s.w * 0.4 || (s.v > 0.35 && s.dx > 24);
+      const ms = prefersReducedMotion() ? 0 : 240;
+      const ease = `transform ${ms}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
+      s.top.style.transition = ease;
+      if (s.below) s.below.style.transition = ease;
+      paint(s, commit ? s.w : 0);
+      busy = true;
+      setTimeout(() => {
+        busy = false;
+        if (commit) flushSync(() => opts.current.onCommit());
+        host.classList.remove('nv-dragging');
+        for (const el of [s.top, s.below]) if (el && el.isConnected) { el.style.transition = ''; el.style.transform = ''; }
+      }, ms + 20);
+    };
+    host.addEventListener('touchstart', onStart, { passive: true });
+    host.addEventListener('touchmove', onMove, { passive: false });
+    host.addEventListener('touchend', onEnd);
+    host.addEventListener('touchcancel', onEnd);
+    return () => {
+      host.removeEventListener('touchstart', onStart);
+      host.removeEventListener('touchmove', onMove);
+      host.removeEventListener('touchend', onEnd);
+      host.removeEventListener('touchcancel', onEnd);
+    };
+  }, [hostRef]);
+}
+
+// pages: [{ key, title, node }], root first. Changing the list animates:
+// a longer list with the same prefix = push, a shorter one = pop.
+function NavStack({ pages, onPop, scrollMemo, memoPrefix }) {
+  const hostRef = useRef(null);
+  const els = useRef({});
+  const restored = useRef(new Set());
+  const [anim, setAnim] = useState(null); // { type: 'push', key } | { type: 'pop', page }
+  const skipAnim = useRef(false);
+  const keys = pages.map(p => p.key).join('|');
+  const prevKeys = useRef(keys);
+  const lastPages = useRef(pages);
+
+  useLayoutEffect(() => {
+    const before = prevKeys.current.split('|');
+    const now = keys.split('|');
+    prevKeys.current = keys;
+    for (const k of before) if (!now.includes(k)) { delete scrollMemo.current[memoPrefix + k]; restored.current.delete(k); }
+    if (skipAnim.current || prefersReducedMotion()) { skipAnim.current = false; setAnim(null); return; }
+    if (now.length > before.length && before.every((k, i) => now[i] === k)) setAnim({ type: 'push', key: now[now.length - 1] });
+    else if (now.length < before.length && now.every((k, i) => before[i] === k)) {
+      const gone = lastPages.current.find(pg => pg.key === before[before.length - 1]);
+      setAnim(gone ? { type: 'pop', page: gone } : null);
+    } else setAnim(null);
+  }, [keys]);
+  useLayoutEffect(() => { lastPages.current = pages; });
+  useEffect(() => {
+    if (!anim) return undefined;
+    const t = setTimeout(() => setAnim(null), NAV_MS + 30);
+    return () => clearTimeout(t);
+  }, [anim]);
+  // Restore each page's scroll offset when it (re)mounts, e.g. after a tab switch.
+  useLayoutEffect(() => {
+    for (const pg of pages) {
+      const el = els.current[pg.key];
+      if (el && !restored.current.has(pg.key)) {
+        restored.current.add(pg.key);
+        el.scrollTop = scrollMemo.current[memoPrefix + pg.key] || 0;
+      }
+    }
+  });
+
+  const topIdx = pages.length - 1;
+  useSwipeBack(hostRef, {
+    enabled: topIdx > 0 && !anim,
+    getLayers: () => ({ top: els.current[pages[topIdx]?.key], below: els.current[pages[topIdx - 1]?.key] }),
+    onCommit: () => { skipAnim.current = true; onPop(); },
+  });
+
+  const layer = (pg, cls) => (
+    <div
+      key={pg.key}
+      ref={(el) => { if (el) els.current[pg.key] = el; else delete els.current[pg.key]; }}
+      className={cls}
+      onScroll={(e) => { scrollMemo.current[memoPrefix + pg.key] = e.currentTarget.scrollTop; }}
+    >
+      {pg.node}
+    </div>
+  );
+  const out = pages.map((pg, i) => {
+    let cls = `nv-layer${i > 0 ? ' nv-pushed' : ''}`;
+    if (i === topIdx) cls += ' nv-top';
+    else if (i === topIdx - 1) cls += ' nv-below';
+    else cls += ' nv-hidden';
+    if (anim?.type === 'push') {
+      if (pg.key === anim.key) cls += ' nv-in';
+      else if (i === topIdx - 1) cls += ' nv-under-in';
+    }
+    if (anim?.type === 'pop' && i === topIdx) cls += ' nv-under-out';
+    return layer(pg, cls);
+  });
+  if (anim?.type === 'pop') out.push(layer(anim.page, 'nv-layer nv-pushed nv-top nv-out'));
+  return <main ref={hostRef} className="ww-main nv-host">{out}</main>;
+}
+
+// Dropdown under the event name: jump straight into another of your events,
+// join one by code or create one — without detouring through the lobby.
+function EventSwitcher({ me, memberships, currentId, unreadByEvent = {}, onPick, onJoin, onCreate, onOverview, onClose }) {
+  const [mode, setMode] = useState('list'); // list | join | create
+  const events = memberships.map(m => m.expand?.event).filter(Boolean)
+    .sort((a, b) => (a.id === currentId ? -1 : b.id === currentId ? 1 : 0)
+      || (Number(!!b.active) - Number(!!a.active))
+      || String(b.date || b.created || '').localeCompare(String(a.date || a.created || '')));
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="es-overlay" onClick={onClose}>
+      <div className={`es-menu ${mode !== 'list' ? 'form' : ''}`} role="menu" onClick={e => e.stopPropagation()}>
+        {mode === 'list' ? (
+          <>
+            <div className="es-head">Deine Events</div>
+            <div className="es-list">
+              {events.map(ev => {
+                const cur = ev.id === currentId;
+                const n = unreadByEvent[ev.id] || 0;
+                return (
+                  <button key={ev.id} className={`es-item ${cur ? 'current' : ''}`} role="menuitemradio" aria-checked={cur}
+                    onClick={() => onPick(ev.id)}>
+                    <span className="es-check">{cur && <Check size={18} strokeWidth={2.6} />}</span>
+                    <span className="es-main">
+                      <span className="es-name">{ev.name}</span>
+                      <span className="es-sub">
+                        {ev.active ? <span className="es-live">Live</span> : <span>Pausiert</span>}
+                        {formatEventDates(ev) ? ` · ${formatEventDates(ev)}` : ''}
+                      </span>
+                    </span>
+                    {n > 0 && !cur && <span className="es-badge">{n > 9 ? '9+' : n}</span>}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="es-actions">
+              <button className="es-action" role="menuitem" onClick={() => setMode('join')}><KeyRound size={18} /><span>Mit Code beitreten</span></button>
+              {isHost(me) && <button className="es-action" role="menuitem" onClick={() => setMode('create')}><Plus size={18} /><span>Neues Event</span></button>}
+              <button className="es-action muted" role="menuitem" onClick={onOverview}><LayoutGrid size={18} /><span>Event-Übersicht</span></button>
+            </div>
+          </>
+        ) : (
+          <div className="es-form">
+            <div className="es-form-head">
+              <button className="es-form-back" onClick={() => setMode('list')}><ChevronLeft size={22} /><span>Events</span></button>
+              <span className="es-form-title">{mode === 'join' ? 'Beitreten' : 'Neues Event'}</span>
+              <span />
+            </div>
+            {mode === 'join' ? <JoinForm onSubmit={onJoin} /> : <CreateEventForm onSubmit={onCreate} />}
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
   );
 }
 
@@ -2495,7 +2808,7 @@ function StartView({
       const rs = jeopardy?.rounds || [];
       const last = rs[rs.length - 1];
       if (last && !last.finishedAt) {
-        out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['games', 'jeopardy'] });
+        out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
     const openPolls = polls.filter(p => !p.closed && !pollVotes.some(v => v.poll === p.id && v.user === me.id));
@@ -2503,7 +2816,7 @@ function StartView({
       out.push({
         key: 'poll', icon: '📊',
         title: openPolls.length === 1 ? 'Neue Umfrage' : `${openPolls.length} offene Umfragen`,
-        sub: openPolls[0].question, go: ['more', 'polls'],
+        sub: openPolls[0].question, go: ['polls'],
       });
     }
     const users = members.map(m => m.expand?.user).filter(Boolean);
@@ -2511,8 +2824,8 @@ function StartView({
     const txs = kittySettlement(kitty?.expenses || [], [...users, ...ext]);
     const owe = txs.filter(t => t.from === me.id).reduce((s, t) => s + t.amount, 0);
     const get = txs.filter(t => t.to === me.id).reduce((s, t) => s + t.amount, 0);
-    if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['more', 'kitty'] });
-    else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['more', 'kitty'] });
+    if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['kitty'] });
+    else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['kitty'] });
     return out;
   }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, polls, pollVotes, kitty, members, usersById]);
 
@@ -2543,7 +2856,7 @@ function StartView({
       {next && (
         <section className="ab-section">
           <div className="ab-section-title">Als Nächstes</div>
-          <button className="ab-card" onClick={() => onGo('more', 'schedule')}>
+          <button className="ab-card" onClick={() => onGo('schedule')}>
             <span className="ab-card-icon time">
               <b>{next.time || '—'}</b>
               <small>{next.day === localISODay(new Date()) ? 'heute' : formatScheduleDay(next.day).split(',')[0]}</small>
@@ -2567,15 +2880,11 @@ function StartView({
 // ============================================================
 
 function GamesView({
-  me, admin, event, members, modules, moduleTab, setModuleTab, onToggleModule, isUnread = () => false,
-  competitions, matches, onCompetitionCreate, onCompetitionPatch, onCompetitionDelete, onMatchSave, onMatchDelete,
-  jeopardy, onJeopardyPatch, onJeopardyGenerate, onJeopardyRegenerate,
-  schnelleFragen, onSchnellePatch,
-  moduleSettingsOpen, setModuleSettingsOpen,
+  admin, modules, onOpen, onToggleModule, isUnread = () => false,
+  competitions, matches, jeopardy,
 }) {
   const [manageOpen, setManageOpen] = useState(false);
   const games = GAME_MODULES.filter(m => m.id !== 'challenges' && m.available && modules.includes(m.id));
-  const open = moduleTab ? moduleById(moduleTab) : null;
 
   const statusOf = (id) => {
     if (id === 'competitions') {
@@ -2592,37 +2901,6 @@ function GamesView({
     return '';
   };
 
-  const settingsDrawer = moduleSettingsOpen === 'jeopardy' && admin && (
-    <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
-      <JeopardyLiveSettings jeopardy={jeopardy} members={members} onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate} />
-    </ModuleSettingsDrawer>
-  );
-
-  if (open && modules.includes(open.id)) {
-    return (
-      <div className="ab-page">
-        <PageHeader back="Spiele" onBack={() => setModuleTab(null)} title={`${open.icon} ${open.name}`} />
-        {open.id === 'competitions' && (
-          <CompetitionsView
-            me={me} admin={admin} members={members}
-            competitions={competitions} matches={matches}
-            onCreate={onCompetitionCreate} onPatch={onCompetitionPatch} onDelete={onCompetitionDelete}
-            onMatchSave={onMatchSave} onMatchDelete={onMatchDelete}
-          />
-        )}
-        {open.id === 'jeopardy' && (
-          <JeopardyView
-            me={me} jeopardy={jeopardy} members={members} admin={admin} active={event.active}
-            onPatch={onJeopardyPatch} onJeopardyRegenerate={onJeopardyRegenerate}
-            onOpenSettings={() => setModuleSettingsOpen('jeopardy')}
-          />
-        )}
-        {open.id === 'schnelle_fragen' && <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />}
-        {settingsDrawer}
-      </div>
-    );
-  }
-
   return (
     <div className="ab-page">
       <PageHeader title="Spiele" right={admin && (
@@ -2637,7 +2915,7 @@ function GamesView({
       ) : (
         <div className="ab-game-list">
           {games.map(g => (
-            <button key={g.id} className="ab-game" onClick={() => setModuleTab(g.id)}>
+            <button key={g.id} className="ab-game" onClick={() => onOpen(g.id)}>
               <span className="ab-game-icon">{g.icon}</span>
               <span className="ab-card-main">
                 <span className="ab-game-name">{g.name}</span>
@@ -2669,7 +2947,6 @@ function GamesView({
           </div>
         </ModuleSettingsDrawer>
       )}
-      {settingsDrawer}
     </div>
   );
 }
@@ -2683,16 +2960,13 @@ const MORE_TITLES = {
   team_split: 'Teams auslosen', chessclock: 'Schachuhr', invite: 'Leute einladen',
   profile: 'Profil', settings: 'Event-Einstellungen',
 };
+const MORE_PAGES = Object.keys(MORE_TITLES);
+const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen'];
+const TAB_TITLES = { start: 'Start', games: 'Spiele', challenges: 'Challenges', chat: 'Chat', more: 'Mehr' };
+const NAV_INIT = { tab: 'start', stacks: { start: [], games: [], challenges: [], chat: [], more: [] } };
 
-function MoreView({ me, admin, members, open, setOpen, isUnread = () => false, onSwitchEvent, onLogout, children }) {
-  if (open) {
-    return (
-      <div className="ab-page">
-        <PageHeader back="Mehr" onBack={() => setOpen(null)} title={MORE_TITLES[open] || ''} />
-        {children}
-      </div>
-    );
-  }
+function MoreView({ me, admin, members, onOpen, isUnread = () => false, onSwitchEvent, onLogout }) {
+  const setOpen = onOpen;
   const tool = (id) => moduleById(id) || {};
   return (
     <div className="ab-page">
@@ -2779,7 +3053,8 @@ function useVisualViewport() {
   return vp;
 }
 
-function ChatView({ me, event, members, messages, unreadBy, open, setOpen, onSend, onDelete }) {
+function ChatView({ me, event, members, messages, unreadBy, open, onOpen, onBack, onSend, onDelete }) {
+  const setOpen = onOpen;
   const people = members.map(m => m.expand?.user).filter(u => u && u.id !== me.id);
   const byId = Object.fromEntries(members.map(m => m.expand?.user).filter(Boolean).map(u => [u.id, u]));
   const lastBy = {};
@@ -2792,18 +3067,19 @@ function ChatView({ me, event, members, messages, unreadBy, open, setOpen, onSen
   const dms = [...people].sort((a, b) =>
     (msgTime(lastBy[b.id]) - msgTime(lastBy[a.id])) || (a.displayName || '').localeCompare(b.displayName || ''));
 
+  let threadEl = null;
   if (open) {
     const partner = open === 'all' ? null : byId[open];
     const thread = messages.filter(m => chatKeyOf(m, me.id) === open);
-    return (
-      <ChatThread
+    threadEl = (
+      <ChatThread key={open}
         me={me} byId={byId} partner={partner} group={open === 'all'}
         title={open === 'all' ? event.name : (partner ? partner.displayName : 'Unbekannt')}
         subtitle={open === 'all' ? `${members.length} Leute` : ''}
         avatar={open === 'all' ? '👥' : (partner?.emoji || '🙂')}
         messages={thread}
         backBadge={Object.entries(unreadBy).reduce((n, [k, v]) => n + (k === open ? 0 : v), 0)}
-        onBack={() => setOpen(null)}
+        onBack={onBack}
         onSend={(text) => onSend(open === 'all' ? '' : open, text)}
         onDelete={onDelete}
       />
@@ -2831,6 +3107,7 @@ function ChatView({ me, event, members, messages, unreadBy, open, setOpen, onSen
 
   return (
     <div className="ab-page">
+      {threadEl}
       <PageHeader title="Chat" />
       <div className="ab-group">
         <Row k="all" avatar="👥" title={`Alle · ${event.name}`} m={lastBy.all} group />
@@ -2849,6 +3126,20 @@ function ChatView({ me, event, members, messages, unreadBy, open, setOpen, onSen
 
 function ChatThread({ me, byId, partner, group, title, subtitle, avatar, messages, backBadge, onBack, onSend, onDelete }) {
   const vp = useVisualViewport();
+  const screenRef = useRef(null);
+  const [leaving, setLeaving] = useState(false);
+  const goBack = () => {
+    if (leaving) return;
+    if (prefersReducedMotion()) { onBack(); return; }
+    inputRef.current?.blur();
+    setLeaving(true);
+    setTimeout(onBack, 260);
+  };
+  useSwipeBack(screenRef, {
+    enabled: !leaving,
+    getLayers: () => ({ top: screenRef.current }),
+    onCommit: onBack,
+  });
   const kbOpen = vp.kb > 20;
   const [text, setText] = useState('');
   const [selected, setSelected] = useState(null);
@@ -2926,9 +3217,9 @@ function ChatThread({ me, byId, partner, group, title, subtitle, avatar, message
   });
 
   return createPortal(
-    <div className="ct-screen" style={{ top: vp.top, height: vp.height }}>
+    <div ref={screenRef} className={`ct-screen ${leaving ? 'leaving' : ''}`} style={{ top: vp.top, height: vp.height }}>
       <header className="ct-head">
-        <button className="ct-back" onClick={onBack} aria-label="Zurück zu den Chats">
+        <button className="ct-back" onClick={goBack} aria-label="Zurück zu den Chats">
           <ChevronLeft size={26} />
           {backBadge > 0 ? <span className="ct-back-badge">{backBadge > 99 ? '99+' : backBadge}</span> : <span>Chats</span>}
         </button>
