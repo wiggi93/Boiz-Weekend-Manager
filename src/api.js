@@ -211,6 +211,21 @@ export async function updateMembership(memberRecordId, patch) {
   return pb.collection('event_members').update(memberRecordId, patch);
 }
 
+// ---- Snapshot: everything for one event in a single request ----
+// Same records the individual list calls would return (the backend checks each
+// against its collection's listRule). Throws on an older backend / non-member,
+// and the caller falls back to the individual requests.
+export async function getEventSnapshot(eventId) {
+  const res = await fetch(`${PB_URL}/api/boiz/snapshot?event=${encodeURIComponent(eventId)}`, {
+    headers: { Authorization: pb.authStore.token },
+  });
+  if (!res.ok) { const err = new Error(`snapshot ${res.status}`); err.status = res.status; throw err; }
+  const s = await res.json();
+  const stats = {};
+  for (const x of s.stats || []) stats[x.user] = { id: x.id, bonus: Number(x.bonus) || 0 };
+  return { ...s, stats };
+}
+
 // ---- Stats ----
 export async function loadEventStats(eventId) {
   const list = await pb.collection('stats').getFullList({ filter: `event="${eventId}"` });
