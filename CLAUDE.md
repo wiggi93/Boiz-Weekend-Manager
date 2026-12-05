@@ -14,9 +14,10 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - `users` (PB auth collection, extended) — `displayName`, `emoji`, `role`, food/drink/allergy wishes
 - `events` — name, date, code, active, modules[], hostUsers[], createdBy, ...
 - `event_members` — (event, user) join with unique index
-- `stats` — (event, user) drink counters (`beer`, `mische`)
-- `flunky` — one row per event, points-per-win + `games[]`
-- `custom_modules` — multi-row per event, generic competitions
+- `stats` — (event, user) host-set `bonus` points (old `beer`/`mische` counters are unused)
+- `competitions` — per event, generic "Wettkampf" (`format` duel|ranking, `pointsWin`, `placePoints`)
+- `competition_matches` — one row per result (`sides` + `winner` for duels, `places` for rankings)
+- Legacy, hidden, kept only as data: `flunky`, `custom_modules`, `wines`, `ml_*`, `werewolf*` (migrated into competitions by `1751300000_competitions.js`)
 
 API rules enforce that:
 - Members can only edit their own stats / profile
@@ -49,7 +50,7 @@ If you change the backend schema or hooks, the Watchtower step will redeploy the
 ## MCP server (`mcp-server/`)
 
 Lets Claude drive the app (create events, toggle modules, start Jeopardy
-rounds, book kitty expenses, send announcements, …). The 19 tools live in
+rounds, record competition results, book kitty expenses, send announcements, …). The 19 tools live in
 `tools.js` and are shared by two entrypoints:
 
 - **`http.js` — the hosted one (this is what people use).** Runs as the
@@ -69,9 +70,9 @@ rounds, book kitty expenses, send announcements, …). The 19 tools live in
 
 Notes:
 - Tools resolve events and people by NAME (fuzzy), not by id — "Marcus",
-  "Weinwanderung" etc. work directly.
-- Kitty settlement math is duplicated from `kittySettlement` in `src/App.jsx`;
-  keep the two in sync if that ever changes.
+  "Beer Pong" etc. work directly.
+- Kitty settlement math is duplicated from `kittySettlement` in `src/App.jsx`,
+  competition scoring from `matchPointsFor`; keep them in sync if that changes.
 - `mcp-server` is excluded from the frontend Docker build context.
 - DNS: `boiz-mcp` is a proxied CNAME → `dr-disco.duckdns.org`, same as the
   other boiz records.

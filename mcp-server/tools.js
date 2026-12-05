@@ -15,20 +15,16 @@ export function registerTools(server, ctx) {
 
   // ---------- helpers ----------
   const MODULE_IDS = {
-    drinks: 'Bier-Counter', flunky: 'Flunkyball', jeopardy: 'Jeopardy',
-    schnelle_fragen: '5 Schnelle', schedule: 'Programm', challenges: 'Challenges',
-    wine: 'Weinwanderung', mostlikely: 'Wer würde eher', werewolf: 'Werwolf',
+    competitions: 'Wettkämpfe', jeopardy: 'Jeopardy', schnelle_fragen: '5 Schnelle',
+    schedule: 'Programm', challenges: 'Challenges',
   };
   const MODULE_ALIASES = {
-    bier: 'drinks', drinks: 'drinks', getränke: 'drinks', biercounter: 'drinks',
-    flunky: 'flunky', flunkyball: 'flunky',
+    competitions: 'competitions', wettkämpfe: 'competitions', wettkaempfe: 'competitions', wettkampf: 'competitions',
+    sport: 'competitions', turnier: 'competitions', beerpong: 'competitions', padel: 'competitions', flunkyball: 'competitions',
     jeopardy: 'jeopardy', quiz: 'jeopardy',
     schnelle: 'schnelle_fragen', schnelle_fragen: 'schnelle_fragen', '5schnelle': 'schnelle_fragen',
     programm: 'schedule', schedule: 'schedule', plan: 'schedule',
     challenges: 'challenges', challenge: 'challenges',
-    wein: 'wine', wine: 'wine', weinwanderung: 'wine',
-    mostlikely: 'mostlikely', werwürdeeher: 'mostlikely', werwuerdeeher: 'mostlikely',
-    werwolf: 'werewolf', werewolf: 'werewolf', mafia: 'werewolf',
   };
   function normModule(input) {
     const key = String(input || '').toLowerCase().replace(/[\s\-']/g, '');
@@ -106,6 +102,38 @@ export function registerTools(server, ctx) {
       return fail(`❌ ${e?.message || 'Fehler'}${detail ? ` (${detail})` : ''}`);
     }
   };
+
+
+  // ---------- Wettkämpfe helpers (same math as matchPointsFor in src/App.jsx) ----------
+  const placePointsOf = (c) => (Array.isArray(c?.placePoints) && c.placePoints.length ? c.placePoints : [5, 3, 1]);
+  function matchPointsFor(userId, comp, m) {
+    if (comp?.format === 'ranking') {
+      const idx = (m.places || []).indexOf(userId);
+      return idx >= 0 ? (Number(placePointsOf(comp)[idx]) || 0) : 0;
+    }
+    const w = Number(m.winner);
+    if (m.winner == null || w < 0) return 0;
+    return ((m.sides || [])[w] || []).includes(userId) ? (Number(comp.pointsWin) || 0) : 0;
+  }
+  const matchPlayers = (m) => (m?.places?.length ? m.places : (m?.sides || []).flat());
+  async function loadCompetitions(eventId) {
+    const [comps, matches] = await Promise.all([
+      pb.collection('competitions').getFullList({ filter: `event="${eventId}"`, sort: 'created' }),
+      pb.collection('competition_matches').getFullList({ filter: `event="${eventId}"`, sort: '-created' }),
+    ]);
+    return { comps, matches };
+  }
+  function resolveCompetition(comps, nameOrId) {
+    const needle = String(nameOrId || '').trim().toLowerCase();
+    const hit = comps.find(c => c.id === nameOrId)
+      || comps.find(c => (c.name || '').toLowerCase() === needle);
+    if (hit) return hit;
+    const partial = comps.filter(c => (c.name || '').toLowerCase().includes(needle));
+    if (partial.length === 1) return partial[0];
+    throw new Error(partial.length
+      ? `Mehrdeutig — passt auf: ${partial.map(c => c.name).join(', ')}`
+      : `Kein Wettkampf "${nameOrId}". Vorhanden: ${comps.map(c => c.name).join(', ') || '(keine — mit competition_create anlegen)'}`);
+  }
 
   /** Same math as the app's kittySettlement, so numbers match exactly. */
   /** Mirrors expenseShares() in src/App.jsx — keep the two in sync. */
@@ -191,18 +219,16 @@ export function registerTools(server, ctx) {
 
   server.registerTool('get_event', {
     title: 'Event-Details',
-    description: 'Zeigt ein Event im Detail: Status, Join-Code, Module, Teilnehmer, Getränke-Konfiguration.',
+    description: 'Zeigt ein Event im Detail: Status, Join-Code, Module, Teilnehmer.',
     inputSchema: { event: z.string().describe('Event-Name oder -ID') },
   }, handler(async ({ event }) => {
     const ev = await resolveEvent(event);
     const members = await eventMembers(ev.id);
-    const drinks = Array.isArray(ev.drinks) && ev.drinks.length ? ev.drinks : [];
     return ok(
       `🍻 ${ev.name}${ev.date ? ` (${ev.date})` : ''}\n` +
       `Status: ${ev.active ? '🟢 live' : '⏸️ pausiert'} · Join-Code: ${ev.code}\n` +
       `Module: ${(ev.modules || []).map(m => MODULE_IDS[m] || m).join(', ') || '—'}\n` +
       `Teilnehmer (${members.length}): ${members.map(m => `${m.emoji || '🍺'} ${m.displayName || m.email}`).join(', ')}\n` +
-      `Getränke: ${drinks.length ? drinks.map(d => `${d.emoji || ''} ${d.label} = ${d.points} Pkt`).join(', ') : '(Standard)'}\n` +
       `id: ${ev.id}`
     );
   }));
@@ -214,18 +240,13 @@ export function registerTools(server, ctx) {
       name: z.string().describe('Name des Events'),
       date: z.string().optional().describe('Startdatum YYYY-MM-DD'),
       endDate: z.string().optional().describe('Enddatum YYYY-MM-DD'),
-      modules: z.array(z.string()).optional().describe('Module, z.B. ["jeopardy","wine","challenges"]'),
+      modules: z.array(z.string()).optional().describe('Module, z.B. ["competitions","jeopardy","challenges"]'),
     },
   }, handler(async ({ name, date, endDate, modules }) => {
-    const mods = (modules && modules.length ? modules.map(normModule) : ['drinks']);
+    const mods = (modules && modules.length ? modules.map(normModule) : ['jeopardy', 'challenges', 'competitions']);
     const ev = await pb.collection('events').create({
       name, date: date || '', endDate: endDate || '',
       modules: mods, active: false,
-      beerLabel: 'Bier', drinkLabel: 'Mische', pointsPerBeer: 1, pointsPerMische: 1,
-      drinks: [
-        { id: 'beer', emoji: '🍺', label: 'Bier', points: 1 },
-        { id: 'mische', emoji: '🍷', label: 'Mische', points: 1 },
-      ],
       createdBy: me().id,
     });
     // Creator joins their own event so it shows up for them right away.
@@ -256,7 +277,7 @@ export function registerTools(server, ctx) {
 
   server.registerTool('set_modules', {
     title: 'Module verwalten',
-    description: 'Fügt Module hinzu oder entfernt sie (Jeopardy, Weinwanderung, Challenges, Werwolf, …).',
+    description: 'Fügt Spiele-Module hinzu oder entfernt sie (Wettkämpfe, Jeopardy, Challenges, 5 Schnelle, Programm). Umfragen, Kassensturz, Teams und Schachuhr sind immer an.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
       add: z.array(z.string()).optional().describe('Module zum Aktivieren'),
@@ -294,20 +315,19 @@ export function registerTools(server, ctx) {
 
   server.registerTool('list_members', {
     title: 'Teilnehmer auflisten',
-    description: 'Zeigt alle Teilnehmer eines Events mit ihren Punkten aus Getränken/Bonus.',
+    description: 'Zeigt alle Teilnehmer eines Events mit ihren Wettkampf-Punkten und Bonus.',
     inputSchema: { event: z.string().describe('Event-Name oder -ID') },
   }, handler(async ({ event }) => {
     const ev = await resolveEvent(event);
     const members = await eventMembers(ev.id);
     const stats = await pb.collection('stats').getFullList({ filter: `event="${ev.id}"` });
     const byUser = Object.fromEntries(stats.map(s => [s.user, s]));
-    const drinks = Array.isArray(ev.drinks) && ev.drinks.length ? ev.drinks : [];
+    const { comps, matches } = await loadCompetitions(ev.id);
     return ok(members.map(m => {
-      const s = byUser[m.id];
-      const counts = (s?.counts && typeof s.counts === 'object') ? s.counts : {};
-      const drinkTxt = drinks.map(d => `${d.emoji || ''}${counts[d.id] || 0}`).join(' ');
-      const bonus = Number(s?.bonus) || 0;
-      return `• ${m.emoji || '🍺'} ${m.displayName || m.email}${drinkTxt ? ` — ${drinkTxt}` : ''}${bonus ? ` · Bonus ${bonus > 0 ? '+' : ''}${bonus}` : ''}`;
+      const bonus = Number(byUser[m.id]?.bonus) || 0;
+      let cp = 0;
+      for (const mt of matches) { const c = comps.find(x => x.id === mt.competition); if (c) cp += matchPointsFor(m.id, c, mt); }
+      return `• ${m.emoji || '🍺'} ${m.displayName || m.email} — 🏆 ${cp} Pkt${bonus ? ` · Bonus ${bonus > 0 ? '+' : ''}${bonus}` : ''}`;
     }).join('\n') || 'Keine Teilnehmer.');
   }));
 
@@ -657,98 +677,119 @@ export function registerTools(server, ctx) {
     );
   }));
 
-  // ---------- Wein ----------
-  server.registerTool('wine_add_bottle', {
-    title: 'Wein eintragen',
-    description: 'Trägt einen Wein zur Verkostung ein (alle können ihn dann bewerten).',
+  // ---------- Wettkämpfe ----------
+  server.registerTool('competition_list', {
+    title: 'Wettkämpfe & Tabellen',
+    description: 'Listet die Wettkämpfe eines Events (Beer Pong, Padel, Darts, …) mit Tabelle und den letzten Ergebnissen.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
-      name: z.string().describe('Name des Weins'),
-      note: z.string().optional().describe('Winzer / Ort / Notiz'),
+      competition: z.string().optional().describe('Nur diesen Wettkampf zeigen (Name)'),
     },
-  }, handler(async ({ event, name, note }) => {
+  }, handler(async ({ event, competition }) => {
     const ev = await resolveEvent(event);
-    const rec = await pb.collection('wines').create({ event: ev.id, name: String(name).trim(), note: note || '', addedBy: me().id });
-    return ok(`🍷 "${rec.name}" eingetragen${note ? ` (${note})` : ''} — alle können jetzt bewerten.`);
+    const members = await eventMembers(ev.id);
+    const { comps, matches } = await loadCompetitions(ev.id);
+    if (!comps.length) return ok(`Noch keine Wettkämpfe in "${ev.name}". Mit competition_create anlegen.`);
+    const list = competition ? [resolveCompetition(comps, competition)] : comps;
+    return ok(list.map(c => {
+      const ms = matches.filter(m => m.competition === c.id);
+      const t = {};
+      for (const m of ms) for (const uid of matchPlayers(m)) t[uid] = (t[uid] || 0) + matchPointsFor(uid, c, m);
+      const table = Object.entries(t).sort((a, b) => b[1] - a[1])
+        .map(([uid, p], i) => `   ${i + 1}. ${nameOf(members, uid)} — ${p} Pkt`).join('\n');
+      const recent = ms.slice(0, 3).map(m => c.format === 'ranking'
+        ? `   • ${(m.places || []).map((u, i) => `${i + 1}. ${nameOf(members, u)}`).join(', ')}`
+        : `   • ${(m.sides || []).map((sd, i) => `${sd.map(u => nameOf(members, u)).join(' & ')}${Number(m.winner) === i ? ' 🏆' : ''}`).join(' vs ')}${Array.isArray(m.score) && m.score.length ? ` (${m.score.join(':')})` : ''}${Number(m.winner) === -1 ? ' — unentschieden' : ''}`
+      ).join('\n');
+      return `${c.emoji || '🏆'} ${c.name} — ${c.format === 'ranking' ? `Rangliste (${placePointsOf(c).join('/')} Pkt)` : `Duell (${Number(c.pointsWin) || 0} Pkt pro Sieg)`} · ${ms.length} Spiele\n` +
+        (table ? `${table}\n` : '   (noch keine Ergebnisse)\n') +
+        (recent ? `  Zuletzt:\n${recent}` : '');
+    }).join('\n\n'));
   }));
 
-  server.registerTool('wine_push_fact', {
-    title: 'Wein-Fun-Fact pushen',
-    description: 'Schickt allen sofort einen zufälligen Wein-Fun-Fact als Push.',
-    inputSchema: { event: z.string().describe('Event-Name oder -ID') },
-  }, handler(async ({ event }) => {
-    const ev = await resolveEvent(event);
-    await apiPost('/api/wine/fact-push', { eventId: ev.id });
-    return ok(`🍷 Spontaner Wein-Fact an alle in "${ev.name}" verschickt.`);
-  }));
-
-  // ---------- Getränke ----------
-  server.registerTool('set_drinks', {
-    title: 'Getränke konfigurieren',
-    description: 'Legt fest, womit gepunktet wird — z.B. Großer Wein = 2 Punkte, Kleiner Wein = 1 Punkt.',
+  server.registerTool('competition_create', {
+    title: 'Wettkampf anlegen',
+    description: 'Legt einen Wettkampf an. format "duel" = Seite gegen Seite (1v1 oder Teams), Gewinner bekommen pointsWin. format "ranking" = alle werden platziert, Punkte nach placePoints.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
-      drinks: z.array(z.object({
-        label: z.string().describe('Name, z.B. "Großer Wein"'),
-        points: z.number().describe('Punkte pro Getränk'),
-        emoji: z.string().optional().describe('Emoji, z.B. 🍷'),
-      })).describe('Die komplette Getränke-Liste (ersetzt die bisherige)'),
+      name: z.string().describe('z.B. "Beer Pong", "Darts"'),
+      format: z.enum(['duel', 'ranking']).optional().describe('Default duel'),
+      emoji: z.string().optional(),
+      pointsWin: z.number().optional().describe('Punkte pro Sieg (duel, Default 3)'),
+      placePoints: z.array(z.number()).optional().describe('Punkte für Platz 1, 2, 3 … (ranking, Default [5,3,1])'),
     },
-  }, handler(async ({ event, drinks }) => {
+  }, handler(async ({ event, name, format, emoji, pointsWin, placePoints }) => {
     const ev = await resolveEvent(event);
-    if (!drinks?.length) return fail('Mindestens ein Getränk angeben.');
-    const list = drinks.slice(0, 8).map((d, i) => ({
-      id: `dr${i + 1}`, emoji: d.emoji || '🍺',
-      label: String(d.label).trim() || `Drink ${i + 1}`,
-      points: Math.max(0, Number(d.points) || 0),
-    }));
-    await pb.collection('events').update(ev.id, {
-      drinks: list,
-      beerLabel: list[0]?.label || 'Bier', pointsPerBeer: list[0]?.points ?? 1,
-      drinkLabel: list[1]?.label || 'Mische', pointsPerMische: list[1]?.points ?? 1,
+    const fmt = format || 'duel';
+    const rec = await pb.collection('competitions').create({
+      event: ev.id, name: String(name).trim(), emoji: emoji || '🏆', format: fmt,
+      pointsWin: Math.max(0, Number(pointsWin ?? 3) || 0),
+      placePoints: (placePoints && placePoints.length ? placePoints : [5, 3, 1]).map(n => Math.max(0, Number(n) || 0)).slice(0, 8),
+      createdBy: me().id,
     });
-    return ok(`🍺 Getränke für "${ev.name}":\n` + list.map(d => `  ${d.emoji} ${d.label} = ${d.points} Pkt`).join('\n'));
+    let note = '';
+    if (!(ev.modules || []).includes('competitions')) {
+      try { await pb.collection('events').update(ev.id, { modules: ['competitions', ...(ev.modules || [])] }); note = '\n(Modul Wettkämpfe wurde aktiviert.)'; }
+      catch (_) { note = '\n⚠️ Modul Wettkämpfe ist im Event nicht aktiv — ein Host muss es einschalten.'; }
+    }
+    return ok(`✅ ${rec.emoji} ${rec.name} angelegt — ${fmt === 'ranking' ? `Rangliste, ${rec.placePoints.join('/')} Pkt` : `Duell, ${rec.pointsWin} Pkt pro Sieg`}.${note}`);
   }));
 
-  // ---------- Wer würde eher ----------
-  server.registerTool('mostlikely_start_round', {
-    title: 'Wer-würde-eher-Runde',
-    description: 'Startet eine Runde "Wer würde eher" — entweder mit eigenen Fragen oder zufälligen aus dem Katalog.',
+  server.registerTool('competition_record_result', {
+    title: 'Ergebnis eintragen',
+    description: 'Trägt ein Ergebnis ein. Duell: winners + losers (Namen; bei Unentschieden draw=true, dann sind winners/losers einfach die zwei Seiten), optional score [Gewinner, Verlierer]. Rangliste: places = Namen in Reihenfolge der Platzierung.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
-      questions: z.array(z.string()).optional().describe('Eigene Fragen. Ohne Angabe: zufällige aus dem Katalog.'),
-      count: z.number().optional().describe('Anzahl zufälliger Fragen (Default 5)'),
-      points: z.number().optional().describe('Punkte pro Frage (Default 2)'),
+      competition: z.string().describe('Wettkampf-Name, z.B. "Beer Pong"'),
+      winners: z.array(z.string()).optional().describe('Duell: Gewinner-Seite'),
+      losers: z.array(z.string()).optional().describe('Duell: Verlierer-Seite'),
+      draw: z.boolean().optional().describe('Duell: unentschieden'),
+      score: z.array(z.number()).optional().describe('Duell: Spielstand [Gewinner, Verlierer], z.B. [10, 7]'),
+      places: z.array(z.string()).optional().describe('Rangliste: Namen von Platz 1 abwärts'),
     },
-  }, handler(async ({ event, questions, count, points }) => {
+  }, handler(async ({ event, competition, winners, losers, draw, score, places }) => {
     const ev = await resolveEvent(event);
-    if (!(ev.modules || []).includes('mostlikely')) {
-      return fail(`"Wer würde eher" ist nicht aktiviert. Erst mit set_modules add=["mostlikely"] aktivieren.`);
+    const members = await eventMembers(ev.id);
+    const { comps } = await loadCompetitions(ev.id);
+    const c = resolveCompetition(comps, competition);
+    const base = { competition: c.id, event: ev.id, createdBy: me().id };
+    if (c.format === 'ranking') {
+      if (!places || places.length < 2) return fail('Rangliste: mindestens zwei Namen in places angeben.');
+      const ids = resolveMemberNames(members, places);
+      await pb.collection('competition_matches').create({ ...base, places: ids, sides: [], winner: null, score: [] });
+      const pp = placePointsOf(c);
+      return ok(`${c.emoji || '🏆'} ${c.name}:\n` + ids.map((u, i) => `  ${i + 1}. ${nameOf(members, u)} +${Number(pp[i]) || 0}`).join('\n'));
     }
-    const BANK = [
-      'im Knast landen', 'einen Promi heiraten', 'als Erster heute einschlafen',
-      'bei einer Quizshow gewinnen', 'sich auf einer Wanderung verlaufen',
-      'die teuerste Runde ausgeben', 'mit Fremden Freundschaft schließen',
-      'ein Tattoo aus einer Bierlaune bereuen', 'als Erster betrunken sein',
-      'die ganze Nacht durchmachen', 'die Karaoke-Bühne nicht mehr verlassen',
-      'auswandern und nie zurückkommen', 'reich und berühmt werden',
-      'beim Trinkspiel als Erster aussteigen', 'ein Geheimnis ausplaudern',
-    ];
-    let texts = (questions || []).map(q => String(q).trim()).filter(Boolean);
-    if (!texts.length) {
-      const n = Math.max(1, Math.min(Number(count) || 5, BANK.length));
-      const pool = [...BANK].sort(() => Math.random() - 0.5).slice(0, n);
-      texts = pool.map(t => `Wer würde am ehesten ${t}?`);
-    }
-    const round = `r-${Date.now()}`;
-    const pts = Number(points) || 2;
-    for (const text of texts) {
-      await pb.collection('ml_questions').create({
-        event: ev.id, createdBy: me().id, text, points: pts, round, closed: false, winnerId: '',
-      });
-    }
-    return ok(`🤔 Runde mit ${texts.length} Fragen gestartet (je ${pts} Pkt):\n` + texts.map(t => `  • ${t}`).join('\n'));
+    if (!winners?.length || !losers?.length) return fail('Duell: winners und losers angeben.');
+    const a = resolveMemberNames(members, winners);
+    const b = resolveMemberNames(members, losers);
+    if (a.some(u => b.includes(u))) return fail('Jemand steht auf beiden Seiten.');
+    await pb.collection('competition_matches').create({
+      ...base, sides: [a, b], winner: draw ? -1 : 0,
+      score: Array.isArray(score) && score.length === 2 ? score.map(n => Number(n) || 0) : [], places: [],
+    });
+    const names = (ids) => ids.map(u => nameOf(members, u)).join(' & ');
+    return ok(draw
+      ? `${c.emoji || '🏆'} ${c.name}: ${names(a)} vs ${names(b)} — unentschieden.`
+      : `${c.emoji || '🏆'} ${c.name}: ${names(a)} schlägt ${names(b)}${score?.length === 2 ? ` ${score.join(':')}` : ''} — je +${Number(c.pointsWin) || 0} Pkt.`);
   }));
 
+  server.registerTool('competition_delete_result', {
+    title: 'Ergebnis löschen',
+    description: 'Löscht das zuletzt eingetragene Ergebnis eines Wettkampfs (z.B. bei Vertippern). Nur der Eintragende, der Ersteller des Wettkampfs oder ein Host darf das.',
+    inputSchema: {
+      event: z.string().describe('Event-Name oder -ID'),
+      competition: z.string().describe('Wettkampf-Name'),
+    },
+  }, handler(async ({ event, competition }) => {
+    const ev = await resolveEvent(event);
+    const members = await eventMembers(ev.id);
+    const { comps, matches } = await loadCompetitions(ev.id);
+    const c = resolveCompetition(comps, competition);
+    const last = matches.find(m => m.competition === c.id);
+    if (!last) return fail(`${c.name} hat noch keine Ergebnisse.`);
+    await pb.collection('competition_matches').delete(last.id);
+    return ok(`🗑️ Letztes Ergebnis bei ${c.name} gelöscht (${matchPlayers(last).map(u => nameOf(members, u)).join(', ')}).`);
+  }));
 
 }
