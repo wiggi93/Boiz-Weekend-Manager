@@ -7,7 +7,7 @@ import {
   Mail, Lock, UserPlus, Shield, KeyRound, Play, Pause,
   Hourglass, Eye, EyeOff, Dice5, Trash2, Flag, Crown,
   ChevronRight, ChevronDown, ChevronLeft, Bell, BellOff, Target, Send, Pencil,
-  Gamepad2, LayoutGrid,
+  Gamepad2, LayoutGrid, Ellipsis,
 } from 'lucide-react';
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
@@ -4774,8 +4774,20 @@ function ScheduleEntryDrawer({ entry, onSave, onClose, eventDays = [], openEnded
 }
 
 // ============================================================
-// Challenges (peer dares for points)
+// Challenges — peer dares, decided by the group
 // ============================================================
+// Flow (non-secret 1:1): Punkte (group taps a fair value, majority → median)
+// → Machen (the challenged player reports "geschafft", with photo if needed)
+// → Urteil (group votes zählt / zählt nicht, majority decides). The automatic
+// steps run server-side (backend/pb_hooks/challenge_flow.js). Secret dares are
+// decided by their creator; group dares by their creator per participant.
+
+const CH_POINTS = [1, 2, 3, 5, 8, 10];
+const chMedian = (arr) => {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b); const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+};
 
 function ChallengesView({ me, admin, members, challenges, votes = [], entries = [], onCreate, onResolve, onDelete, onVote, onPhoto, onEntryResolve, onEntryPhoto, jump, onJumpDone }) {
   const usersById = useMemo(() => {
@@ -4784,493 +4796,448 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
     return m;
   }, [members]);
   const others = members.map(m => m.expand?.user).filter(u => u && u.id !== me.id);
+  const nm = (id) => (id === me.id ? 'Du' : usersById[id]?.displayName || '?');
+  const emo = (id) => usersById[id]?.emoji || '🍺';
 
-  const [mode, setMode] = useState('single'); // 'single' | 'random' | 'group'
-  const [toUser, setToUser] = useState('');
-  const [groupSel, setGroupSel] = useState([]); // selected co-players for a group challenge
-  const [includeMe, setIncludeMe] = useState(false); // creator takes part too?
-  const [text, setText] = useState('');
-  const [reward, setReward] = useState(3);
-  const [secret, setSecret] = useState(false);
-  const [isPhoto, setIsPhoto] = useState(false);
-  const [rolled, setRolled] = useState(false); // text came from the random bank → photo is auto
-  const [busy, setBusy] = useState(false);
-  const [failingId, setFailingId] = useState(null); // challenge being marked failed
-  const [penalty, setPenalty] = useState(3);
-  const [createOpen, setCreateOpen] = useState(false); // create form collapsed by default
-  const [highlightId, setHighlightId] = useState(null); // challenge jumped-to from a push
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [tab, setTab] = useState('active');
+  const [highlightId, setHighlightId] = useState(null);
+  const [manageId, setManageId] = useState(null);
 
-  // ---- Group-challenge helpers ----
   const entriesFor = (cid) => entries.filter(en => en.challenge === cid);
-  // A group challenge is "done" once every participant's entry has a verdict.
   const groupResolved = (c) => { const es = entriesFor(c.id); return es.length > 0 && es.every(en => en.status === 'done' || en.status === 'failed'); };
+  const isResolved = (c) => (c.group ? groupResolved(c) : (c.status === 'done' || c.status === 'failed'));
+  const votesFor = (cid, phase) => votes.filter(v => v.challenge === cid && v.phase === phase);
+  const myVote = (cid, phase) => votesFor(cid, phase).find(v => v.voter === me.id);
+  const eligibleCount = Math.max(0, members.length - 1);
+  const majority = Math.floor(eligibleCount / 2) + 1;
+  const canManage = (c) => c.fromUser === me.id || admin;
+  const canSee = (c) => !c.secret || c.fromUser === me.id || c.toUser === me.id || admin;
+  const proposed = (c) => chMedian(votesFor(c.id, 'points').map(v => Number(v.points) || 0).filter(Boolean)) || Number(c.reward) || 0;
 
-  const active = challenges.filter(c => c.group ? !groupResolved(c) : (c.status !== 'done' && c.status !== 'failed'));
-  const resolved = challenges.filter(c => c.group ? groupResolved(c) : (c.status === 'done' || c.status === 'failed'));
-
-  // Open the create form by default only when there's nothing else to look at.
-  useEffect(() => { if (challenges.length === 0) setCreateOpen(true); }, [challenges.length === 0]);
-  // Default a group challenge to "everyone else takes part".
-  useEffect(() => { setGroupSel(others.map(u => u.id)); }, [others.map(u => u.id).join(',')]);
-
-  // Deep-link from a challenge push → scroll to it + highlight briefly.
+  // Deep link (push / bell / start card) → scroll to the card and flash it.
   useEffect(() => {
     if (!jump) return;
+    const target = challenges.find(c => c.id === jump);
+    if (target && isResolved(target)) setTab('done');
     const t = setTimeout(() => {
-      const el = document.getElementById(`chal-${jump}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById(`chal-${jump}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setHighlightId(jump);
-      setTimeout(() => setHighlightId(null), 2600);
-    }, 120);
+      setTimeout(() => setHighlightId(null), 2400);
+    }, 150);
     onJumpDone?.();
     return () => clearTimeout(t);
   }, [jump]);
-  const textOk = text.trim().length >= 2 && Number(reward) > 0;
-  // Participants of the group challenge being composed (selected co-players + me if I take part).
-  const groupParticipants = [...groupSel, ...(includeMe ? [me.id] : [])];
-  const valid = textOk && others.length > 0 && (
-    mode === 'single' ? !!toUser :
-    mode === 'group' ? groupParticipants.length > 0 :
-    true
+
+  const active = challenges.filter(c => !isResolved(c));
+  const resolved = challenges.filter(isResolved);
+  const needsMyVote = (c) => !c.group && !c.secret && c.toUser !== me.id
+    && ((c.status === 'voting' && !myVote(c.id, 'points')) || (c.status === 'judging' && !myVote(c.id, 'done')));
+  const isMine = (c) => (c.group
+    ? entriesFor(c.id).some(en => en.user === me.id && (en.status || 'pending') !== 'done' && en.status !== 'failed')
+    : c.toUser === me.id);
+  const groupNeedsMe = (c) => c.group && canManage(c) && entriesFor(c.id).some(en => en.status === 'claimed');
+  const secretNeedsMe = (c) => !c.group && c.secret && c.fromUser === me.id;
+  const mine = active.filter(isMine);
+  const toDo = active.filter(c => !isMine(c) && (needsMyVote(c) || groupNeedsMe(c) || secretNeedsMe(c)));
+  const rest = active.filter(c => !mine.includes(c) && !toDo.includes(c));
+
+  const pickPhoto = (handler) => (e) => { const f = e.target.files && e.target.files[0]; if (f) handler(f); e.target.value = ''; };
+  const PhotoButtons = ({ onFile, label = 'Fotobeweis' }) => (
+    <div className="ch-photo-btns">
+      <label className="ch-btn secondary">📷 {label}
+        <input type="file" accept="image/*" capture="environment" hidden onChange={pickPhoto(onFile)} />
+      </label>
+      <label className="ch-btn secondary">🖼️ Galerie
+        <input type="file" accept="image/*" hidden onChange={pickPhoto(onFile)} />
+      </label>
+    </div>
   );
-  const toggleGroupSel = (id) => setGroupSel(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
-  const canResolve = (c) => c.fromUser === me.id || admin;
-  // Who may read a secret challenge's text: the two involved + host/admin.
-  const canSeeSecret = (c) => !c.secret || c.fromUser === me.id || c.toUser === me.id || admin;
+  const Photo = ({ url, thumb }) => (
+    <a className="ch-photo" href={url} target="_blank" rel="noopener noreferrer"><img src={thumb} alt="Fotobeweis" loading="lazy" /></a>
+  );
 
-  // ---- Group-voting helpers (non-secret challenges) ----
-  const median = (arr) => {
-    if (!arr.length) return 0;
-    const s = [...arr].sort((a, b) => a - b); const mid = Math.floor(s.length / 2);
-    return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
-  };
-  const votesFor = (cid, phase) => votes.filter(v => v.challenge === cid && v.phase === phase);
-  const myVote = (cid, phase) => votesFor(cid, phase).find(v => v.voter === me.id);
-  // Everyone except the challenged player is eligible to vote.
-  const eligibleCount = Math.max(0, members.length - 1);
-  const majorityNeeded = Math.floor(eligibleCount / 2) + 1;
-  const iAmEligible = (c) => c.toUser !== me.id;
-  const pointsAgreed = (c) => median(votesFor(c.id, 'points').map(v => Number(v.points) || 0)) || Number(c.reward) || 0;
-  const doneTally = (c) => {
-    const vs = votesFor(c.id, 'done');
-    return { yes: vs.filter(v => v.verdict === 'done').length, no: vs.filter(v => v.verdict === 'failed').length, total: vs.length };
-  };
-  const POINT_CHOICES = [1, 2, 3, 5, 8, 10];
-
-  // Photo proof. Public challenges → everyone sees; secret → only the two
-  // involved (canSeeSecret). The challenged player uploads it.
-  const renderPhoto = (c) => {
-    if (!c.isPhoto) return null;
-    const canSee = canSeeSecret(c);
-    if (c.photo) {
-      if (!canSee) return <div className="ww-muted" style={{ fontSize: 11, marginTop: 8 }}>📸 Fotobeweis vorhanden (nur für die Beteiligten sichtbar)</div>;
-      return (
-        <a className="ww-chal-photo" href={challengePhotoUrl(c)} target="_blank" rel="noopener noreferrer">
-          <img src={challengePhotoUrl(c, '0x320')} alt="Fotobeweis" loading="lazy" />
-        </a>
-      );
-    }
-    if (c.toUser === me.id) {
-      const pick = (e) => { const f = e.target.files && e.target.files[0]; if (f) onPhoto?.(c.id, f); e.target.value = ''; };
-      return (
-        <div className="ww-chal-photo-actions">
-          <label className="ww-chal-photo-upload">
-            📷 Foto machen
-            <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={pick} />
-          </label>
-          <label className="ww-chal-photo-upload">
-            🖼️ Aus Galerie
-            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={pick} />
-          </label>
-        </div>
-      );
-    }
-    return <div className="ww-muted" style={{ fontSize: 11, marginTop: 8 }}>📸 Wartet auf Fotobeweis…</div>;
-  };
-
-  // Group-challenge photo proof per participant. Group challenges are public, so
-  // everyone sees every photo (the combined gallery); only the participant
-  // themselves may upload their own.
-  const renderEntryPhoto = (c, en, mine) => {
-    if (!c.isPhoto) return null;
-    if (en.photo) {
-      return (
-        <a className="ww-chal-photo" href={challengeEntryPhotoUrl(en)} target="_blank" rel="noopener noreferrer">
-          <img src={challengeEntryPhotoUrl(en, '0x320')} alt="Fotobeweis" loading="lazy" />
-        </a>
-      );
-    }
-    if (mine) {
-      const pick = (e) => { const f = e.target.files && e.target.files[0]; if (f) onEntryPhoto?.(en.id, f); e.target.value = ''; };
-      return (
-        <div className="ww-chal-photo-actions">
-          <label className="ww-chal-photo-upload">
-            📷 Foto machen
-            <input type="file" accept="image/*" capture="environment" style={{ display: 'none' }} onChange={pick} />
-          </label>
-          <label className="ww-chal-photo-upload">
-            🖼️ Aus Galerie
-            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={pick} />
-          </label>
-        </div>
-      );
-    }
-    return <div className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>📸 Wartet auf Fotobeweis…</div>;
-  };
-
-  const uname = (id) => { const u = usersById[id]; return u ? `${u.emoji || '🍺'} ${u.displayName || u.email}` : '?'; };
-
-  // ---- One combined card for a whole group challenge (active or resolved) ----
-  const renderGroupCard = (c) => {
-    const es = entriesFor(c.id).slice().sort((a, b) => uname(a.user).localeCompare(uname(b.user)));
-    const canManage = canResolve(c);
-    const reward = Number(c.reward) || 0;
-    const doneCount = es.filter(en => en.status === 'done').length;
-    const finishedCount = es.filter(en => en.status === 'done' || en.status === 'failed').length;
+  const steps = (c) => {
+    const order = ['voting', 'open', 'judging'];
+    const idx = order.indexOf(c.status);
     return (
-      <div key={c.id} id={`chal-${c.id}`} className={`ww-chal-card group ${highlightId === c.id ? 'highlight' : ''}`}>
-        <div className="ww-chal-top">
-          <span className="ww-chal-who">{uname(c.fromUser)} → <b>👥 Gruppe ({es.length})</b></span>
-          <span className="ww-chal-reward">+{reward}</span>
+      <div className="ch-steps" aria-hidden="true">
+        {['Punkte', 'Machen', 'Urteil'].map((l, i) => (
+          <span key={l} className={`ch-step ${i < idx ? 'past' : ''} ${i === idx ? 'now' : ''}`}>{l}</span>
+        ))}
+      </div>
+    );
+  };
+
+  const manageRow = (c) => (
+    <div className="ch-manage">
+      {!c.group && !isResolved(c) && <>
+        <button onClick={() => { onResolve(c.id, { status: 'done' }); setManageId(null); }}>✓ Als geschafft werten</button>
+        <button onClick={() => { onResolve(c.id, { status: 'failed' }); setManageId(null); }}>✗ Als gescheitert werten</button>
+        {!c.secret && c.status !== 'voting' && <button onClick={() => { onResolve(c.id, { status: 'voting' }); setManageId(null); }}>↺ Zurück zur Punkte-Abstimmung</button>}
+      </>}
+      {!c.group && isResolved(c) && <button onClick={() => { onResolve(c.id, { status: c.secret ? 'open' : 'judging' }); setManageId(null); }}>↺ Wieder öffnen</button>}
+      <button className="danger" onClick={() => { setManageId(null); onDelete(c.id); }}>Löschen</button>
+    </div>
+  );
+
+  const renderSingle = (c) => {
+    const pts = c.status === 'voting' ? proposed(c) : Number(c.reward) || 0;
+    const visible = canSee(c);
+    const amTarget = c.toUser === me.id;
+    const ptsVotes = votesFor(c.id, 'points');
+    const verdicts = votesFor(c.id, 'done');
+    const yes = verdicts.filter(v => v.verdict === 'done').length;
+    const no = verdicts.filter(v => v.verdict === 'failed').length;
+    const needsPhoto = c.isPhoto && !c.photo;
+    let body = null;
+
+    if (c.status === 'done' || c.status === 'failed') {
+      body = (
+        <div className={`ch-result ${c.status}`}>
+          {c.status === 'done' ? `✓ Geschafft · +${pts}` : `✗ Nicht geschafft${Number(c.penalty) ? ` · −${c.penalty}` : ''}`}
         </div>
-        <div className="ww-chal-badges">
-          <span className="ww-chal-badge group">👥 Gruppen-Challenge</span>
-          {c.isPhoto && <span className="ww-chal-badge photo">📸 Fotobeweis</span>}
+      );
+    } else if (c.secret) {
+      body = c.fromUser === me.id || admin ? (
+        <div className="ch-actions two">
+          <button className="ch-btn good" onClick={() => onResolve(c.id, { status: 'done' })}><Check size={18} /> Geschafft</button>
+          <button className="ch-btn bad" onClick={() => onResolve(c.id, { status: 'failed' })}><X size={18} /> Nicht geschafft</button>
         </div>
-        <div className="ww-chal-text">{c.text}</div>
-        <div className="ww-chal-votestat">✅ {doneCount} geschafft · {finishedCount}/{es.length} bewertet</div>
-        <div className="ww-chal-entries">
+      ) : amTarget ? (
+        <>
+          {needsPhoto && <PhotoButtons onFile={(f) => onPhoto(c.id, f)} />}
+          <div className="ch-wait">{nm(c.fromUser)} entscheidet, ob es zählt.</div>
+        </>
+      ) : <div className="ch-wait">Geheim zwischen {nm(c.fromUser)} und {nm(c.toUser)}.</div>;
+    } else if (c.status === 'voting') {
+      body = amTarget ? (
+        <div className="ch-wait">Die anderen legen gerade fest, wie viele Punkte das wert ist · {ptsVotes.length}/{majority}</div>
+      ) : (
+        <>
+          <div className="ch-ask">Wie viele Punkte ist das wert?</div>
+          <div className="ch-chips">
+            {CH_POINTS.map(p => (
+              <button key={p} className={`ch-chip ${Number(myVote(c.id, 'points')?.points) === p ? 'on' : ''}`} onClick={() => onVote(c.id, 'points', p)}>{p}</button>
+            ))}
+          </div>
+          <div className="ch-progress">{ptsVotes.length} von {majority} Stimmen · danach geht's los</div>
+        </>
+      );
+    } else if (c.status === 'open') {
+      body = amTarget ? (
+        <>
+          {needsPhoto && <PhotoButtons onFile={(f) => onPhoto(c.id, f)} label="Foto machen" />}
+          <button className={`ch-btn good wide ${needsPhoto ? 'disabled' : ''}`} disabled={needsPhoto}
+            onClick={() => onResolve(c.id, { status: 'judging' })}>
+            <Check size={18} /> {needsPhoto ? 'Erst Foto, dann melden' : 'Geschafft melden'}
+          </button>
+          <button className="ch-link" onClick={async () => {
+            if (await appConfirm('Aufgeben? Die Challenge zählt dann als nicht geschafft.', { title: 'Aufgeben?', okLabel: 'Aufgeben' })) onResolve(c.id, { status: 'failed' });
+          }}>Aufgeben</button>
+        </>
+      ) : <div className="ch-wait">⏳ {nm(c.toUser)} ist dran.</div>;
+    } else if (c.status === 'judging') {
+      body = amTarget ? (
+        <div className="ch-wait">Die Gruppe stimmt ab, ob es zählt · {yes} ja / {no} nein</div>
+      ) : (
+        <>
+          <div className="ch-ask">Zählt das?</div>
+          <div className="ch-actions two">
+            <button className={`ch-btn good ${myVote(c.id, 'done')?.verdict === 'done' ? 'on' : ''}`} onClick={() => onVote(c.id, 'done', 'done')}><Check size={18} /> Zählt</button>
+            <button className={`ch-btn bad ${myVote(c.id, 'done')?.verdict === 'failed' ? 'on' : ''}`} onClick={() => onVote(c.id, 'done', 'failed')}><X size={18} /> Zählt nicht</button>
+          </div>
+          <div className="ch-progress">{yes} ja · {no} nein · {majority} entscheiden</div>
+        </>
+      );
+    }
+
+    return (
+      <div key={c.id} id={`chal-${c.id}`} className={`ch-card ${c.status} ${highlightId === c.id ? 'flash' : ''}`}>
+        <div className="ch-head">
+          <span className="ch-av">{emo(c.toUser)}</span>
+          <span className="ch-who">
+            <b>{nm(c.toUser)}</b>
+            <small>von {nm(c.fromUser)} · {fmtRelTime(c.created)}</small>
+          </span>
+          <span className="ch-pts">{pts}<small>Pkt</small></span>
+        </div>
+        <div className="ch-text">{visible ? c.text : '🤫 Geheime Challenge'}</div>
+        {(c.isPhoto || c.secret) && (
+          <div className="ch-tags">
+            {c.secret && <span>🤫 Geheim</span>}
+            {c.isPhoto && <span>📸 Fotobeweis</span>}
+          </div>
+        )}
+        {c.photo && visible && <Photo url={challengePhotoUrl(c)} thumb={challengePhotoUrl(c, '0x480')} />}
+        {!c.secret && !isResolved(c) && steps(c)}
+        {body}
+        {canManage(c) && (
+          <button className="ch-more" onClick={() => setManageId(manageId === c.id ? null : c.id)} aria-label="Optionen">
+            <Ellipsis size={18} />
+          </button>
+        )}
+        {manageId === c.id && manageRow(c)}
+      </div>
+    );
+  };
+
+  const renderGroup = (c) => {
+    const es = entriesFor(c.id);
+    const reward = Number(c.reward) || 0;
+    const done = es.filter(en => en.status === 'done').length;
+    return (
+      <div key={c.id} id={`chal-${c.id}`} className={`ch-card group ${highlightId === c.id ? 'flash' : ''}`}>
+        <div className="ch-head">
+          <span className="ch-av">👥</span>
+          <span className="ch-who">
+            <b>{es.length} Leute</b>
+            <small>von {nm(c.fromUser)} · {fmtRelTime(c.created)}</small>
+          </span>
+          <span className="ch-pts">{reward}<small>Pkt</small></span>
+        </div>
+        <div className="ch-text">{c.text}</div>
+        {c.isPhoto && <div className="ch-tags"><span>📸 Fotobeweis</span></div>}
+        <div className="ch-entries">
           {es.map(en => {
-            const mine = en.user === me.id;
             const st = en.status || 'pending';
+            const mineE = en.user === me.id;
             return (
-              <div key={en.id} className={`ww-chal-entry ${st}`}>
-                <div className="ww-chal-entry-head">
-                  <span className="ww-chal-entry-name">{uname(en.user)}{mine && <span className="ww-you">DU</span>}</span>
-                  <span className={`ww-chal-entry-status ${st}`}>{st === 'done' ? '✓' : st === 'failed' ? '✗' : '⏳'}</span>
+              <div key={en.id} className={`ch-entry ${st}`}>
+                <div className="ch-entry-row">
+                  <span className="ch-entry-av">{emo(en.user)}</span>
+                  <span className="ch-entry-name">{nm(en.user)}</span>
+                  <span className={`ch-entry-st ${st}`}>{st === 'done' ? '✓' : st === 'failed' ? '✗' : st === 'claimed' ? '🙋 gemeldet' : '⏳'}</span>
                 </div>
-                {renderEntryPhoto(c, en, mine)}
-                {canManage && (
-                  <div className="ww-chal-entry-actions">
-                    <button className={`ww-mini-btn green ${st === 'done' ? 'sel' : ''}`} onClick={() => onEntryResolve(en.id, { status: 'done' })}><Check size={12} /> +{reward}</button>
-                    <button className={`ww-mini-btn red ${st === 'failed' ? 'sel' : ''}`} onClick={() => onEntryResolve(en.id, { status: 'failed' })}><X size={12} /></button>
-                    {st !== 'pending' && <button className="ww-mini-btn" title="Zurücksetzen" onClick={() => onEntryResolve(en.id, { status: 'pending' })}><RotateCcw size={12} /></button>}
+                {en.photo && <Photo url={challengeEntryPhotoUrl(en)} thumb={challengeEntryPhotoUrl(en, '0x320')} />}
+                {mineE && st === 'pending' && (
+                  <>
+                    {c.isPhoto && !en.photo && <PhotoButtons onFile={(f) => onEntryPhoto(en.id, f)} label="Foto machen" />}
+                    <button className={`ch-btn good wide ${c.isPhoto && !en.photo ? 'disabled' : ''}`} disabled={c.isPhoto && !en.photo}
+                      onClick={() => onEntryResolve(en.id, { status: 'claimed' })}><Check size={16} /> Geschafft melden</button>
+                  </>
+                )}
+                {mineE && st === 'claimed' && !canManage(c) && (
+                  <button className="ch-link" onClick={() => onEntryResolve(en.id, { status: 'pending' })}>Meldung zurückziehen</button>
+                )}
+                {canManage(c) && (st === 'pending' || st === 'claimed') && (
+                  <div className="ch-actions two small">
+                    <button className="ch-btn good" onClick={() => onEntryResolve(en.id, { status: 'done' })}>✓ +{reward}</button>
+                    <button className="ch-btn bad" onClick={() => onEntryResolve(en.id, { status: 'failed' })}>✗</button>
                   </div>
+                )}
+                {canManage(c) && (st === 'done' || st === 'failed') && (
+                  <button className="ch-link" onClick={() => onEntryResolve(en.id, { status: 'pending' })}>Zurücksetzen</button>
                 )}
               </div>
             );
           })}
         </div>
-        {canManage && (
-          <div className="ww-chal-actions">
-            <button className="ww-mini-btn" onClick={() => onDelete(c.id)}><Trash2 size={12} /> Löschen</button>
-          </div>
+        <div className="ch-progress">{done} von {es.length} geschafft{canManage(c) ? ' · du entscheidest pro Person' : ''}</div>
+        {canManage(c) && (
+          <button className="ch-more" onClick={() => setManageId(manageId === c.id ? null : c.id)} aria-label="Optionen"><Ellipsis size={18} /></button>
         )}
+        {manageId === c.id && manageRow(c)}
       </div>
     );
   };
-
-  // Explicit state transitions so the toggles never desync from the mode tabs.
-  const selectMode = (k) => { setMode(k); if (k !== 'single') setSecret(false); }; // secret is a 1:1 dare
-  const toggleSecret = () => setSecret(s => !s); // only offered in single mode
-  // Manual text → it's a "concrete" challenge: the user owns the Fotobeweis choice.
-  const onTextChange = (v) => { setText(v); setRolled(false); };
-  // 🎲 Random text from the bank → the prompt itself dictates whether it needs a photo.
-  const rollRandom = () => {
-    const c = randomChallenge(text.trim());
-    setText(c.text); setReward(c.reward || 3); setIsPhoto(!!c.photo); setRolled(true);
-  };
-
-  const submit = async () => {
-    if (!valid) return;
-    setBusy(true);
-    try {
-      if (mode === 'group') {
-        await onCreate({ group: true, participants: groupParticipants, text: text.trim(), reward: Number(reward), isPhoto });
-      } else {
-        const toUsers = mode === 'random'
-          ? [others[Math.floor(Math.random() * others.length)].id]
-          : [toUser];
-        await onCreate({ toUsers, text: text.trim(), reward: Number(reward), secret, isPhoto });
-      }
-      setText(''); setToUser(''); setReward(3); setMode('single'); setSecret(false); setIsPhoto(false); setRolled(false);
-      setIncludeMe(false); setGroupSel(others.map(u => u.id));
-    } finally { setBusy(false); }
-  };
-  const markDone = (c) => onResolve(c.id, { status: 'done' });
-  const startFail = (c) => { setFailingId(c.id); setPenalty(Number(c.reward) || 3); };
-  const confirmFail = (c) => { onResolve(c.id, { status: 'failed', penalty: Number(penalty) || 0 }); setFailingId(null); };
+  const card = (c) => (c.group ? renderGroup(c) : renderSingle(c));
+  const section = (title, list) => list.length > 0 && (
+    <section className="ab-section">
+      <div className="ab-section-title">{title}</div>
+      <div className="ch-list">{list.map(card)}</div>
+    </section>
+  );
 
   return (
-    <div className="ww-challenges">
-      <section className="ww-section" style={{ order: 2 }}>
-        <button className="ww-collapse-head" onClick={() => setCreateOpen(o => !o)}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={16} /><h3 style={{ display: 'inline', margin: 0 }}>Neue Challenge stellen</h3></span>
-          <ChevronRight size={18} style={{ transform: createOpen ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
-        </button>
-        {createOpen && (<>
-        <p className="ww-muted" style={{ fontSize: 12, marginTop: 8 }}>
-          Fordere jemanden heraus. Bei normalen Challenges stimmt die Gruppe ab,
-          wie viele Punkte fair sind und ob's geschafft wurde (Mehrheit zählt).
-          Geheime Challenges entscheidest nur du.
-        </p>
-        <label className="ww-label">WEN?</label>
-        <div className="ww-chal-modes">
-          {[
-            { k: 'single', label: 'Spieler' },
-            { k: 'random', label: '🎲 Zufällig' },
-            { k: 'group', label: '👥 Gruppe' },
-          ].map(m => (
-            <button key={m.k} type="button"
-              className={`ww-auth-tab ${mode === m.k ? 'active' : ''}`}
-              onClick={() => selectMode(m.k)}>{m.label}</button>
-          ))}
+    <div className="ch">
+      <button className="ww-big-cta" style={{ marginTop: 0 }} onClick={() => setComposeOpen(true)} disabled={others.length === 0}>
+        <Plus size={20} /><span>Challenge stellen</span>
+      </button>
+
+      <div className="ch-seg" role="tablist">
+        <button role="tab" aria-selected={tab === 'active'} className={tab === 'active' ? 'on' : ''} onClick={() => setTab('active')}>Aktiv{active.length ? ` · ${active.length}` : ''}</button>
+        <button role="tab" aria-selected={tab === 'done'} className={tab === 'done' ? 'on' : ''} onClick={() => setTab('done')}>Erledigt{resolved.length ? ` · ${resolved.length}` : ''}</button>
+      </div>
+
+      {tab === 'active' && (active.length === 0 ? (
+        <div className="ab-empty">
+          <div className="ab-empty-emoji">🎯</div>
+          <h3>Gerade keine offenen Challenges</h3>
+          <p>Fordere jemanden heraus. Die Gruppe legt die Punkte fest und entscheidet am Ende, ob es zählt.</p>
         </div>
-        {mode === 'single' && (
-          <select className="ww-input" style={{ marginTop: 8 }} value={toUser} onChange={e => setToUser(e.target.value)}>
-            <option value="">— Spieler wählen —</option>
-            {others.map(u => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
-          </select>
-        )}
-        {mode === 'random' && (
-          <p className="ww-muted" style={{ fontSize: 12, marginTop: 8 }}>
-            🎲 Ein zufälliger Mitspieler wird beim Stellen ausgelost.
-          </p>
-        )}
-        {mode === 'group' && (
-          <div className="ww-chal-group-pick">
-            <p className="ww-muted" style={{ fontSize: 12, marginTop: 8 }}>
-              👥 Eine gemeinsame Challenge — jeder Teilnehmer bekommt nur eine Push
-              und lädt seinen eigenen Fotobeweis hoch. Du legst die Punkte fest und
-              hakst ab, wer's geschafft hat.
-            </p>
-            <label className="ww-chal-toggle solo" style={{ marginTop: 8 }}>
-              <input type="checkbox" checked={includeMe} onChange={e => setIncludeMe(e.target.checked)} style={{ display: 'none' }} />
-              {includeMe ? '✅' : '⬜'} Ich mache selbst mit
-            </label>
-            <div className="ww-chal-group-members">
-              {others.map(u => {
-                const on = groupSel.includes(u.id);
-                return (
-                  <button key={u.id} type="button"
-                    className={`ww-chal-member ${on ? 'on' : ''}`}
-                    onClick={() => toggleGroupSel(u.id)}>
-                    {on ? '✓ ' : ''}{u.emoji || '🍺'} {u.displayName || u.email}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="ww-muted" style={{ fontSize: 11, marginTop: 4 }}>
-              {groupParticipants.length} Teilnehmer ausgewählt
-            </div>
-          </div>
-        )}
-        {/* Geheim is a private 1:1 dare — only offered for a single player. */}
-        {mode === 'single' && (
-          <button type="button" className={`ww-chal-toggle solo ${secret ? 'on' : ''}`}
-            onClick={toggleSecret} style={{ marginTop: 8 }}>
-            {secret ? <EyeOff size={14} /> : <Eye size={14} />} Geheime Challenge
-          </button>
-        )}
-        {secret && mode === 'single' && (
-          <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-            🤫 Nur du & {toUser ? (usersById[toUser]?.displayName || 'der Spieler') : 'der Spieler'} seht den Text.
-            Du allein entscheidest, ob bestanden — und zahlst die Punkte aus deinem eigenen Konto.
-          </p>
-        )}
-        <div className="ww-chal-label-row">
-          <label className="ww-label">CHALLENGE</label>
-          <button type="button" className="ww-chal-roll" onClick={rollRandom}><Dice5 size={13} /> Zufall</button>
-        </div>
-        <textarea className="ww-textarea" rows={2} maxLength={280} value={text}
-          onChange={e => onTextChange(e.target.value)} placeholder="z.B. Trink ein Bier in unter 10 Sekunden" />
-        {/* Fotobeweis works for every mode. Manual checkbox for self-written
-            challenges; auto-detected (and locked) for random-bank prompts. */}
-        {!rolled ? (
-          <label className="ww-chal-check">
-            <input type="checkbox" checked={isPhoto} onChange={e => setIsPhoto(e.target.checked)} />
-            <span>📸 Fotobeweis nötig</span>
-          </label>
-        ) : isPhoto ? (
-          <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-            📸 Diese Zufalls-Challenge braucht einen Fotobeweis (automatisch erkannt).
-          </p>
-        ) : null}
-        <label className="ww-label">{secret ? 'PUNKTE (zahlst du)' : mode === 'group' ? 'PUNKTE (pro Teilnehmer)' : 'PUNKTE-VORSCHLAG (Gruppe stimmt ab)'}</label>
-        <input className="ww-input" type="number" inputMode="numeric" min={1} max={100}
-          value={reward} onChange={e => setReward(e.target.value)} />
-        <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} disabled={!valid || busy} onClick={submit}>
-          {busy ? <span className="ww-spinner" /> : <Target size={20} />}<span>Challenge stellen</span>
-        </button>
-        </>)}
-      </section>
+      ) : (
+        <>
+          {section('Du bist dran', mine)}
+          {section('Wartet auf dich', toDo)}
+          {section('Läuft gerade', rest)}
+        </>
+      ))}
+      {tab === 'done' && (resolved.length === 0
+        ? <div className="ab-empty"><div className="ab-empty-emoji">🏁</div><h3>Noch nichts entschieden</h3><p>Abgeschlossene Challenges landen hier.</p></div>
+        : <div className="ch-list">{resolved.map(card)}</div>)}
 
-      {active.length > 0 && (
-        <section className="ww-section ww-chal-active" style={{ order: 1 }}>
-          <div className="ww-section-head"><Target size={16} /><h3>🎯 OFFENE CHALLENGES ({active.length})</h3></div>
-          <div className="ww-board">
-            {active.map(c => {
-              if (c.group) return renderGroupCard(c);
-              const ptsVotes = votesFor(c.id, 'points');
-              const dTally = doneTally(c);
-              const header = (
-                <>
-                  <div className="ww-chal-top">
-                    <span className="ww-chal-who">{uname(c.fromUser)} → <b>{uname(c.toUser)}</b></span>
-                    <span className="ww-chal-reward">+{c.status === 'voting' ? pointsAgreed(c) : c.reward}</span>
-                  </div>
-                  {(c.secret || c.isPhoto) && (
-                    <div className="ww-chal-badges">
-                      {c.secret && <span className="ww-chal-badge secret">🤫 Geheim</span>}
-                      {c.isPhoto && <span className="ww-chal-badge photo">📸 Fotobeweis</span>}
-                    </div>
-                  )}
-                  <div className="ww-chal-text">
-                    {canSeeSecret(c) ? c.text : <span className="ww-muted">🤫 Geheime Challenge — nur für {uname(c.toUser)} sichtbar</span>}
-                  </div>
-                  {renderPhoto(c)}
-                </>
-              );
-
-              // --- Phase 1: vote on the fair point value (non-secret) ---
-              if (c.status === 'voting') {
-                return (
-                  <div key={c.id} id={`chal-${c.id}`} className={`ww-chal-card voting ${highlightId === c.id ? 'highlight' : ''}`}>
-                    {header}
-                    {iAmEligible(c) ? (
-                      <div className="ww-chal-vote">
-                        <div className="ww-muted" style={{ fontSize: 11 }}>Wie viele Punkte ist das fair?</div>
-                        <div className="ww-chal-chips">
-                          {POINT_CHOICES.map(p => (
-                            <button key={p} className={`ww-chal-chip ${myVote(c.id, 'points')?.points === p ? 'sel' : ''}`}
-                              onClick={() => onVote(c.id, 'points', p)}>{p}</button>
-                          ))}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="ww-muted" style={{ fontSize: 11 }}>⏳ Die anderen stimmen über die Punkte ab…</div>
-                    )}
-                    <div className="ww-chal-votestat">📊 {ptsVotes.length}/{eligibleCount} abgestimmt · Median {pointsAgreed(c)} Pkt</div>
-                    {canResolve(c) && (
-                      <div className="ww-chal-actions">
-                        <button className="ww-mini-btn green" disabled={!admin && ptsVotes.length < majorityNeeded}
-                          onClick={() => onResolve(c.id, { status: 'judging', reward: pointsAgreed(c) })}>
-                          Punkte festlegen ({pointsAgreed(c)}) → bewerten
-                        </button>
-                        <button className="ww-mini-btn" onClick={() => onDelete(c.id)}><Trash2 size={12} /></button>
-                      </div>
-                    )}
-                    {!admin && ptsVotes.length < majorityNeeded && canResolve(c) && (
-                      <div className="ww-muted" style={{ fontSize: 10 }}>Mehrheit nötig: {majorityNeeded}</div>
-                    )}
-                  </div>
-                );
-              }
-
-              // --- Phase 2: vote on whether it was pulled off (non-secret) ---
-              if (c.status === 'judging') {
-                const lead = dTally.yes > dTally.no ? 'done' : 'failed';
-                return (
-                  <div key={c.id} id={`chal-${c.id}`} className={`ww-chal-card judging ${highlightId === c.id ? 'highlight' : ''}`}>
-                    {header}
-                    {iAmEligible(c) ? (
-                      <div className="ww-chal-vote">
-                        <div className="ww-muted" style={{ fontSize: 11 }}>Hat {uname(c.toUser).split(' ').slice(1).join(' ') || 'er/sie'} es geschafft?</div>
-                        <div className="ww-chal-judge">
-                          <button className={`ww-mini-btn green ${myVote(c.id, 'done')?.verdict === 'done' ? 'sel' : ''}`} onClick={() => onVote(c.id, 'done', 'done')}><Check size={12} /> Ja</button>
-                          <button className={`ww-mini-btn red ${myVote(c.id, 'done')?.verdict === 'failed' ? 'sel' : ''}`} onClick={() => onVote(c.id, 'done', 'failed')}><X size={12} /> Nein</button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="ww-muted" style={{ fontSize: 11 }}>⏳ Die anderen entscheiden, ob du's geschafft hast…</div>
-                    )}
-                    <div className="ww-chal-votestat">📊 {dTally.yes} Ja / {dTally.no} Nein · {dTally.total}/{eligibleCount} abgestimmt</div>
-                    {canResolve(c) && (
-                      <div className="ww-chal-actions">
-                        <button className="ww-mini-btn green" disabled={!admin && dTally.total < majorityNeeded}
-                          onClick={() => onResolve(c.id, { status: lead })}>
-                          Ergebnis übernehmen ({lead === 'done' ? 'Bestanden ✓' : 'Nicht bestanden ✗'})
-                        </button>
-                        <button className="ww-mini-btn" onClick={() => onDelete(c.id)}><Trash2 size={12} /></button>
-                      </div>
-                    )}
-                    {admin && (
-                      <div className="ww-chal-actions" style={{ marginTop: 4 }}>
-                        <span className="ww-muted" style={{ fontSize: 10, alignSelf: 'center' }}>Host:</span>
-                        <button className="ww-mini-btn green" onClick={() => onResolve(c.id, { status: 'done' })}>✓ erzwingen</button>
-                        <button className="ww-mini-btn red" onClick={() => onResolve(c.id, { status: 'failed' })}>✗ erzwingen</button>
-                        <button className="ww-mini-btn" onClick={() => onResolve(c.id, { status: 'voting' })}><RotateCcw size={12} /></button>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              // --- Secret / legacy: proposer (or host) resolves directly ---
-              return (
-                <div key={c.id} id={`chal-${c.id}`} className={`ww-chal-card ${highlightId === c.id ? 'highlight' : ''}`}>
-                  {header}
-                  {canResolve(c) && failingId !== c.id && (
-                    <div className="ww-chal-actions">
-                      <button className="ww-mini-btn green" onClick={() => markDone(c)}><Check size={12} /> Erfüllt</button>
-                      <button className="ww-mini-btn red" onClick={() => startFail(c)}><X size={12} /> Nicht erfüllt</button>
-                      <button className="ww-mini-btn" onClick={() => onDelete(c.id)}><Trash2 size={12} /></button>
-                    </div>
-                  )}
-                  {canResolve(c) && failingId === c.id && (
-                    <div className="ww-chal-fail">
-                      <span className="ww-muted" style={{ fontSize: 12 }}>Strafe (Punkte abziehen):</span>
-                      <input className="ww-input ww-chal-penalty" type="number" inputMode="numeric" min={0} max={100}
-                        value={penalty} onChange={e => setPenalty(e.target.value)} />
-                      <button className="ww-mini-btn red" onClick={() => confirmFail(c)}>−{Number(penalty) || 0} bestätigen</button>
-                      <button className="ww-mini-btn" onClick={() => setFailingId(null)}>Abbruch</button>
-                    </div>
-                  )}
-                  {!canResolve(c) && (
-                    <div className="ww-muted" style={{ fontSize: 11 }}>{uname(c.fromUser).split(' ').slice(1).join(' ')} entscheidet, ob erfüllt.</div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {resolved.length > 0 && (
-        <section className="ww-section" style={{ order: 3 }}>
-          <div className="ww-section-head"><h3>Erledigt</h3></div>
-          <div className="ww-board">
-            {resolved.map(c => (
-              c.group ? renderGroupCard(c) :
-              <div key={c.id} id={`chal-${c.id}`} className={`ww-chal-card ${c.status === 'done' ? 'done' : 'failed'} ${highlightId === c.id ? 'highlight' : ''}`}>
-                <div className="ww-chal-top">
-                  <span className="ww-chal-who"><b>{uname(c.toUser)}</b>{c.secret && ' 🤫'}</span>
-                  <span className={c.status === 'done' ? 'ww-chal-reward' : 'ww-chal-penalty-badge'}>
-                    {c.status === 'done' ? `+${c.reward}` : `−${c.penalty || 0}`}
-                  </span>
-                </div>
-                <div className="ww-chal-text">
-                  {canSeeSecret(c) ? c.text : <span className="ww-muted">🤫 Geheime Challenge</span>}
-                </div>
-                {renderPhoto(c)}
-                <div className="ww-chal-bottom">
-                  <span className={`ww-chal-status ${c.status}`}>{c.status === 'done' ? '✓ erfüllt' : '✗ nicht erfüllt'}</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    {admin && <button className="ww-mini-btn" title="Wieder öffnen" onClick={() => onResolve(c.id, { status: c.secret ? 'open' : 'judging' })}><RotateCcw size={12} /></button>}
-                    {canResolve(c) && <button className="ww-mini-btn" onClick={() => onDelete(c.id)}><Trash2 size={12} /></button>}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+      {composeOpen && (
+        <ChallengeComposer me={me} others={others}
+          onClose={() => setComposeOpen(false)}
+          onSubmit={async (data) => { await onCreate(data); setComposeOpen(false); setTab('active'); }} />
       )}
     </div>
   );
 }
 
+// Three short steps instead of one long form: Wen → Was → Feinschliff.
+function ChallengeComposer({ me, others, onSubmit, onClose }) {
+  const [step, setStep] = useState(0);
+  const [targets, setTargets] = useState([]);
+  const [random, setRandom] = useState(false);
+  const [includeMe, setIncludeMe] = useState(false);
+  const [text, setText] = useState('');
+  const [reward, setReward] = useState(3);
+  const [isPhoto, setIsPhoto] = useState(false);
+  const [secret, setSecret] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const freshIdeas = () => {
+    const out = [];
+    for (let i = 0; i < 12 && out.length < 3; i++) {
+      const c = randomChallenge(out.map(x => x.text).join('|'));
+      if (c && !out.some(x => x.text === c.text)) out.push(c);
+    }
+    return out;
+  };
+  const [ideas, setIdeas] = useState(freshIdeas);
+
+  const group = !random && targets.length > 1;
+  const single = random || targets.length === 1;
+  const toggle = (id) => { setRandom(false); setTargets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); };
+  const who = random ? 'Zufall' : targets.length === others.length && others.length > 1 ? 'Alle' :
+    targets.map(id => others.find(u => u.id === id)?.displayName || '?').join(', ');
+  const canNext = step === 0 ? (random || targets.length > 0) : step === 1 ? text.trim().length >= 2 : true;
+  useEffect(() => { if (!single) setSecret(false); }, [single]);
+
+  const submit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (group) {
+        await onSubmit({ group: true, participants: [...targets, ...(includeMe ? [me.id] : [])], text: text.trim(), reward, isPhoto });
+      } else {
+        const toUsers = random ? [others[Math.floor(Math.random() * others.length)].id] : targets;
+        await onSubmit({ toUsers, text: text.trim(), reward, secret, isPhoto });
+      }
+    } finally { setBusy(false); }
+  };
+
+  const titles = ['Wen forderst du heraus?', 'Was soll passieren?', 'Feinschliff'];
+  return (
+    <ModuleSettingsDrawer title={`${titles[step]}`} onClose={onClose}>
+      <div className="chc">
+        <div className="chc-dots" aria-label={`Schritt ${step + 1} von 3`}>
+          {[0, 1, 2].map(i => <span key={i} className={i <= step ? 'on' : ''} />)}
+        </div>
+
+        {step === 0 && (
+          <>
+            <div className="chc-quick">
+              <button className={`ch-chip wide ${random ? 'on' : ''}`} onClick={() => { setRandom(r => !r); setTargets([]); }}>🎲 Zufall</button>
+              {others.length > 1 && (
+                <button className={`ch-chip wide ${!random && targets.length === others.length ? 'on' : ''}`}
+                  onClick={() => { setRandom(false); setTargets(targets.length === others.length ? [] : others.map(u => u.id)); }}>👥 Alle</button>
+              )}
+            </div>
+            <div className="cp-pick">
+              {others.map(u => (
+                <button key={u.id} className={`cp-pick-btn ${targets.includes(u.id) ? 'on' : ''}`} onClick={() => toggle(u.id)}>
+                  {targets.includes(u.id) && <span className="cp-pick-badge">✓</span>}
+                  <span className="cp-pick-emoji">{u.emoji || '🍺'}</span>
+                  <span className="cp-pick-name">{u.displayName}</span>
+                </button>
+              ))}
+            </div>
+            <p className="chc-hint">
+              {random ? 'Beim Abschicken wird ein Opfer ausgelost.' :
+                group ? 'Mehrere ausgewählt: wird eine Gruppen-Challenge, jede:r meldet für sich.' :
+                  'Tipp mehrere an für eine Gruppen-Challenge.'}
+            </p>
+            {group && (
+              <button className="ab-row chc-row" onClick={() => setIncludeMe(v => !v)} role="switch" aria-checked={includeMe}>
+                <span className="ab-row-main"><span className="ab-row-title">Ich mache selbst mit</span></span>
+                <span className={`ab-switch-ctl ${includeMe ? 'on' : ''}`}><span /></span>
+              </button>
+            )}
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            <textarea className="ww-textarea chc-text" rows={3} maxLength={280} value={text} autoFocus
+              onChange={e => setText(e.target.value)} placeholder="z.B. Bestell die nächste Runde auf Französisch" />
+            <div className="chc-ideas-head">
+              <span>Ideen</span>
+              <button className="ch-link" onClick={() => setIdeas(freshIdeas())}><Dice5 size={15} /> Neue Ideen</button>
+            </div>
+            <div className="chc-ideas">
+              {ideas.map(c => (
+                <button key={c.text} className="chc-idea" onClick={() => { setText(c.text); setReward(c.reward || 3); setIsPhoto(!!c.photo); }}>
+                  {c.text}{c.photo ? ' 📸' : ''}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {step === 2 && (
+          <>
+            <div className="chc-summary">
+              <div><span>An</span><b>{who}</b></div>
+              <div><span>Aufgabe</span><b>{text}</b></div>
+            </div>
+            <div className="chc-points">
+              <div>
+                <div className="chc-points-label">Punkte</div>
+                <div className="chc-points-sub">
+                  {group ? 'pro Person, die es schafft' : secret ? 'zahlst du aus deinen Punkten' : 'Vorschlag, die Gruppe stimmt ab'}
+                </div>
+              </div>
+              <div className="chc-stepper">
+                <button onClick={() => setReward(r => Math.max(1, r - 1))} aria-label="Weniger">−</button>
+                <b>{reward}</b>
+                <button onClick={() => setReward(r => Math.min(50, r + 1))} aria-label="Mehr">+</button>
+              </div>
+            </div>
+            <div className="ab-group" style={{ marginTop: 12 }}>
+              <button className="ab-row" onClick={() => setIsPhoto(v => !v)} role="switch" aria-checked={isPhoto}>
+                <span className="ab-row-icon">📸</span>
+                <span className="ab-row-main"><span className="ab-row-title">Fotobeweis nötig</span></span>
+                <span className={`ab-switch-ctl ${isPhoto ? 'on' : ''}`}><span /></span>
+              </button>
+              {single && (
+                <button className="ab-row" onClick={() => setSecret(v => !v)} role="switch" aria-checked={secret}>
+                  <span className="ab-row-icon">🤫</span>
+                  <span className="ab-row-main">
+                    <span className="ab-row-title">Geheim</span>
+                    <span className="ab-row-sub">Nur ihr beide seht den Text, du entscheidest allein</span>
+                  </span>
+                  <span className={`ab-switch-ctl ${secret ? 'on' : ''}`}><span /></span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        <div className="chc-nav">
+          {step > 0 && <button className="ch-btn secondary" onClick={() => setStep(s => s - 1)}>Zurück</button>}
+          {step < 2
+            ? <button className={`ch-btn primary ${canNext ? '' : 'disabled'}`} disabled={!canNext} onClick={() => setStep(s => s + 1)}>Weiter</button>
+            : <button className="ch-btn primary" disabled={busy} onClick={submit}>{busy ? <span className="ww-spinner" /> : <Target size={18} />} Challenge stellen</button>}
+        </div>
+      </div>
+    </ModuleSettingsDrawer>
+  );
+}
+
 // ============================================================
-// Custom-module view + settings (generic competition)
+// Shared palette (team split etc.)
 // ============================================================
 
 const ENTRANT_PALETTE = ['#8b7bff', '#22c55e', '#4cc9f0', '#ef4444', '#f59e0b', '#a855f7', '#eab308', '#ec4899'];

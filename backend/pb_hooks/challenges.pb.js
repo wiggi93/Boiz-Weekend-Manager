@@ -1,13 +1,21 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// Guard: the challenged player (toUser) may update a challenge ONLY to upload
-// the photo proof — never to change status / reward / etc. The fromUser, event
-// hosts and site admins keep full update rights.
+// Challenge flow (non-secret, single):
+//   voting  → the others tap a fair point value; majority reached → open (median)
+//   open    → the challenged player reports "geschafft" (→ judging) or gives up (→ failed)
+//   judging → the others vote zählt / zählt nicht; majority → done / failed
+// Secret challenges stay creator-resolved. Hosts can override any step.
+// The automatic steps live in the challenge_votes hooks below and save via
+// e.app.save(), so they bypass the request guard.
+
+// Guard: the challenged player (toUser) may only upload the photo proof and
+// move their own challenge open → judging ("geschafft") or open → failed
+// ("aufgeben"). The fromUser, event hosts and site admins keep full rights.
 onRecordUpdateRequest((e) => {
   try {
     const auth = e.auth;
     if (!auth) { e.next(); return; }
-    if (auth.get("role") === "admin") { e.next(); return; }
+    if (auth.get("role") === "admin" || (auth.isSuperuser && auth.isSuperuser())) { e.next(); return; }
 
     const rec = e.record; // record with the requested changes applied
     if (rec.get("fromUser") === auth.id) { e.next(); return; }
@@ -26,27 +34,38 @@ onRecordUpdateRequest((e) => {
     if (original.get("toUser") !== auth.id) {
       throw new ForbiddenError("Nur der Auftraggeber oder Host darf das ändern.");
     }
-    const guarded = ["text", "reward", "penalty", "status", "secret", "isPhoto", "fromUser", "toUser", "event"];
+    const guarded = ["text", "reward", "penalty", "secret", "isPhoto", "fromUser", "toUser", "event"];
     for (const f of guarded) {
       if (String(rec.get(f)) !== String(original.get(f))) {
         throw new ForbiddenError("Du darfst hier nur den Fotobeweis hochladen.");
       }
     }
+    const from = String(original.get("status") || "");
+    const to = String(rec.get("status") || "");
+    if (from !== to) {
+      const claim = from === "open" && to === "judging" && !original.get("secret");
+      const giveUp = from === "open" && to === "failed";
+      if (!claim && !giveUp) throw new ForbiddenError("Den Status entscheidet die Gruppe.");
+      if (claim && original.get("isPhoto") && !original.get("photo") && !rec.get("photo")) {
+        throw new ForbiddenError("Erst den Fotobeweis hochladen.");
+      }
+    }
   } catch (err) {
-    if (err && err.constructor && err.constructor.name === "ForbiddenError") throw err;
+    // constructor.name is not reliable in the JSVM — rethrow our own denials by status/message.
+    if (err && (err.status === 403 || /darf|entscheid|Erst den|Nur der/.test(String(err.message || err)))) throw err;
     console.log("[challenge] guard:", err);
   }
   e.next();
 }, "challenges");
 
-// Guard for group-challenge entries: a plain participant may update ONLY their
-// own entry's photo proof. The verdict (status) stays with the challenge
-// creator, event hosts and site admins.
+// Guard for group-challenge entries: a plain participant may update their own
+// entry's photo proof and report it as done ("claimed"). The verdict (done /
+// failed) stays with the challenge creator, event hosts and site admins.
 onRecordUpdateRequest((e) => {
   try {
     const auth = e.auth;
     if (!auth) { e.next(); return; }
-    if (auth.get("role") === "admin") { e.next(); return; }
+    if (auth.get("role") === "admin" || (auth.isSuperuser && auth.isSuperuser())) { e.next(); return; }
 
     const rec = e.record; // record with the requested changes applied
 
@@ -68,15 +87,62 @@ onRecordUpdateRequest((e) => {
     if (original.get("user") !== auth.id) {
       throw new ForbiddenError("Nur der Auftraggeber oder Host darf das ändern.");
     }
-    const guarded = ["status", "user", "challenge", "event"];
+    const guarded = ["user", "challenge", "event"];
     for (const f of guarded) {
       if (String(rec.get(f)) !== String(original.get(f))) {
         throw new ForbiddenError("Du darfst hier nur deinen Fotobeweis hochladen.");
       }
     }
+    // A participant may report their own entry as done ("claimed") or take
+    // that back; the verdict itself stays with creator/host.
+    const from = String(original.get("status") || "pending");
+    const to = String(rec.get("status") || "pending");
+    if (from !== to && !((from === "pending" && to === "claimed") || (from === "claimed" && to === "pending"))) {
+      throw new ForbiddenError("Das Ergebnis entscheidet der Auftraggeber.");
+    }
   } catch (err) {
-    if (err && err.constructor && err.constructor.name === "ForbiddenError") throw err;
+    // constructor.name is not reliable in the JSVM — rethrow our own denials by status/message.
+    if (err && (err.status === 403 || /darf|entscheid|Erst den|Nur der/.test(String(err.message || err)))) throw err;
     console.log("[challenge_entry] guard:", err);
   }
   e.next();
 }, "challenge_entries");
+
+// ---- Push when the challenged player reports "geschafft" ------------------
+onRecordUpdateRequest((e) => {
+  let before = "";
+  try { before = String(e.app.findRecordById("challenges", e.record.id).get("status") || ""); } catch (_) {}
+  e.next();
+  try {
+    const rec = e.record;
+    if (before !== "open" || rec.get("status") !== "judging" || rec.get("secret")) return;
+    const lib = require(`${__hooks}/push_lib.js`);
+    const eventId = rec.get("event");
+    const toUser = rec.get("toUser");
+    let name = "Jemand";
+    try { name = e.app.findRecordById("users", toUser).get("displayName") || name; } catch (_) {}
+    const voters = lib.eventMemberIds(e.app, eventId, null).filter((id) => id !== toUser);
+    lib.sendPushToUsers(e.app, voters, {
+      title: `✅ ${name} sagt: geschafft!`,
+      body: `„${rec.get("text")}" — zählt das? Tippen zum Abstimmen.`,
+      url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
+      tag: `chaljudge-${rec.id}`,
+    });
+  } catch (err) { console.log("[challenge] claim push:", err); }
+}, "challenges");
+
+// ---- Auto-advance a challenge once the group has spoken --------------------
+// Runs after every vote. Majority = more than half of everyone except the
+// challenged player. Hooks run in isolated scopes, so the logic is inlined in
+// one function that both create and update handlers call via require().
+onRecordAfterCreateSuccess((e) => {
+  try { require(`${__hooks}/challenge_flow.js`).afterVote(e.app, e.record); }
+  catch (err) { console.log("[challenge] auto-advance:", err); }
+  e.next();
+}, "challenge_votes");
+
+onRecordAfterUpdateSuccess((e) => {
+  try { require(`${__hooks}/challenge_flow.js`).afterVote(e.app, e.record); }
+  catch (err) { console.log("[challenge] auto-advance:", err); }
+  e.next();
+}, "challenge_votes");
