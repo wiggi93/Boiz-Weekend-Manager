@@ -22,6 +22,7 @@ import {
   listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
   getSchnelleFragen, updateSchnelleFragen, ensureSchnelleFragen,
+  getGgGames, ggAction, getMyGgAnswer, saveGgAnswer,
   getSchedule, updateSchedule, ensureSchedule,
   listPolls, createPoll, updatePoll, deletePoll, listPollVotes, castVote,
   listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
@@ -211,9 +212,10 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
   return total;
 };
 
-const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries) =>
+const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg) =>
   computeCompetitionPoints(userId, competitions, matches)
   + computeJeopardyPoints(userId, jeopardy)
+  + ggPointsBreakdown(userId, gg).reduce((n, x) => n + x.pts, 0)
   + computeChallengePoints(userId, challenges, challengeEntries)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
@@ -257,6 +259,7 @@ export default function App() {
   const kittyRef = useRef(null);
   useEffect(() => { kittyRef.current = kitty; }, [kitty]);
   const [schnelleFragen, setSchnelleFragen] = useState(null);
+  const [ggGames, setGgGames] = useState(null); // "Gleich gedacht" row (written only by hooks)
   const schnelleFragenRef = useRef(null);
   useEffect(() => { schnelleFragenRef.current = schnelleFragen; }, [schnelleFragen]);
   const [competitions, setCompetitions] = useState([]);
@@ -450,7 +453,7 @@ export default function App() {
 
   const refreshCurrentEvent = useCallback(async () => {
     if (!currentEventId) {
-      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
+      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setGgGames(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
       return;
     }
     // Fast path: one request for the whole event.
@@ -458,7 +461,7 @@ export default function App() {
       const snap = await getEventSnapshot(currentEventId);
       if (snap.event) { eventRef.current = snap.event; setCurrentEvent(snap.event); }
       setEventMembers(snap.members || []); setStatsMap(snap.stats || {});
-      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null);
+      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null);
       setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
       setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
       setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
@@ -482,7 +485,7 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
         safe(getJeopardy(currentEventId), null),
@@ -497,11 +500,12 @@ export default function App() {
         safe(listChallengeVotes(currentEventId), []),
         safe(listChallengeEntries(currentEventId), []),
         safe(listMessages(currentEventId), []),
+        safe(getGgGames(currentEventId), null),
       ]);
       setEventMembers(members); setStatsMap(stats);
       setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setMessages(msgs);
+      setMessages(msgs); setGgGames(ggr);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -599,6 +603,12 @@ export default function App() {
         kittyRef.current = next;
         return next;
       });
+      return;
+    }
+
+    if (collection === 'gg_games') {
+      if (ev.action === 'delete') { setGgGames(null); return; }
+      setGgGames(rec);
       return;
     }
 
@@ -795,11 +805,17 @@ export default function App() {
         newest(challenges, 'updated', x => x.fromUser === meId),
         newest(challengeEntries, 'updated', x => x.user === meId),
       ),
+      gleich_gedacht: (() => {
+        const gs = Array.isArray(ggGames?.games) ? ggGames.games : [];
+        const rr = gs[gs.length - 1]?.rounds || [];
+        const r = rr[rr.length - 1];
+        return r ? Math.max(ms(r.startedAt), ms(r.revealedAt)) : 0;
+      })(),
       schedule: ms(schedule?.updated),
       kitty: ms(kitty?.updated),
       polls: newest(polls, 'created', x => x.createdBy === meId),
     };
-  }, [me?.id, competitions, matches, jeopardy, schedule, challenges, challengeEntries, kitty, polls]);
+  }, [me?.id, competitions, matches, jeopardy, ggGames, schedule, challenges, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
@@ -1643,7 +1659,11 @@ export default function App() {
       />
     );
     if (p === 'schnelle_fragen') return <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />;
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'gleich_gedacht') return (
+      <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
+        onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
+    );
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1702,7 +1722,7 @@ export default function App() {
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} challenges={challenges}
       />
     );
     if (t === 'challenges') return (
@@ -1725,7 +1745,7 @@ export default function App() {
     return (
       <StartView
         me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
-        competitions={competitions} matches={matches} jeopardy={jeopardy}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames}
         challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
         kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
         onGo={openPage} onShowUserDetail={setDetailUserId}
@@ -1762,6 +1782,7 @@ export default function App() {
           stats={statsMap[detailUserId]}
           competitions={competitions} matches={matches}
           jeopardy={jeopardy}
+          gg={ggGames}
           challenges={challenges}
           challengeEntries={challengeEntries}
           isMe={detailUserId === me.id}
@@ -2762,7 +2783,7 @@ function nextScheduleEntry(schedule) {
 // ============================================================
 
 function StartView({
-  me, event, members, statsMap, competitions, matches, jeopardy,
+  me, event, members, statsMap, competitions, matches, jeopardy, gg,
   challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
   onGo, onShowUserDetail,
 }) {
@@ -2812,6 +2833,19 @@ function StartView({
         out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
+    if (modules.includes('gleich_gedacht')) {
+      const gs = Array.isArray(gg?.games) ? gg.games : [];
+      const g = gs[gs.length - 1];
+      const rr = g && !g.finishedAt ? (g.rounds || []) : [];
+      const r = rr[rr.length - 1];
+      if (r && !r.revealedAt) {
+        const plays = (g.teams || []).some(t => (t.members || []).includes(me.id));
+        const done = (r.submitted || []).includes(me.id);
+        out.push(plays && !done
+          ? { key: 'gg', icon: '🧠', tone: 'live', title: `Gleich gedacht: „${r.category}"`, sub: 'Schreib deinen Begriff', go: ['gleich_gedacht'] }
+          : { key: 'gg', icon: '🧠', title: 'Gleich gedacht läuft', sub: `Runde ${rr.length} · „${r.category}"`, go: ['gleich_gedacht'] });
+      }
+    }
     const openPolls = polls.filter(p => !p.closed && !pollVotes.some(v => v.poll === p.id && v.user === me.id));
     if (openPolls.length) {
       out.push({
@@ -2828,7 +2862,7 @@ function StartView({
     if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['kitty'] });
     else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['kitty'] });
     return out;
-  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, polls, pollVotes, kitty, members, usersById]);
+  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, polls, pollVotes, kitty, members, usersById]);
 
   const next = nextScheduleEntry(schedule);
 
@@ -2871,7 +2905,7 @@ function StartView({
         </section>
       )}
 
-      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
+      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
     </div>
   );
 }
@@ -2882,7 +2916,7 @@ function StartView({
 
 function GamesView({
   admin, modules, onOpen, onToggleModule, isUnread = () => false,
-  competitions, matches, jeopardy, challenges = [],
+  competitions, matches, jeopardy, gg, challenges = [],
 }) {
   const [manageOpen, setManageOpen] = useState(false);
   // Challenges has its own tab, but it's switched on here like a game — so it
@@ -2906,6 +2940,17 @@ function GamesView({
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    if (id === 'gleich_gedacht') {
+      const gs = Array.isArray(gg?.games) ? gg.games : [];
+      const g = gs[gs.length - 1];
+      if (g && !g.finishedAt) {
+        const r = (g.rounds || [])[(g.rounds || []).length - 1];
+        if (r && !r.revealedAt) return `🔴 Runde ${g.rounds.length} · „${r.category}"`;
+        return `Partie läuft · ${(g.rounds || []).length} ${(g.rounds || []).length === 1 ? 'Runde' : 'Runden'}`;
+      }
+      const n = gs.filter(x => x.finishedAt).length;
+      return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Teams, die gleich denken, punkten';
+    }
     if (id === 'challenges') {
       const open = challenges.filter(c => c.status !== 'done' && c.status !== 'failed').length;
       return open ? `${open} offen · auch unten im eigenen Tab` : 'Stellt euch gegenseitig Aufgaben';
@@ -2976,7 +3021,7 @@ const MORE_TITLES = {
   profile: 'Profil', settings: 'Event-Einstellungen',
 };
 const MORE_PAGES = Object.keys(MORE_TITLES);
-const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen'];
+const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht'];
 const TAB_TITLES = { start: 'Start', games: 'Spiele', challenges: 'Challenges', chat: 'Chat', more: 'Mehr' };
 const NAV_INIT = { tab: 'start', stacks: { start: [], games: [], challenges: [], chat: [], more: [] } };
 
@@ -3548,16 +3593,16 @@ function TeamSplitView({ event, members, admin, onSaveEvent }) {
 // Overview (leaderboard / standings)
 // ============================================================
 
-function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, challenges, challengeEntries, onShowUserDetail }) {
+function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, challenges, challengeEntries, onShowUserDetail }) {
   const leaderboard = useMemo(() => members
     .map(m => {
       const u = m.expand?.user; if (!u) return null;
       const s = statsMap[u.id] || {};
-      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries) };
+      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg) };
     })
     .filter(Boolean)
     .sort((a, b) => b.points - a.points),
-    [members, statsMap, competitions, matches, jeopardy, challenges, challengeEntries]);
+    [members, statsMap, competitions, matches, jeopardy, gg, challenges, challengeEntries]);
 
   const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
   const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
@@ -6701,7 +6746,7 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, competitions, matches, jeopardy, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
@@ -6713,7 +6758,7 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, c
         {members.map(m => {
           const u = m.expand?.user; if (!u) return null;
           const s = statsMap[u.id] || {};
-          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries);
+          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg);
           // Event-specific wishes live on the membership row.
           const food = m.foodWishes || '';
           const drink = m.drinkWishes || '';
@@ -6783,10 +6828,444 @@ function MyEventWishes({ membership, onSave, eventName }) {
 }
 
 // ============================================================
+// Gleich gedacht — team word association. Everybody writes one word for a
+// category; a team scores the size of its biggest group of identical answers
+// (2 of 3 wrote "Apfel" → 2). All writes go through /api/gg/action (hooks);
+// answers stay private (gg_answers) until the host reveals.
+// ============================================================
+
+const GG_CATEGORIES = [
+  'Obst', 'Gemüse', 'Haustier', 'Automarke', 'Biersorte', 'Cocktail', 'Schnaps', 'Pizzabelag', 'Eissorte',
+  'Käsesorte', 'Süßigkeit', 'Frühstück', 'Gewürz', 'Fast-Food-Kette', 'Supermarkt', 'Getränk auf einer Party',
+  'Sportart', 'Olympische Sportart', 'Fußballverein', 'Fußballer', 'Formel-1-Fahrer', 'Musikinstrument', 'Band',
+  'Rapper', 'Schlagerstar', 'Superheld', 'Disney-Film', 'Zeichentrickfigur', 'Schauspieler', 'Serie', 'Videospiel',
+  'Brettspiel', 'Kartenspiel', 'Saufspiel', 'Märchen', 'Hauptstadt in Europa', 'Deutsche Stadt', 'Bundesland',
+  'Urlaubsland', 'Insel', 'Fluss', 'Baum', 'Blume', 'Vogel', 'Fisch', 'Insekt', 'Zootier', 'Dinosaurier', 'Planet',
+  'Körperteil', 'Beruf', 'Möbelstück', 'Küchengerät', 'Werkzeug', 'Kleidungsstück', 'Schuhmarke', 'Smartphone-App',
+  'Etwas Rotes', 'Etwas Gelbes', 'Etwas, das stinkt', 'Etwas im Kühlschrank', 'Etwas im Badezimmer',
+  'Etwas, das man am Strand braucht', 'Etwas, das man beim Camping dabei hat', 'Name für einen Hund',
+  'Ausrede fürs Zuspätkommen', 'Typisch deutsch', 'Etwas, das nachts Geräusche macht', 'Weihnachten',
+  'Silvester', 'Etwas mit Rädern', 'Etwas Rundes', 'Etwas, das man im Baumarkt kauft', 'Hunderasse',
+  'Getreide', 'Nudelsorte', 'Brotsorte', 'Wurstsorte', 'Weinsorte', 'Farbe', 'Wetter', 'Emoji',
+];
+
+const ggNorm = (s) => String(s || '').normalize('NFC').trim().toLowerCase()
+  .replace(/^(der|die|das|den|dem|ein|eine|einen|the|a|an)\s+/, '')
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, '');
+
+// Answers of `uids` in a revealed round, grouped by (merged) key, biggest first.
+function ggGroups(round, uids) {
+  const answers = round?.answers || {};
+  const merges = round?.merges || {};
+  const byKey = {};
+  for (const u of uids) {
+    const text = answers[u];
+    if (!text) continue;
+    const k = merges[u] || ggNorm(text) || `_${u}`;
+    (byKey[k] = byKey[k] || { key: k, uids: [], texts: [] }).uids.push(u);
+    const t = String(text).trim();
+    if (!byKey[k].texts.some(x => x.toLowerCase() === t.toLowerCase())) byKey[k].texts.push(t);
+  }
+  return Object.values(byKey).sort((a, b) => b.uids.length - a.uids.length);
+}
+const ggTeamRoundScore = (round, team) => {
+  if (!round?.revealedAt) return 0;
+  const best = ggGroups(round, team.members || [])[0];
+  return best && best.uids.length >= 2 ? best.uids.length : 0;
+};
+const ggGameTotals = (game) => {
+  const out = {};
+  for (const t of (game?.teams || [])) out[t.id] = (game.rounds || []).reduce((n, r) => n + ggTeamRoundScore(r, t), 0);
+  return out;
+};
+// Place with ties sharing the better place (5, 5, 3 → 1., 1., 3.).
+const ggPlaceOf = (totals, teamId) => 1 + Object.values(totals).filter(v => v > (totals[teamId] || 0)).length;
+
+// Leaderboard points per finished Partie: the team's place → pointsPerPosition.
+function ggPointsBreakdown(userId, gg) {
+  const out = [];
+  if (!gg) return out;
+  const pts = Array.isArray(gg.pointsPerPosition) ? gg.pointsPerPosition : [5, 3, 2, 1];
+  (Array.isArray(gg.games) ? gg.games : []).forEach((g, gi) => {
+    if (!g?.finishedAt || (g.teams || []).length < 2) return; // one team = co-op, no ranking
+    const team = (g.teams || []).find(t => (t.members || []).includes(userId));
+    if (!team) return;
+    const totals = ggGameTotals(g);
+    const place = ggPlaceOf(totals, team.id);
+    out.push({ gameNo: gi + 1, place, score: totals[team.id] || 0, pts: Number(pts[place - 1]) || 0 });
+  });
+  return out;
+}
+
+function GleichGedachtView({ me, gg, members, admin, event, toast, onRefresh }) {
+  const usersById = useMemo(() => {
+    const m = {};
+    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
+    return m;
+  }, [members]);
+  const nm = (id) => usersById[id]?.displayName || '?';
+  const em = (id) => usersById[id]?.emoji || '🍺';
+
+  const games = Array.isArray(gg?.games) ? gg.games : [];
+  const lastGame = games[games.length - 1];
+  const game = lastGame && !lastGame.finishedAt ? lastGame : null;
+  const rounds = game?.rounds || [];
+  const round = rounds[rounds.length - 1] || null;
+  const open = !!(round && !round.revealedAt);
+  const iPlay = !!game && (game.teams || []).some(t => (t.members || []).includes(me.id));
+  const finished = games.filter(g => g.finishedAt);
+
+  const [busy, setBusy] = useState(false);
+  const act = async (action, args = {}, okMsg) => {
+    setBusy(true);
+    try {
+      await ggAction(event.id, action, args);
+      if (okMsg) toast(okMsg);
+      onRefresh?.();
+      return true;
+    } catch (e) {
+      toast(`⚠️ ${e.message || 'Fehler'}`);
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  // --- my answer for the open round ---
+  const [mine, setMine] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    setMine(null); setDraft(''); setEditing(false);
+    if (!open || !iPlay) return;
+    let alive = true;
+    getMyGgAnswer(round.id).then(r => { if (alive) setMine(r); });
+    return () => { alive = false; };
+  }, [round?.id, open, iPlay]);
+  const submit = async () => {
+    const t = draft.trim();
+    if (!t || sending) return;
+    setSending(true);
+    try {
+      const rec = await saveGgAnswer(event.id, round.id, t, mine?.id);
+      setMine(rec); setEditing(false);
+    } catch (e) {
+      toast(`⚠️ ${e?.response?.message || e.message || 'Konnte nicht speichern'}`);
+    } finally { setSending(false); }
+  };
+
+  // --- host: next category ---
+  const [cat, setCat] = useState('');
+  const usedCats = useMemo(() => new Set(games.flatMap(g => (g.rounds || []).map(r => ggNorm(r.category)))), [games]);
+  const rollCat = () => {
+    const pool = GG_CATEGORIES.filter(c => !usedCats.has(ggNorm(c)) && c !== cat);
+    const from = pool.length ? pool : GG_CATEGORIES;
+    setCat(from[Math.floor(Math.random() * from.length)]);
+  };
+  const startRound = async () => {
+    const c = cat.trim();
+    if (!c) { rollCat(); return; }
+    if (await act('newRound', { category: c })) setCat('');
+  };
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showRound, setShowRound] = useState(null); // older round id to expand
+
+  const teamColor = (i) => ENTRANT_PALETTE[i % ENTRANT_PALETTE.length];
+
+  // ---------- no running Partie: setup + history ----------
+  if (!game) {
+    return (
+      <div className="gg">
+        <div className="gg-rules">
+          <b>So geht's</b>
+          <span>Alle bekommen dieselbe Kategorie und schreiben geheim einen Begriff auf. Jedes Team bekommt so viele Punkte, wie Leute aus dem Team <i>dasselbe</i> geschrieben haben. Bei „Obst" mit Apfel, Apfel, Banane gibt's 2 Punkte, ganz allein zählt nichts.</span>
+        </div>
+        {admin ? (
+          <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
+            onStart={(teams) => act('startGame', { teams }, 'Partie gestartet 🧠')} />
+        ) : (
+          <div className="ab-empty"><div className="ab-empty-emoji">🧠</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
+        )}
+        {finished.length > 0 && (
+          <>
+            <div className="gg-section">Gespielte Partien</div>
+            {finished.slice().reverse().map(g => {
+              const gi = games.indexOf(g);
+              const totals = ggGameTotals(g);
+              const ranked = (g.teams || []).slice().sort((a, b) => (totals[b.id] || 0) - (totals[a.id] || 0));
+              return (
+                <div key={g.id} className="gg-card">
+                  <div className="gg-card-head">
+                    <b>Partie {gi + 1}</b>
+                    <span>{(g.rounds || []).length} Runden</span>
+                    {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${gi + 1} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
+                  </div>
+                  {ranked.length === 1 && (
+                    <div className="gg-hint">Zusammen gespielt: {totals[ranked[0].id] || 0} Punkte aus {(g.rounds || []).length} Runden, {(g.rounds || []).filter(r => ggTeamRoundScore(r, ranked[0]) > 0).length}× gleich gedacht</div>
+                  )}
+                  {ranked.map(t => (
+                    <div key={t.id} className="gg-score-row">
+                      <span className="gg-place">{ggPlaceOf(totals, t.id)}.</span>
+                      <span className="gg-team-name">{t.name}</span>
+                      <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+                      <b>{totals[t.id] || 0}</b>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </>
+        )}
+        {admin && (
+          <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>
+        )}
+        {settingsOpen && <GgPointsSettings gg={gg} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+      </div>
+    );
+  }
+
+  // ---------- running Partie ----------
+  const totals = ggGameTotals(game);
+  const teamsSorted = (game.teams || []).map((t, i) => ({ ...t, color: teamColor(i) }));
+  const submitted = new Set(round?.submitted || []);
+  const allIn = open && teamsSorted.every(t => (t.members || []).every(u => submitted.has(u)));
+
+  return (
+    <div className="gg">
+      <div className="gg-scoreboard">
+        {teamsSorted.map(t => (
+          <div key={t.id} className="gg-sb-team" style={{ borderColor: t.color }}>
+            <span className="gg-sb-name" style={{ color: t.color }}>{t.name}</span>
+            <span className="gg-sb-pts">{totals[t.id] || 0}</span>
+            <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+          </div>
+        ))}
+      </div>
+
+      {open ? (
+        <div className="gg-card gg-live">
+          <div className="gg-round-no">Runde {rounds.length}</div>
+          <div className="gg-category">{round.category}</div>
+          {iPlay && (mine && !editing ? (
+            <div className="gg-mine">
+              <span>Dein Begriff</span>
+              <b>{mine.text}</b>
+              <button className="gg-link" onClick={() => { setDraft(mine.text); setEditing(true); }}>Ändern</button>
+            </div>
+          ) : (
+            <form className="gg-answer" onSubmit={e => { e.preventDefault(); submit(); }}>
+              <input className="ww-input" value={draft} onChange={e => setDraft(e.target.value)} maxLength={60}
+                placeholder="Dein Begriff …" autoCapitalize="sentences" autoComplete="off" enterKeyHint="send" />
+              <button className="ww-big-cta" type="submit" disabled={!draft.trim() || sending}>
+                {sending ? <span className="ww-spinner" /> : <Check size={18} />}<span>{mine ? 'Ändern' : 'Abgeben'}</span>
+              </button>
+            </form>
+          ))}
+          {!iPlay && <p className="ww-muted" style={{ margin: 0, fontSize: 13 }}>Du spielst in dieser Partie nicht mit, schau einfach zu.</p>}
+          <div className="gg-progress">
+            {teamsSorted.map(t => (
+              <div key={t.id} className="gg-progress-team">
+                <span style={{ color: t.color }}>{t.name}</span>
+                {(t.members || []).map(u => (
+                  <span key={u} className={`gg-person ${submitted.has(u) ? 'done' : ''}`}>{em(u)} {nm(u)}{submitted.has(u) ? ' ✓' : ''}</span>
+                ))}
+              </div>
+            ))}
+          </div>
+          {admin && (
+            <div className="gg-host-row">
+              <button className="ww-big-cta" disabled={busy}
+                onClick={() => { if (allIn || confirm('Noch nicht alle haben abgegeben. Trotzdem auflösen?')) act('reveal'); }}>
+                <span>{allIn ? 'Auflösen' : `Auflösen (${submitted.size}/${teamsSorted.reduce((n, t) => n + (t.members || []).length, 0)})`}</span>
+              </button>
+              <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm('Runde abbrechen? Die Antworten werden verworfen.')) act('cancelRound', {}, 'Runde abgebrochen'); }}>Runde abbrechen</button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {round && <GgRoundResult round={round} no={rounds.length} teams={teamsSorted} admin={admin} nm={nm} em={em} busy={busy} act={act} />}
+          {admin ? (
+            <div className="gg-card">
+              <div className="gg-card-head"><b>{rounds.length ? 'Nächste Kategorie' : 'Erste Kategorie'}</b></div>
+              <div className="gg-cat-row">
+                <input className="ww-input" value={cat} onChange={e => setCat(e.target.value)} maxLength={60} placeholder="z. B. Obst" />
+                <button className="ww-mini-btn" onClick={rollCat} aria-label="Zufällige Kategorie">🎲</button>
+              </div>
+              <button className="ww-big-cta" disabled={busy} onClick={startRound}><span>{cat.trim() ? 'Runde starten' : 'Zufällige Kategorie'}</span></button>
+              <button className="gg-link" disabled={busy} onClick={() => { if (confirm(!rounds.length ? 'Partie ohne gespielte Runde verwerfen?' : (game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie beenden? Die Teams bekommen ihre Leaderboard-Punkte.')) act('finishGame', {}, rounds.length ? 'Partie beendet 🏁' : 'Partie verworfen'); }}>Partie beenden</button>
+            </div>
+          ) : (
+            <div className="gg-wait"><span className="ww-spinner" /> Warte auf die {rounds.length ? 'nächste' : 'erste'} Kategorie …</div>
+          )}
+        </>
+      )}
+
+      {rounds.length > 1 && (
+        <>
+          <div className="gg-section">Bisherige Runden</div>
+          {rounds.slice(0, -1).reverse().filter(r => r.revealedAt).map((r) => {
+            const no = rounds.indexOf(r) + 1;
+            return showRound === r.id
+              ? <GgRoundResult key={r.id} round={r} no={no} teams={teamsSorted} admin={admin} nm={nm} em={em} busy={busy} act={act} onCollapse={() => setShowRound(null)} />
+              : (
+                <button key={r.id} className="gg-past" onClick={() => setShowRound(r.id)}>
+                  <span className="gg-past-no">{no}</span>
+                  <span className="gg-past-cat">{r.category}</span>
+                  <span className="gg-past-pts">{teamsSorted.map(t => ggTeamRoundScore(r, t)).join(' : ')}</span>
+                  <ChevronRight size={16} />
+                </button>
+              );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+
+function GgRoundResult({ round, no, teams, admin, nm, em, busy, act, onCollapse }) {
+  const [sel, setSel] = useState({ team: null, keys: [] });
+  const toggle = (teamId, key) => setSel(s => {
+    if (s.team !== teamId) return { team: teamId, keys: [key] };
+    return { team: teamId, keys: s.keys.includes(key) ? s.keys.filter(k => k !== key) : [...s.keys, key] };
+  });
+  const merges = round.merges || {};
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head" onClick={onCollapse} style={onCollapse ? { cursor: 'pointer' } : undefined}>
+        <b>Runde {no}: {round.category}</b>
+      </div>
+      {teams.map(t => {
+        const groups = ggGroups(round, t.members || []);
+        const pts = ggTeamRoundScore(round, t);
+        const missing = (t.members || []).filter(u => !(round.answers || {})[u]);
+        const selGroups = sel.team === t.id ? groups.filter(g => sel.keys.includes(g.key)) : [];
+        const selMerged = selGroups.length === 1 && selGroups[0].uids.some(u => merges[u]);
+        return (
+          <div key={t.id} className="gg-res-team">
+            <div className="gg-res-head"><span style={{ color: t.color }}>{t.name}</span><b className={pts ? 'gg-plus' : ''}>+{pts}</b></div>
+            <div className="gg-groups">
+              {groups.map((g, gi) => {
+                const on = sel.team === t.id && sel.keys.includes(g.key);
+                const scoring = gi === 0 && g.uids.length >= 2;
+                return (
+                  <button key={g.key} className={`gg-group ${scoring ? 'win' : ''} ${on ? 'sel' : ''}`} disabled={!admin}
+                    onClick={() => admin && toggle(t.id, g.key)}>
+                    <span className="gg-group-word">{g.texts.join(' / ')}{g.uids.length > 1 ? <i> ×{g.uids.length}</i> : null}</span>
+                    <span className="gg-group-who">{g.uids.map(u => `${em(u)} ${nm(u)}`).join(', ')}</span>
+                  </button>
+                );
+              })}
+              {missing.length > 0 && <span className="gg-missing">Keine Antwort: {missing.map(nm).join(', ')}</span>}
+            </div>
+            {admin && selGroups.length >= 2 && (
+              <button className="ww-mini-btn" disabled={busy} onClick={async () => {
+                if (await act('merge', { roundId: round.id, uids: selGroups.flatMap(g => g.uids), key: selGroups[0].key }, 'Zählt jetzt als gleich')) setSel({ team: null, keys: [] });
+              }}>Als gleich werten</button>
+            )}
+            {admin && selMerged && (
+              <button className="ww-mini-btn" disabled={busy} onClick={async () => {
+                if (await act('merge', { roundId: round.id, uids: selGroups[0].uids, key: '' })) setSel({ team: null, keys: [] });
+              }}>Wieder trennen</button>
+            )}
+          </div>
+        );
+      })}
+      {admin && <div className="gg-hint">Tipp: Zwei Antworten antippen, die dasselbe meinen (z. B. „Auto" und „PKW"), dann „Als gleich werten".</div>}
+    </div>
+  );
+}
+
+function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart }) {
+  const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
+  const initial = () => {
+    const split = event?.tools?.team_split?.teams;
+    if (lastGame?.teams?.length) return lastGame.teams.map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) }));
+    if (Array.isArray(split) && split.length) return split.map((ids, i) => ({ id: `t${i + 1}`, name: `Team ${String.fromCharCode(65 + i)}`, members: ids.filter(u => memberIds.includes(u)) }));
+    return [];
+  };
+  const [teams, setTeams] = useState(initial);
+  const shuffle = (n) => {
+    const ids = [...memberIds];
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    const t = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: `Team ${String.fromCharCode(65 + i)}`, members: [] }));
+    ids.forEach((id, i) => t[i % n].members.push(id));
+    setTeams(t);
+  };
+  // Tap a player: next team, after the last team → sits out.
+  const cycle = (uid) => {
+    if (!teams.length) return;
+    const cur = teams.findIndex(t => t.members.includes(uid));
+    const next = cur + 1 >= teams.length ? -1 : cur + 1;
+    setTeams(teams.map((t, i) => ({ ...t, members: t.members.filter(x => x !== uid).concat(i === next ? [uid] : []) })));
+  };
+  const teamOf = (uid) => teams.findIndex(t => t.members.includes(uid));
+  const maxTeams = Math.max(1, Math.floor(memberIds.length / 2));
+  const tooSmall = teams.some(t => t.members.length === 1);
+  const ready = teams.filter(t => t.members.length > 0).length >= 1 && !tooSmall;
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head"><b>Teams</b></div>
+      <div className="gg-team-btns">
+        <button className="ww-mini-btn" onClick={() => shuffle(1)}>👥 Ein Team</button>
+        {Array.from({ length: Math.max(0, Math.min(maxTeams, 6) - 1) }, (_, i) => i + 2).map(n => (
+          <button key={n} className="ww-mini-btn" onClick={() => shuffle(n)}>🎲 {n} Teams</button>
+        ))}
+      </div>
+      {teams.length > 0 ? (
+        <>
+          <div className="gg-setup-list">
+            {memberIds.map(uid => {
+              const ti = teamOf(uid);
+              const color = ti >= 0 ? ENTRANT_PALETTE[ti % ENTRANT_PALETTE.length] : 'var(--muted-2)';
+              return (
+                <button key={uid} className={`gg-setup-person ${ti < 0 ? 'out' : ''}`} onClick={() => cycle(uid)} style={{ borderColor: color }}>
+                  <span>{usersById[uid]?.emoji || '🍺'} {usersById[uid]?.displayName || '?'}</span>
+                  <span className="gg-setup-team" style={{ color }}>{ti >= 0 ? teams[ti].name : 'setzt aus'}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="gg-hint">
+            {teams.length === 1
+              ? 'Ein Team: Ihr spielt zusammen und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.'
+              : 'Antippen wechselt das Team. Jedes Team braucht mindestens 2 Leute.'}
+          </div>
+          <button className="ww-big-cta" disabled={!ready || busy} onClick={() => onStart(teams.filter(t => t.members.length))}>
+            <span>Partie starten</span>
+          </button>
+        </>
+      ) : (
+        <div className="gg-hint">Würfel die Teams aus (oder alle in ein Team, z. B. zu zweit). Danach kannst du einzelne Leute umsetzen.</div>
+      )}
+    </div>
+  );
+}
+
+function GgPointsSettings({ gg, onClose, onSave }) {
+  const [pts, setPts] = useState((Array.isArray(gg?.pointsPerPosition) ? gg.pointsPerPosition : [5, 3, 2, 1]).join(', '));
+  return (
+    <ModuleSettingsDrawer title="Gleich gedacht · Punkte" onClose={onClose}>
+      <p className="ww-muted" style={{ fontSize: 14, marginTop: 0 }}>
+        Am Ende einer Partie bekommt jeder aus einem Team Leaderboard-Punkte nach dem Platz des Teams. Gleichstand teilt sich den besseren Platz.
+      </p>
+      <label className="ww-label">PUNKTE FÜR PLATZ 1, 2, 3 …</label>
+      <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} inputMode="numeric" />
+      <button className="ww-big-cta" style={{ marginTop: 12 }} onClick={async () => {
+        const arr = pts.split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0);
+        await onSave(arr); onClose();
+      }}><Check size={18} /><span>Speichern</span></button>
+    </ModuleSettingsDrawer>
+  );
+}
+
+// ============================================================
 // User detail drawer (point breakdown)
 // ============================================================
 
-function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
+function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
   const evFood = membership?.foodWishes || '';
   const evDrink = membership?.drinkWishes || '';
@@ -6830,9 +7309,11 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
   }
   const jeopardyPts = jeopardyBreakdown.reduce((s, x) => s + x.pts, 0);
   const challengePts = computeChallengePoints(user.id, challenges, challengeEntries);
+  const ggBreakdown = ggPointsBreakdown(user.id, gg);
+  const ggPts = ggBreakdown.reduce((n, x) => n + x.pts, 0);
   const bonus = Number(stats?.bonus) || 0;
 
-  const total = compPts + jeopardyPts + challengePts + bonus;
+  const total = compPts + jeopardyPts + ggPts + challengePts + bonus;
   const adjustBonus = (delta) => onSetBonus?.(stats?.id, user.id, bonus + delta);
 
   return (
@@ -6881,6 +7362,16 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
               <DetailRow key={roundNo} label={`Runde ${roundNo} · Platz ${place} (${roundScore} Frage-Pkt)`} pts={pts} />
             ))}
             <DetailRow label="Summe" pts={jeopardyPts} bold />
+          </div>
+        )}
+
+        {ggBreakdown.length > 0 && (
+          <div className="ww-detail-section">
+            <div className="ww-detail-section-head">🧠 GLEICH GEDACHT</div>
+            {ggBreakdown.map(x => (
+              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place} (${x.score} Treffer)`} pts={x.pts} />
+            ))}
+            <DetailRow label="Summe" pts={ggPts} bold />
           </div>
         )}
 

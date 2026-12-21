@@ -427,6 +427,46 @@ export async function ensureSchnelleFragen(eventId) {
   return pb.collection('schnelle_fragen').create({ event: eventId, currentIdx: 0, qIds: [] });
 }
 
+// ---- Gleich gedacht ----
+export async function getGgGames(eventId) {
+  try {
+    return await pb.collection('gg_games').getFirstListItem(`event="${eventId}"`);
+  } catch {
+    return null;
+  }
+}
+
+// Host actions (startGame, newRound, reveal, merge, …) — see gleich_gedacht.pb.js.
+export async function ggAction(eventId, action, args = {}) {
+  const res = await fetch(`${PB_URL}/api/gg/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify({ ...args, eventId, action }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
+  }
+  return res.json();
+}
+
+// The player's own answer for a round (only they can read it until the reveal).
+export async function getMyGgAnswer(roundId) {
+  const me = pb.authStore.record?.id;
+  if (!me || !roundId) return null;
+  try {
+    return await pb.collection('gg_answers').getFirstListItem(pb.filter('round = {:r} && user = {:u}', { r: roundId, u: me }));
+  } catch {
+    return null;
+  }
+}
+
+export async function saveGgAnswer(eventId, roundId, text, existingId) {
+  if (existingId) return pb.collection('gg_answers').update(existingId, { text });
+  return pb.collection('gg_answers').create({ event: eventId, round: roundId, user: pb.authStore.record?.id, text });
+}
+
 // ---- Schedule / Programm ----
 export async function getSchedule(eventId) {
   try {
@@ -704,6 +744,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('jeopardy').subscribe('*', wrap('jeopardy', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('kitty').subscribe('*', wrap('kitty', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schnelle_fragen').subscribe('*', wrap('schnelle_fragen', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('gg_games').subscribe('*', wrap('gg_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schedule').subscribe('*', wrap('schedule', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('polls').subscribe('*', wrap('polls', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),
