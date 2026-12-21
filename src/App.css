@@ -3066,3 +3066,11 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .sw-past { cursor: default; }
 .sw-past .gg-past-cat { white-space: normal; display: flex; flex-direction: column; gap: 2px; }
 .sw-past .gg-past-cat small { font-size: 11px; color: var(--muted); font-weight: 500; }
+.sw-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sw-mode button {
+  display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px; border-radius: 12px;
+  background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; cursor: pointer;
+}
+.sw-mode button b { font-size: 14px; }
+.sw-mode button span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.sw-mode button.on { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.16); }

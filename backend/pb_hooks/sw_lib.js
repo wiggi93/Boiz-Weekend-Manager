@@ -19,6 +19,9 @@
 //     the others).
 //   - One team = co-op (e.g. two people): 9 own words, 2 traps, 14 neutral,
 //     win by covering all 9 within the turn limit.
+//   - `local` ("Vor Ort"): everybody sits together, clues are said out loud.
+//     No clue step, no n+1 check (the table counts); any player who isn't a
+//     clue giver (or a host) covers the words the team names; no pushes.
 
 const TRAP_COOP = 2;
 
@@ -94,7 +97,7 @@ function nextTeam(game, afterTeamId) {
 function startTurn(game, team, now, pushes) {
   const turn = { id: String(Date.now()) + $security.randomString(5), team: team.id, tipper: team.tipper, startedAt: now, clue: null, guesses: [], endedAt: null };
   game.turns.push(turn);
-  pushes.push({ users: [team.tipper], title: "🗝️ Stichwort: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
+  if (!game.local) pushes.push({ users: [team.tipper], title: "🗝️ Stichwort: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
 }
 
 // Places: winner 1st, then fewest words left; teams out via the trap last.
@@ -204,6 +207,7 @@ function action(app, eventId, auth, a) {
         v: 2, id: String(Date.now()), startedAt: now, finishedAt: null, by: auth.id,
         teams, board: words, counts, revealed: {}, out: [], turns: [],
         turnLimit: teams.length === 1 ? Math.max(3, Math.min(20, Number(a.turnsPerTeam) || 8)) : null,
+        local: !!a.local,
       };
       games.push(g);
       const col = tx.findCollectionByNameOrId("sw_secrets");
@@ -263,6 +267,7 @@ function action(app, eventId, auth, a) {
     }
 
     if (a.action === "clue") {
+      if (game.local) return { error: "Vor Ort wird der Hinweis laut gesagt." };
       if (auth.id !== turn.tipper) return { error: "Du bist nicht mit dem Hinweis dran.", status: 403 };
       if (turn.clue) return { error: "Hinweis steht schon." };
       const why = clueProblem(a.word, game.board.filter(w => !game.revealed[w]));
@@ -275,14 +280,18 @@ function action(app, eventId, auth, a) {
       return { ok: true };
     }
 
-    const guesser = (team.members || []).indexOf(auth.id) !== -1 && auth.id !== turn.tipper;
+    const isTipper = (game.teams || []).some(t => t.tipper === auth.id);
+    const inGame = (game.teams || []).some(t => (t.members || []).indexOf(auth.id) !== -1);
+    const guesser = game.local
+      ? (inGame && !isTipper) || host
+      : (team.members || []).indexOf(auth.id) !== -1 && auth.id !== turn.tipper;
     if (a.action === "guess" || a.action === "stop") {
-      if (!guesser) return { error: "Nur das Team am Zug rät, ohne den Tippgeber.", status: 403 };
-      if (!turn.clue) return { error: "Noch kein Hinweis." };
+      if (!guesser) return { error: game.local ? "Tippgeber decken nicht selbst ab." : "Nur das Team am Zug rät, ohne den Tippgeber.", status: 403 };
+      if (!game.local && !turn.clue) return { error: "Noch kein Hinweis." };
     }
 
     if (a.action === "stop") {
-      if (!turn.guesses.length) return { error: "Erst mindestens ein Wort tippen." };
+      if (!game.local && !turn.guesses.length) return { error: "Erst mindestens ein Wort tippen." };
       endTurn(tx, eventId, game, turn, "stop", now, pushes);
       return { ok: true };
     }
@@ -317,7 +326,7 @@ function action(app, eventId, auth, a) {
         return { ok: true, res: owner };
       }
       if (owner !== team.id) { endTurn(tx, eventId, game, turn, owner === "neutral" ? "neutral" : "other", now, pushes); return { ok: true, res: owner }; }
-      if (turn.guesses.length >= turn.clue.n + 1) endTurn(tx, eventId, game, turn, "max", now, pushes);
+      if (!game.local && turn.guesses.length >= turn.clue.n + 1) endTurn(tx, eventId, game, turn, "max", now, pushes);
       return { ok: true, res: owner };
     }
 

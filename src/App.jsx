@@ -2854,7 +2854,7 @@ function StartView({
     }
     if (modules.includes('stichwort')) {
       const { game: g, turn: t, iTip, iGuess } = swTurnInfo(sw, me.id);
-      if (t && iTip && !t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
+      if (t && iTip && !t.clue && !g.local) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
       else if (t && iGuess && t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: `Stichwort: „${t.clue.word}" · ${t.clue.n}`, sub: 'Dein Team rät, tipp die Wörter an', go: ['stichwort'] });
       else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'Stichwort läuft', sub: `Zug ${g.turns.length}`, go: ['stichwort'] });
     }
@@ -2967,7 +2967,7 @@ function GamesView({
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
     if (id === 'stichwort') {
       const { games: gs, game: g, turn: t } = swTurnInfo(sw, null);
-      if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Partie läuft · Zug ${g.turns.length}`;
+      if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Partie läuft${g.local ? ' (vor Ort)' : ''} · Zug ${g.turns.length}`;
       const n = gs.filter(x => x.finishedAt).length;
       return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Ein Wort, mehrere Treffer';
     }
@@ -7414,6 +7414,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   useEffect(() => { setSel(null); }, [turn?.guesses?.length]);
 
   const [limit, setLimit] = useState(8);
+  const [local, setLocal] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
   const [showBoard, setShowBoard] = useState(null);
@@ -7443,8 +7444,19 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
               soloHint={`Ein Team: Einer gibt die Hinweise, die anderen raten. 9 Wörter, 2 Fallen, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
               onStart={(teams) => {
                 if (teams.length > 4) { toast('Höchstens 4 Teams'); return; }
-                act('startGame', { teams, turnsPerTeam: limit }, 'Partie gestartet 🗝️');
+                act('startGame', { teams, turnsPerTeam: limit, local }, 'Partie gestartet 🗝️');
               }} />
+            <div className="gg-card">
+              <div className="gg-card-head"><b>Wie spielt ihr?</b></div>
+              <div className="sw-mode">
+                <button className={local ? 'on' : ''} onClick={() => setLocal(true)}>
+                  <b>🗣️ Vor Ort</b><span>Alle in einem Raum. Hinweise werden laut gesagt, die App deckt nur die Wörter ab.</span>
+                </button>
+                <button className={!local ? 'on' : ''} onClick={() => setLocal(false)}>
+                  <b>📱 Übers Handy</b><span>Hinweis und Zahl werden eingetippt, jeder rät auf seinem Handy. Klappt auch verteilt.</span>
+                </button>
+              </div>
+            </div>
             <div className="gg-card">
               <div className="gg-card-head"><b>Zuglimit im Ein-Team-Modus</b></div>
               <div className="gg-team-btns">
@@ -7514,7 +7526,9 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   const ended = turns.filter(t => t.endedAt);
   const lastEnded = ended[ended.length - 1];
   const left = team ? swRemaining(game, team.id) : 0;
-  const canGuess = iGuess && !!turn?.clue;
+  const isTipperAny = (game.teams || []).some(t => t.tipper === me.id);
+  const inGame = (game.teams || []).some(t => (t.members || []).includes(me.id));
+  const canGuess = game.local ? !!turn && ((inGame && !isTipperAny) || admin) : iGuess && !!turn?.clue;
   const maxN = Math.min(9, Math.max(1, left));
   const ownerLabel = (o) => o === 'neutral' ? 'neutral' : o === 'trap' ? 'Falle' : teamName(game, o);
 
@@ -7534,8 +7548,8 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
         <div className="sw-last">
           <span className="sw-last-head">Letzter Zug · {teamName(game, lastEnded.team)}</span>
           <span>
-            {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n}</> : 'übersprungen'}
-            {(lastEnded.guesses || []).length > 0 && ' → '}
+            {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n}</> : game.local ? (lastEnded.guesses || []).length ? '' : 'ausgesetzt' : 'übersprungen'}
+            {lastEnded.clue && (lastEnded.guesses || []).length > 0 && ' → '}
             {(lastEnded.guesses || []).map(g => (
               <i key={g.w} className={`sw-res ${g.res === lastEnded.team ? 'ok' : g.res === 'trap' ? 'trap' : 'bad'}`}>{g.w}{g.res !== lastEnded.team ? ` (${ownerLabel(g.res)})` : ''}</i>
             ))}
@@ -7546,7 +7560,23 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
       {turn && (
         <div className="gg-card gg-live">
           <div className="gg-round-no">{team?.name} · Hinweis von {em(turn.tipper)} {nm(turn.tipper)}</div>
-          {!turn.clue ? (
+          {game.local ? (
+            <>
+              <div className="gg-category" style={{ fontSize: 22 }}>{team?.name} ist dran</div>
+              <div className="gg-hint">
+                {iAmTipper && turn.tipper === me.id
+                  ? `Sag deinen Hinweis laut: ein Wort und eine Zahl. Noch ${left} zu finden.`
+                  : iAmTipper ? 'Das andere Team ist dran. Pokerface 😶'
+                  : canGuess ? `${nm(turn.tipper)} sagt den Hinweis laut. Tippt die Wörter an, die ${team?.name} nennt (bis Zahl+1).`
+                  : `${nm(turn.tipper)} sagt den Hinweis laut.`}
+              </div>
+              {canGuess && (
+                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id }, 'Nächstes Team ist dran')}>
+                  {turn.guesses.length ? 'Zug beenden' : 'Zug beenden ohne Tipp'}
+                </button>
+              )}
+            </>
+          ) : !turn.clue ? (
             iTip ? (
               <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: Math.min(num, maxN) }); }}>
                 <div className="gg-hint">Deine Wörter sind farbig umrandet, rot ist die Falle. Noch {left} zu finden.</div>
@@ -7583,7 +7613,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           <button className="ww-big-cta" disabled={busy} onClick={async () => {
             const r = await act('guess', { word: sel, turnId: turn.id });
             if (!r?.res) return;
-            if (r.res === team.id) toast('✅ Treffer!');
+            if (r.res === team.id) toast(game.local ? `✅ Gehört ${team.name}!` : '✅ Treffer!');
             else if (r.res === 'trap') toast('💥 Falle!');
             else if (r.res === 'neutral') toast('😐 Neutral, Zug vorbei');
             else toast(`❌ Gehört ${teamName(game, r.res)}, Zug vorbei`);
@@ -7605,7 +7635,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           {showTurns && ended.slice().reverse().map(t => (
             <div key={t.id} className="gg-past sw-past">
               <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{turns.indexOf(t) + 1}</span>
-              <span className="gg-past-cat">{t.clue ? `„${t.clue.word}" · ${t.clue.n}` : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === t.team ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
+              <span className="gg-past-cat">{t.clue ? `„${t.clue.word}" · ${t.clue.n}` : game.local ? (game.teams || []).find(x => x.id === t.team)?.name : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === t.team ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
               <span className="gg-past-pts">{(t.guesses || []).filter(g => g.res === t.team).length}</span>
             </div>
           ))}
