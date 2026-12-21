@@ -21,6 +21,7 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - `jeopardy` — per-event Jeopardy state; `gen` = the running background generation (progress via realtime, null when idle)
 - `jeo_questions` — catalog of every generated Jeopardy question (`catKey`, `level`, `seenBy`, `flagged`); rounds take unseen questions from here first, only missing categories are generated (one parallel Claude call per category, see `jeopardy_lib.js`)
 - `gg_games` — per-event "Gleich gedacht" state (`games` = Partien with teams + rounds), written only by hooks via `POST /api/gg/action`; `gg_answers` — one private answer per player and round, copied into the round on reveal (`gg_lib.js`)
+- `sw_games` — per-event "Stichwort" state (Partien with teams, board, deck, turns, scores), written only by hooks via `POST /api/sw/action` (`sw_lib.js`, word catalog in `sw_words.js`); `sw_secrets` — the current turn's 3 targets + trap, readable only by that turn's clue giver
 - `inbox` — personal notifications (the bell), one row per recipient, written only by `push_lib.notify()`; `users.notifPrefs` holds per-category push switches
 - Legacy `notifications` (old event-wide bell feed) is no longer written or shown
 - Legacy, hidden, kept only as data: `flunky`, `custom_modules`, `wines`, `ml_*`, `werewolf*` (migrated into competitions by `1751300000_competitions.js`)

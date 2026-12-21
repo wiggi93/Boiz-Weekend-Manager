@@ -3015,3 +3015,51 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 }
 .gg-setup-person.out { opacity: 0.55; }
 .gg-setup-team { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* ============ Stichwort ============ */
+.gg-sb-team.sw-active { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.25); background: var(--card-2); }
+.sw-last {
+  display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 12px;
+  background: var(--card); border: 1px dashed var(--border-2); font-size: 13px;
+}
+.sw-last-head { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
+.sw-last .gg-plus { color: var(--green); }
+.sw-minus { color: var(--red); }
+.sw-last-words { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.sw-last-words i { font-style: normal; color: var(--text); margin-right: 6px; }
+.sw-last-words i.found { color: var(--green); }
+.sw-last-words i.trap { color: var(--red); }
+.sw-secret { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; font-size: 12px; color: var(--muted); }
+.sw-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sw-chip { font-style: normal; font-weight: 700; font-size: 14px; padding: 4px 10px; border-radius: 999px; color: var(--text); }
+.sw-chip.target { background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.55); }
+.sw-chip.trap { background: rgba(239, 68, 68, 0.16); border: 1px solid rgba(239, 68, 68, 0.55); }
+.sw-num { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.sw-num span { flex: 1; }
+.sw-num button {
+  width: 44px; height: 40px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--card-2);
+  color: var(--text); font: inherit; font-size: 17px; font-weight: 800; cursor: pointer;
+}
+.sw-num button.on { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.22); }
+.sw-board { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.sw-tile {
+  min-height: 54px; padding: 6px 4px; border-radius: 12px; border: 1.5px solid var(--border);
+  background: var(--card); color: var(--text); font: inherit; font-size: 13px; font-weight: 700;
+  line-height: 1.15; text-align: center; overflow-wrap: anywhere; hyphens: auto; cursor: default;
+  transition: transform 0.12s, background 0.15s, border-color 0.15s;
+}
+.sw-tile:disabled { opacity: 1; }
+.sw-tile.can { cursor: pointer; background: var(--card-2); }
+.sw-tile.can:active { transform: scale(0.96); }
+.sw-tile.sel { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.25); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.35); }
+.sw-tile.target { border-color: rgba(34, 197, 94, 0.75); background: rgba(34, 197, 94, 0.12); }
+.sw-tile.trap-mark { border-color: rgba(239, 68, 68, 0.75); background: rgba(239, 68, 68, 0.12); }
+.sw-tile.hit { background: rgba(34, 197, 94, 0.35); border-color: var(--green); }
+.sw-tile.miss { opacity: 0.4; text-decoration: line-through; }
+.sw-tile.trap { background: rgba(239, 68, 68, 0.4); border-color: var(--red); }
+.sw-confirm { display: flex; flex-direction: column; gap: 2px; align-items: stretch; }
+.sw-confirm .ww-big-cta { margin: 0; }
+.sw-toggle { background: none; border: none; text-align: left; cursor: pointer; padding: 0; font-family: inherit; }
+.sw-past { cursor: default; }
+.sw-past .gg-past-cat { white-space: normal; display: flex; flex-direction: column; gap: 2px; }
+.sw-past .gg-past-cat small { font-size: 11px; color: var(--muted); font-weight: 500; }
