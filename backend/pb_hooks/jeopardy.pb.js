@@ -91,3 +91,11 @@ routerAdd("POST", "/api/jeopardy/generate", (e) => {
   if (r.error) return e.internalServerError(r.error, null);
   return e.json(200, { questions: [r.question] });
 });
+
+// GET /api/jeopardy/categories → { groups: [{ group, cats: [{ name, surprise }] }] }
+// The one category catalog; the app's dice roll from it.
+routerAdd("GET", "/api/jeopardy/categories", (e) => {
+  if (!e.auth) return e.unauthorizedError("auth required", null);
+  const lib = require(`${__hooks}/jeopardy_lib.js`);
+  return e.json(200, { groups: lib.categoryGroups() });
+});

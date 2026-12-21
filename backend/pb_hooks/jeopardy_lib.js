@@ -200,18 +200,62 @@ function shuffle(arr) {
 const EFFORT = () => $os.getenv("JEOPARDY_EFFORT") || "medium";
 
 // Categories for "Überraschung" rounds (the server picks them).
-const SURPRISE_CATS = [
-  "Geographie", "Hauptstädte", "Deutschland", "Europa", "Städte der Welt", "Reisen & Sehenswürdigkeiten",
-  "Weltgeschichte", "Deutsche Geschichte", "Antike", "Das 20. Jahrhundert", "Berühmte Persönlichkeiten", "Erfindungen",
-  "Raumfahrt", "Wissenschaft & Natur", "Der menschliche Körper", "Weltall & Astronomie", "Wetter & Klima", "Tierwelt",
-  "Dinosaurier", "Filme & Kino", "Filmzitate", "Serien & Streaming", "Disney & Pixar", "Zeichentrick & Cartoons",
-  "Musik allgemein", "80er Hits", "90er Hits", "One-Hit-Wonder", "Eurovision", "Musikinstrumente",
-  "Sport allgemein", "Fußball", "Olympische Spiele", "Sportrekorde", "Essen & Trinken", "Deutsche Küche",
-  "Internationale Küche", "Süßigkeiten", "Obst & Gemüse", "Cocktails", "Videospiele", "Brettspiele",
-  "Spielzeug der Kindheit", "Memes & Internet", "Social Media", "Kunst & Malerei", "Literatur & Bücher", "Märchen & Sagen",
-  "Mythologie", "Sprichwörter & Redewendungen", "Jugendsprache", "Die 90er", "Die 2000er", "Berufe",
-  "Geld & Währungen", "Autos & Technik", "Marken & Logos", "Werbung & Slogans", "Mode",
+// The one category catalog. The app's 🎲 rolls from all of them (via
+// GET /api/jeopardy/categories); a * marks the broad ones that
+// "Überraschung" (server picks the categories) also draws from. „Flaggen"
+// is built offline by the app, never part of the surprise mix.
+const JEO_CATEGORIES = [
+  ["Welt & Reisen",
+    "Geographie*", "Hauptstädte*", "Flaggen", "Deutschland*", "Europa*", "Städte der Welt*", "Inseln",
+    "Flüsse, Berge & Meere", "Reisen & Sehenswürdigkeiten*", "Sprachen der Welt", "Länder & Kulturen",
+  ],
+  ["Geschichte",
+    "Weltgeschichte*", "Deutsche Geschichte*", "Antike*", "Mittelalter", "Das 20. Jahrhundert*",
+    "Berühmte Persönlichkeiten*", "Könige & Königinnen", "Erfindungen*", "Raumfahrt*",
+  ],
+  ["Wissenschaft & Natur",
+    "Wissenschaft & Natur*", "Physik", "Chemie", "Biologie", "Mathe & Logik", "Der menschliche Körper*",
+    "Medizin & Gesundheit", "Weltall & Astronomie*", "Wetter & Klima*", "Tierwelt*", "Meerestiere",
+    "Hunde & Katzen", "Dinosaurier*", "Pflanzen & Garten",
+  ],
+  ["Film & TV",
+    "Filme & Kino*", "Filmzitate*", "Deutsche Filme", "Horrorfilme", "Oscars", "Serien & Streaming*",
+    "Sitcoms", "Krimis & Tatort", "Kinderserien der 90er", "Zeichentrick & Cartoons*", "Disney & Pixar*",
+    "Harry Potter", "Marvel & DC", "Star Wars", "Herr der Ringe", "James Bond", "Reality TV Deutschland",
+  ],
+  ["Musik",
+    "Musik allgemein*", "80er Hits*", "90er Hits*", "Songtexte 2000er", "One-Hit-Wonder*", "Deutscher Rap",
+    "Schlager", "Rock & Metal", "Pop-Stars", "Boybands & Girlgroups", "Eurovision*", "Festivals",
+    "Musikvideos", "Klassische Musik", "Musikinstrumente*",
+  ],
+  ["Sport",
+    "Sport allgemein*", "Fußball*", "Bundesliga", "Fußball-WM & EM", "Olympische Spiele*", "Formel 1",
+    "Tennis", "Basketball & NBA", "Wintersport", "Kampfsport", "Radsport", "Sportrekorde*",
+  ],
+  ["Essen & Trinken",
+    "Essen & Trinken*", "Deutsche Küche*", "Internationale Küche*", "Fastfood", "Süßigkeiten*",
+    "Obst & Gemüse*", "Gewürze", "Käse", "Frühstück", "Kaffee & Tee", "Biersorten", "Wein", "Cocktails*",
+  ],
+  ["Spiele & Internet",
+    "Videospiele*", "Nintendo", "Pokémon", "Brettspiele*", "Kartenspiele", "Spielzeug der Kindheit*",
+    "Memes & Internet*", "Social Media*", "Apps & Smartphones", "Emojis", "Twitch & Youtube Deutschland",
+  ],
+  ["Kultur & Sprache",
+    "Kunst & Malerei*", "Architektur", "Literatur & Bücher*", "Comics", "Märchen & Sagen*", "Mythologie*",
+    "Religionen & Feiertage", "Weihnachten", "Sprichwörter & Redewendungen*", "Jugendsprache*", "Dialekte",
+    "Abkürzungen",
+  ],
+  ["Alltag & Zeitgeist",
+    "Die 80er", "Die 90er*", "Die 2000er*", "Zurück in die Schule", "Berufe*", "Geld & Währungen*",
+    "Bahn & Verkehr", "Autos & Technik*", "Marken & Logos*", "Werbung & Slogans*", "Mode*",
+    "Promis & Klatsch", "Politik in Deutschland", "Haushalt & Heimwerken", "Camping & Outdoor",
+    "Partys & Trinkspiele",
+  ],
 ];
+const categoryGroups = () => JEO_CATEGORIES.map(([group, ...cats]) => ({
+  group, cats: cats.map(c => ({ name: c.replace(/\*$/, ""), surprise: /\*$/.test(c) })),
+}));
+const SURPRISE_CATS = [].concat(...JEO_CATEGORIES.map(([, ...cats]) => cats.filter(c => /\*$/.test(c)).map(c => c.slice(0, -1))));
 
 // Everyone whose screen shows the board: participants, team members, the host.
 function peopleOf(jrec, actor) {
@@ -808,5 +852,5 @@ function jeoAuthOk(e, eventId) {
 
 module.exports = {
   parseArr, parseObj, jeoLint, jeoAuthOk, catKey, ansKey,
-  startRound, runPart, waitForJob, replaceQuestion, internalToken,
+  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups,
 };
