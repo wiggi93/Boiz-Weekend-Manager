@@ -2917,3 +2917,101 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jf-name { flex: 1; min-width: 0; }
 .jf-name em { font-style: normal; color: var(--muted); font-size: 12px; }
 .jf-pts { color: var(--green); font-size: 12px; font-weight: 700; }
+
+/* ============ Gleich gedacht ============ */
+.gg { display: flex; flex-direction: column; gap: 12px; }
+.gg-rules {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px;
+  background: rgba(var(--accent-rgb), 0.10); border: 1px solid rgba(var(--accent-rgb), 0.25);
+  font-size: 13px; line-height: 1.45; color: var(--muted);
+}
+.gg-rules b { color: var(--text); font-size: 14px; }
+.gg-card {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--border);
+}
+.gg-card-head { display: flex; align-items: center; gap: 8px; }
+.gg-card-head b { font-size: 15px; flex: 1; min-width: 0; }
+.gg-card-head span { font-size: 12px; color: var(--muted); }
+.gg-section { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 6px 2px -4px; }
+.gg-link {
+  background: none; border: none; padding: 6px 4px; color: var(--amber); font: inherit; font-size: 13px; cursor: pointer;
+}
+.gg-link.danger { color: var(--red); }
+.gg-link:disabled { opacity: 0.45; }
+.gg-hint { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.gg-emojis { font-size: 14px; letter-spacing: 1px; }
+.gg-score-row { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.gg-score-row .gg-place { width: 22px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gg-score-row .gg-team-name { font-weight: 600; }
+.gg-score-row .gg-emojis { flex: 1; }
+.gg-score-row b { font-variant-numeric: tabular-nums; }
+
+.gg-scoreboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.gg-sb-team {
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px;
+  background: var(--card); border: 1.5px solid var(--border);
+}
+.gg-sb-name { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.gg-sb-pts { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+
+.gg-live { background: linear-gradient(135deg, rgba(124, 92, 255, 0.20), rgba(76, 201, 240, 0.08)); border-color: rgba(var(--accent-rgb), 0.35); }
+.gg-round-no { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.gg-category { font-size: 26px; font-weight: 800; line-height: 1.15; word-break: break-word; }
+.gg-answer { display: flex; flex-direction: column; gap: 8px; }
+.gg-answer .ww-input { margin: 0; font-size: 17px; }
+.gg-answer .ww-big-cta, .gg-card > .ww-big-cta { margin: 0; }
+.gg-mine {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px;
+  background: rgba(34, 197, 94, 0.12); border: 1px solid rgba(34, 197, 94, 0.35);
+}
+.gg-mine span { font-size: 12px; color: var(--muted); }
+.gg-mine b { flex: 1; font-size: 17px; min-width: 0; overflow-wrap: anywhere; }
+.gg-progress { display: flex; flex-direction: column; gap: 6px; }
+.gg-progress-team { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.gg-progress-team > span:first-child { font-weight: 700; margin-right: 2px; }
+.gg-person {
+  padding: 3px 8px; border-radius: 999px; background: var(--card-2); color: var(--muted); border: 1px solid var(--border);
+}
+.gg-person.done { color: var(--text); border-color: rgba(34, 197, 94, 0.5); }
+.gg-host-row { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
+.gg-host-row .ww-big-cta { margin: 0; }
+.gg-wait { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 18px; color: var(--muted); font-size: 14px; }
+.gg-wait .ww-spinner { color: var(--amber); }
+.gg-cat-row { display: flex; gap: 8px; align-items: center; }
+.gg-cat-row .ww-input { margin: 0; flex: 1; }
+
+.gg-res-team { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.gg-res-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; }
+.gg-res-head b { font-size: 16px; color: var(--muted); }
+.gg-res-head b.gg-plus { color: var(--green); }
+.gg-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.gg-group {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: 7px 10px; border-radius: 12px; background: var(--card-2); border: 1.5px solid var(--border);
+  color: var(--text); font: inherit; cursor: pointer;
+}
+.gg-group:disabled { cursor: default; opacity: 1; }
+.gg-group.win { border-color: rgba(34, 197, 94, 0.6); background: rgba(34, 197, 94, 0.10); }
+.gg-group.sel { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.35); }
+.gg-group-word { font-size: 15px; font-weight: 700; }
+.gg-group-word i { font-style: normal; color: var(--green); font-weight: 800; }
+.gg-group-who { font-size: 11px; color: var(--muted); }
+.gg-missing { font-size: 12px; color: var(--muted-2); align-self: center; }
+.gg-past {
+  display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px;
+  background: var(--card); border: 1px solid var(--border); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.gg-past-no { width: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gg-past-cat { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-past-pts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.gg-past svg { color: var(--muted-2); }
+
+.gg-team-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.gg-setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.gg-setup-person {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 12px;
+  background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.gg-setup-person.out { opacity: 0.55; }
+.gg-setup-team { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
