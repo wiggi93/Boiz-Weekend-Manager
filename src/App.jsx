@@ -17,7 +17,7 @@ import {
   listMyInvites, listEventInvites, getInviteContacts, createInvite, acceptInvite, declineInvite, subscribeMyInvites,
   loadEventStats, setStatsBonus, resetEventStats,
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers,
-  getJeopardy, updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound,
+  getJeopardy, getJeopardyCategories, updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound,
   listCompetitions, createCompetition, updateCompetition, deleteCompetition,
   listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
@@ -4703,36 +4703,28 @@ const DEFAULT_JEO_CATS = [
   'Songtexte 2000er',
 ];
 
-// Curated pool of common, well-playable quiz categories. The 🎲 button
-// pre-fills 5 random ones into the inputs (re-rollable) — the host can then
-// tweak or re-roll before actually generating the round.
-const JEO_CATEGORY_POOL = [
-  // Welt & Reisen
-  'Geographie', 'Hauptstädte', 'Flaggen', 'Deutschland', 'Europa', 'Städte der Welt', 'Inseln', 'Flüsse, Berge & Meere', 'Reisen & Sehenswürdigkeiten', 'Sprachen der Welt', 'Länder & Kulturen',
-  // Geschichte
-  'Weltgeschichte', 'Deutsche Geschichte', 'Antike', 'Mittelalter', 'Das 20. Jahrhundert', 'Berühmte Persönlichkeiten', 'Könige & Königinnen', 'Erfindungen', 'Raumfahrt',
-  // Wissenschaft & Natur
-  'Wissenschaft & Natur', 'Physik', 'Chemie', 'Biologie', 'Mathe & Logik', 'Der menschliche Körper', 'Medizin & Gesundheit', 'Weltall & Astronomie', 'Wetter & Klima', 'Tierwelt', 'Meerestiere', 'Hunde & Katzen', 'Dinosaurier', 'Pflanzen & Garten',
-  // Film & TV
-  'Filme & Kino', 'Filmzitate', 'Deutsche Filme', 'Horrorfilme', 'Oscars', 'Serien & Streaming', 'Sitcoms', 'Krimis & Tatort', 'Kinderserien der 90er', 'Zeichentrick & Cartoons', 'Disney & Pixar', 'Harry Potter', 'Marvel & DC', 'Star Wars', 'Herr der Ringe', 'James Bond', 'Reality TV Deutschland',
-  // Musik
-  'Musik allgemein', '80er Hits', '90er Hits', 'Songtexte 2000er', 'One-Hit-Wonder', 'Deutscher Rap', 'Schlager', 'Rock & Metal', 'Pop-Stars', 'Boybands & Girlgroups', 'Eurovision', 'Festivals', 'Musikvideos', 'Klassische Musik', 'Musikinstrumente',
-  // Sport
-  'Sport allgemein', 'Fußball', 'Bundesliga', 'Fußball-WM & EM', 'Olympische Spiele', 'Formel 1', 'Tennis', 'Basketball & NBA', 'Wintersport', 'Kampfsport', 'Radsport', 'Sportrekorde',
-  // Essen & Trinken
-  'Essen & Trinken', 'Deutsche Küche', 'Internationale Küche', 'Fastfood', 'Süßigkeiten', 'Obst & Gemüse', 'Gewürze', 'Käse', 'Frühstück', 'Kaffee & Tee', 'Biersorten', 'Wein', 'Cocktails',
-  // Spiele & Internet
-  'Videospiele', 'Nintendo', 'Pokémon', 'Brettspiele', 'Kartenspiele', 'Spielzeug der Kindheit', 'Memes & Internet', 'Social Media', 'Apps & Smartphones', 'Emojis', 'Twitch & Youtube Deutschland',
-  // Kultur & Sprache
-  'Kunst & Malerei', 'Architektur', 'Literatur & Bücher', 'Comics', 'Märchen & Sagen', 'Mythologie', 'Religionen & Feiertage', 'Weihnachten', 'Sprichwörter & Redewendungen', 'Jugendsprache', 'Dialekte', 'Abkürzungen',
-  // Alltag & Zeitgeist
-  'Die 80er', 'Die 90er', 'Die 2000er', 'Zurück in die Schule', 'Berufe', 'Geld & Währungen', 'Bahn & Verkehr', 'Autos & Technik', 'Marken & Logos', 'Werbung & Slogans', 'Mode', 'Promis & Klatsch', 'Politik in Deutschland', 'Haushalt & Heimwerken', 'Camping & Outdoor', 'Partys & Trinkspiele',
-];
+// Category catalog for the 🎲 buttons. It lives on the server (one list,
+// shared with "Überraschung"); fetched once and cached for the session.
+let jeoCatalogCache = null;
+function useJeoCategoryPool() {
+  const [pool, setPool] = useState(jeoCatalogCache || []);
+  useEffect(() => {
+    if (jeoCatalogCache) return;
+    let alive = true;
+    getJeopardyCategories().then(groups => {
+      jeoCatalogCache = groups.flatMap(g => (g.cats || []).map(c => c.name)).filter(Boolean);
+      if (alive) setPool(jeoCatalogCache);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  return pool;
+}
 
 function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   const [cats, setCats] = useState(jeopardy?.categories?.length ? jeopardy.categories : DEFAULT_JEO_CATS);
   const [pts, setPts] = useState((jeopardy?.pointsPerPosition || [5, 3, 2, 1]).join(','));
   const [busy, setBusy] = useState(false);
+  const pool = useJeoCategoryPool();
 
   useEffect(() => {
     if (jeopardy?.categories?.length) setCats(jeopardy.categories);
@@ -4762,10 +4754,10 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
     // Fill empty board-2 slots with pool categories that aren't used yet.
     const next = [...cats]; while (next.length < 10) next.push('');
     const used = next.map(c => (c || '').trim().toLowerCase()).filter(Boolean);
-    const pool = JEO_CATEGORY_POOL.filter(c => !used.includes(c.toLowerCase()));
+    const avail = pool.filter(c => !used.includes(c.toLowerCase()));
     for (let i = 5; i < 10; i++) {
-      if ((next[i] || '').trim() || !pool.length) continue;
-      next[i] = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      if ((next[i] || '').trim() || !avail.length) continue;
+      next[i] = avail.splice(Math.floor(Math.random() * avail.length), 1)[0];
     }
     setCats(next);
     onPatch({ boards: 2, categories: next.map(c => (c || '').trim()) });
@@ -4801,10 +4793,11 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   // Pre-fill 5 random categories from the pool (re-rollable). Does NOT start
   // the round — the host can tweak them and then hit "Runde starten".
   const rollCategories = () => {
-    const pool = [...JEO_CATEGORY_POOL];
+    const avail = [...pool];
+    if (!avail.length) return;
     const picked = [];
-    while (picked.length < nCats && pool.length) {
-      picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    while (picked.length < nCats && avail.length) {
+      picked.push(avail.splice(Math.floor(Math.random() * avail.length), 1)[0]);
     }
     setCats(picked);
     onPatch({ categories: picked });
@@ -4815,8 +4808,8 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   const rollOne = (i) => {
     const used = cats.map((c, j) => j === i ? null : (c || '').trim().toLowerCase()).filter(Boolean);
     const curLower = (cats[i] || '').trim().toLowerCase();
-    let avail = JEO_CATEGORY_POOL.filter(c => !used.includes(c.toLowerCase()) && c.toLowerCase() !== curLower);
-    if (avail.length === 0) avail = JEO_CATEGORY_POOL.filter(c => !used.includes(c.toLowerCase()));
+    let avail = pool.filter(c => !used.includes(c.toLowerCase()) && c.toLowerCase() !== curLower);
+    if (avail.length === 0) avail = pool.filter(c => !used.includes(c.toLowerCase()));
     if (avail.length === 0) return;
     const pick = avail[Math.floor(Math.random() * avail.length)];
     const next = [...cats]; while (next.length < nCats) next.push('');

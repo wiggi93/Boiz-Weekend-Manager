@@ -315,6 +315,13 @@ export async function getJeopardy(eventId) {
   }
 }
 
+// The category catalog (groups with { name, surprise }) from the server.
+export async function getJeopardyCategories() {
+  const res = await fetch(`${PB_URL}/api/jeopardy/categories`, { headers: { Authorization: pb.authStore.token } });
+  if (!res.ok) throw new Error(`categories ${res.status}`);
+  return (await res.json()).groups || [];
+}
+
 export async function updateJeopardy(id, patch) {
   return pb.collection('jeopardy').update(id, patch);
 }
