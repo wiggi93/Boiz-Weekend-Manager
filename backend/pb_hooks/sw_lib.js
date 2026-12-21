@@ -1,26 +1,33 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// "Stichwort" game logic. require()d INSIDE hook handlers (JSVM scope
-// isolation). The sw_games row only changes through mutate() — a
+// "Stichwort" game logic (v2: fixed board). require()d INSIDE hook handlers
+// (JSVM scope isolation). The sw_games row only changes through mutate() — a
 // read-modify-write inside a transaction, so parallel guesses can't clobber
 // each other (PocketBase serialises write transactions).
 //
-// Rules (own design):
-//   - Board of 20 words. Each turn the server deals the clue giver 3 secret
-//     targets + 1 trap from the board.
-//   - Clue giver rotates inside the team; teams alternate.
-//   - Clue = one word (not on the board) + a number 1–3.
-//   - Teammates guess up to that many words: target +1, all 3 of a
-//     3-clue +1 bonus, any other word ends the turn, the trap costs 2 and
-//     ends the turn. Guessers may stop after one guess.
-//   - Found words and a hit trap are replaced from the deck.
-//   - After turnsPerTeam turns per team the Partie ends; teams get
-//     leaderboard points by place. One team = co-op (no leaderboard).
+// Rules:
+//   - 25 words for the whole Partie. A secret key gives every word an owner:
+//     a team, neutral, or the trap. 2 teams: 9 / 8 / 7 neutral / 1 trap
+//     (the team with 9 starts); 3 teams 7/6/6/5/1; 4 teams 6/5/5/5/3/1.
+//   - Every team has ONE clue giver for the whole Partie (they see the key
+//     all the time); next Partie someone else gets the role.
+//   - Clue = one word (not on/too close to an uncovered board word) + n.
+//     The team may tip up to n+1 words. Own word: covered, go on. Other
+//     team's or neutral word: covered, turn over. Trap: that team is out
+//     (2 teams: the other one wins). Guessers may stop after one guess.
+//   - A team wins as soon as all its words are covered (also by mistakes of
+//     the others).
+//   - One team = co-op (e.g. two people): 9 own words, 2 traps, 14 neutral,
+//     win by covering all 9 within the turn limit.
 
-const BOARD_SIZE = 20;
-const TARGETS = 3;
-const TRAP_PENALTY = 2;
-const FULL_BONUS = 1;
+const TRAP_COOP = 2;
+
+const KEY_SPLIT = {
+  1: { teams: [9], neutral: 14, trap: TRAP_COOP },
+  2: { teams: [9, 8], neutral: 7, trap: 1 },
+  3: { teams: [7, 6, 6], neutral: 5, trap: 1 },
+  4: { teams: [6, 5, 5, 5], neutral: 3, trap: 1 },
+};
 
 function parseJson(record, field, fallback) {
   try {
@@ -59,14 +66,14 @@ function isHost(app, auth, eventId) {
   } catch (_) { return false; }
 }
 
-// Why a clue is not allowed, or "".
-function clueProblem(word, board) {
+// Why a clue is not allowed, or "". Covered words don't count any more.
+function clueProblem(word, words) {
   const w = String(word || "").trim();
   if (!w) return "Hinweis fehlt.";
   if (/\s/.test(w)) return "Nur ein Wort als Hinweis.";
   const n = norm(w);
   if (n.length < 2) return "Hinweis zu kurz.";
-  for (const b of board) {
+  for (const b of words) {
     const bn = norm(b);
     if (n === bn) return `„${b}" liegt auf dem Brett.`;
     if (bn.length >= 3 && n.length >= 3 && (n.indexOf(bn) !== -1 || bn.indexOf(n) !== -1)) return `Zu nah an „${b}" auf dem Brett.`;
@@ -74,51 +81,60 @@ function clueProblem(word, board) {
   return "";
 }
 
-// Start the next turn: next team, next clue giver of that team, fresh secret.
-function dealTurn(tx, eventId, game, now, pushes) {
-  const teams = game.teams || [];
-  const n = (game.turns || []).length;
-  const team = teams[n % teams.length];
-  const teamTurns = (game.turns || []).filter(t => t.team === team.id).length;
-  const tipper = team.members[teamTurns % team.members.length];
-  const picks = shuffle(game.board.slice());
-  const targets = picks.slice(0, TARGETS);
-  const trap = picks[TARGETS];
-  const turn = { id: String(Date.now()) + $security.randomString(5), team: team.id, tipper, startedAt: now, clue: null, guesses: [], endedAt: null, pts: 0, revealed: null };
+const remainingOf = (game, teamId) =>
+  (game.counts[teamId] || 0) - Object.keys(game.revealed || {}).filter(w => game.revealed[w] === teamId).length;
+
+function nextTeam(game, afterTeamId) {
+  const live = (game.teams || []).filter(t => !(game.out || []).includes(t.id));
+  if (!live.length) return null;
+  const i = live.findIndex(t => t.id === afterTeamId);
+  return live[(i + 1) % live.length];
+}
+
+function startTurn(game, team, now, pushes) {
+  const turn = { id: String(Date.now()) + $security.randomString(5), team: team.id, tipper: team.tipper, startedAt: now, clue: null, guesses: [], endedAt: null };
   game.turns.push(turn);
-  const sec = new Record(tx.findCollectionByNameOrId("sw_secrets"));
-  sec.set("event", eventId);
-  sec.set("turn", turn.id);
-  sec.set("user", tipper);
-  sec.set("targets", targets);
-  sec.set("trap", trap);
-  tx.save(sec);
-  pushes.push({ users: [tipper], title: "🗝️ Stichwort: Du gibst den Hinweis", body: "Deine geheimen Ziele warten. Finde ein Wort, das sie verbindet.", tag: `sw-${turn.id}` });
+  pushes.push({ users: [team.tipper], title: "🗝️ Stichwort: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
 }
 
-function secretOf(tx, turnId) {
-  try { return tx.findFirstRecordByFilter("sw_secrets", "turn = {:t}", { t: turnId }); } catch (_) { return null; }
+// Places: winner 1st, then fewest words left; teams out via the trap last.
+function finish(tx, eventId, game, now, winner, reason) {
+  game.finishedAt = now;
+  game.result = { winner: winner || null, reason };
+  const teams = game.teams || [];
+  if (teams.length > 1) {
+    const sorted = teams.slice().sort((a, b) => {
+      const rank = (t) => (t.id === winner ? -1000 : 0) + ((game.out || []).includes(t.id) ? 1000 : 0) + remainingOf(game, t.id);
+      return rank(a) - rank(b);
+    });
+    const places = {};
+    sorted.forEach((t, i) => {
+      const prev = sorted[i - 1];
+      const same = prev && prev.id !== winner && t.id !== winner
+        && (game.out || []).includes(prev.id) === (game.out || []).includes(t.id)
+        && remainingOf(game, prev.id) === remainingOf(game, t.id);
+      places[t.id] = same ? places[prev.id] : i + 1;
+    });
+    game.result.places = places;
+  } else {
+    game.result.won = winner === teams[0].id;
+    game.result.turns = game.turns.length;
+  }
+  // Publish the key and drop the secrets.
+  try {
+    const secs = tx.findRecordsByFilter("sw_secrets", "event = {:ev}", "", 100, 0, { ev: eventId });
+    if (secs.length && game.v === 2) game.key = parseJson(secs[0], "key", {});
+    for (const s of secs) tx.delete(s);
+  } catch (_) {}
 }
 
-// Close the turn: reveal, score, refill the board, deal the next one (or end).
 function endTurn(tx, eventId, game, turn, reason, now, pushes) {
-  const sec = secretOf(tx, turn.id);
-  const targets = sec ? parseJson(sec, "targets", []) : [];
-  const trap = sec ? sec.getString("trap") : "";
-  turn.revealed = { targets, trap };
   turn.endedAt = now;
   turn.end = reason;
-  game.scores = game.scores || {};
-  game.scores[turn.team] = (game.scores[turn.team] || 0) + (turn.pts || 0);
-  for (const g of turn.guesses || []) {
-    if (g.res !== "hit" && g.res !== "trap") continue;
-    const i = game.board.indexOf(g.w);
-    if (i !== -1 && game.deck.length) game.board[i] = game.deck.shift();
-  }
-  if (sec) { try { tx.delete(sec); } catch (_) {} }
-  const total = (game.teams || []).length * (game.turnsPerTeam || 5);
-  if (game.turns.length >= total) { game.finishedAt = now; return; }
-  dealTurn(tx, eventId, game, now, pushes);
+  if (game.finishedAt) return;
+  const coop = (game.teams || []).length === 1;
+  if (coop && game.turns.length >= (game.turnLimit || 8)) { finish(tx, eventId, game, now, null, "limit"); return; }
+  startTurn(game, coop ? game.teams[0] : nextTeam(game, turn.team), now, pushes);
 }
 
 function mutate(app, eventId, fn) {
@@ -160,19 +176,46 @@ function action(app, eventId, auth, a) {
       const teams = (Array.isArray(a.teams) ? a.teams : []).map((t, i) => ({
         id: String((t && t.id) || `t${i + 1}`).slice(0, 20),
         name: String((t && t.name) || `Team ${i + 1}`).slice(0, 30),
-        members: shuffle(((t && t.members) || []).filter(u => typeof u === "string" && members.indexOf(u) !== -1)),
+        members: ((t && t.members) || []).filter(u => typeof u === "string" && members.indexOf(u) !== -1),
       })).filter(t => t.members.length > 0);
       if (!teams.length) return { error: "Mindestens ein Team mit Spielern." };
+      if (teams.length > 4) return { error: "Höchstens 4 Teams." };
       if (teams.some(t => t.members.length < 2)) return { error: "Jedes Team braucht mindestens 2 Spieler." };
-      const words = shuffle(require(`${__hooks}/sw_words.js`).SW_WORDS.slice());
+      // Clue giver: whoever had the role least often in earlier Partien.
+      const count = {};
+      for (const g of games) for (const t of (g.teams || [])) if (t.tipper) count[t.tipper] = (count[t.tipper] || 0) + 1;
+      for (const t of teams) {
+        const cands = shuffle(t.members.slice()).sort((x, y) => (count[x] || 0) - (count[y] || 0));
+        t.tipper = cands[0];
+      }
+      shuffle(teams); // the first team gets the bigger share and starts
+      const split = KEY_SPLIT[teams.length];
+      const words = shuffle(require(`${__hooks}/sw_words.js`).SW_WORDS.slice()).slice(0, 25);
+      const owners = [];
+      teams.forEach((t, i) => { for (let k = 0; k < split.teams[i]; k++) owners.push(t.id); });
+      for (let k = 0; k < split.neutral; k++) owners.push("neutral");
+      for (let k = 0; k < split.trap; k++) owners.push("trap");
+      shuffle(owners);
+      const key = {};
+      words.forEach((w, i) => { key[w] = owners[i]; });
+      const counts = {};
+      teams.forEach((t, i) => { counts[t.id] = split.teams[i]; });
       const g = {
-        id: String(Date.now()), startedAt: now, finishedAt: null, by: auth.id,
-        teams: shuffle(teams), turnsPerTeam: Math.max(1, Math.min(20, Number(a.turnsPerTeam) || 5)),
-        board: words.slice(0, BOARD_SIZE), deck: words.slice(BOARD_SIZE), turns: [], scores: {},
+        v: 2, id: String(Date.now()), startedAt: now, finishedAt: null, by: auth.id,
+        teams, board: words, counts, revealed: {}, out: [], turns: [],
+        turnLimit: teams.length === 1 ? Math.max(3, Math.min(20, Number(a.turnsPerTeam) || 8)) : null,
       };
-      for (const t of g.teams) g.scores[t.id] = 0;
       games.push(g);
-      dealTurn(tx, eventId, g, now, pushes);
+      const col = tx.findCollectionByNameOrId("sw_secrets");
+      for (const t of teams) {
+        const sec = new Record(col);
+        sec.set("event", eventId);
+        sec.set("turn", g.id); // v2: one row per Partie and clue giver
+        sec.set("user", t.tipper);
+        sec.set("key", key);
+        tx.save(sec);
+      }
+      startTurn(g, teams[0], now, pushes);
       return { ok: true };
     }
 
@@ -191,16 +234,25 @@ function action(app, eventId, auth, a) {
     if (!game) return { error: "Es läuft keine Partie." };
 
     if (a.action === "finishGame") {
-      if (turn) {
-        const sec = secretOf(tx, turn.id);
-        if (sec) { try { tx.delete(sec); } catch (_) {} }
-        game.turns.pop();
+      if (game.v !== 2) {
+        // Partie from the first version (changing board): just close it.
+        if (turn) game.turns.pop();
+        try { for (const s of tx.findRecordsByFilter("sw_secrets", "event = {:ev}", "", 100, 0, { ev: eventId })) tx.delete(s); } catch (_) {}
+        if (!game.turns.length) games.pop(); else game.finishedAt = now;
+        return { ok: true };
       }
-      if (!game.turns.length) games.pop();
-      else game.finishedAt = now;
+      if (turn && !turn.guesses.length) game.turns.pop();
+      else if (turn) { turn.endedAt = now; turn.end = "stop"; }
+      if (!Object.keys(game.revealed || {}).length) {
+        try { for (const s of tx.findRecordsByFilter("sw_secrets", "event = {:ev}", "", 100, 0, { ev: eventId })) tx.delete(s); } catch (_) {}
+        games.pop();
+        return { ok: true };
+      }
+      finish(tx, eventId, game, now, null, "host");
       return { ok: true };
     }
 
+    if (game.v !== 2) return { error: "Das ist noch eine Partie der alten Version. Bitte beenden und neu starten." };
     if (!turn) return { error: "Gerade ist kein Zug offen." };
     if (a.turnId && a.turnId !== turn.id) return { error: "Der Zug ist schon vorbei." };
     const team = teamById(game, turn.team);
@@ -213,12 +265,13 @@ function action(app, eventId, auth, a) {
     if (a.action === "clue") {
       if (auth.id !== turn.tipper) return { error: "Du bist nicht mit dem Hinweis dran.", status: 403 };
       if (turn.clue) return { error: "Hinweis steht schon." };
-      const why = clueProblem(a.word, game.board);
+      const why = clueProblem(a.word, game.board.filter(w => !game.revealed[w]));
       if (why) return { error: why };
-      const n = Math.max(1, Math.min(TARGETS, Math.round(Number(a.n) || 1)));
+      const left = remainingOf(game, team.id);
+      const n = Math.max(1, Math.min(Math.max(1, left), Math.round(Number(a.n) || 1)));
       turn.clue = { word: String(a.word).trim().slice(0, 40), n, at: now };
       const guessers = (team.members || []).filter(u => u !== turn.tipper);
-      pushes.push({ users: guessers, title: `🗝️ Hinweis für euch: „${turn.clue.word}" · ${n}`, body: "Ratet die passenden Wörter auf dem Brett.", tag: `sw-${turn.id}` });
+      pushes.push({ users: guessers, title: `🗝️ Hinweis für euch: „${turn.clue.word}" · ${n}`, body: "Tippt die passenden Wörter auf dem Brett an.", tag: `sw-${turn.id}` });
       return { ok: true };
     }
 
@@ -229,7 +282,7 @@ function action(app, eventId, auth, a) {
     }
 
     if (a.action === "stop") {
-      if (!turn.guesses.length) return { error: "Erst mindestens ein Wort raten." };
+      if (!turn.guesses.length) return { error: "Erst mindestens ein Wort tippen." };
       endTurn(tx, eventId, game, turn, "stop", now, pushes);
       return { ok: true };
     }
@@ -237,21 +290,35 @@ function action(app, eventId, auth, a) {
     if (a.action === "guess") {
       const w = String(a.word || "");
       if (game.board.indexOf(w) === -1) return { error: "Das Wort liegt nicht auf dem Brett." };
-      if (turn.guesses.some(g => g.w === w)) return { error: "Schon geraten." };
-      const sec = secretOf(tx, turn.id);
-      const targets = sec ? parseJson(sec, "targets", []) : [];
-      const trap = sec ? sec.getString("trap") : "";
-      const res = targets.indexOf(w) !== -1 ? "hit" : w === trap ? "trap" : "miss";
-      turn.guesses.push({ w, res, by: auth.id, at: now });
-      if (res === "hit") turn.pts = (turn.pts || 0) + 1;
-      if (res === "trap") turn.pts = (turn.pts || 0) - TRAP_PENALTY;
-      const hits = turn.guesses.filter(g => g.res === "hit").length;
-      if (res !== "hit") endTurn(tx, eventId, game, turn, res, now, pushes);
-      else if (hits >= turn.clue.n) {
-        if (turn.clue.n === TARGETS) turn.pts += FULL_BONUS;
-        endTurn(tx, eventId, game, turn, "done", now, pushes);
+      if (game.revealed[w]) return { error: "Schon aufgedeckt." };
+      let key = {};
+      try {
+        const sec = tx.findFirstRecordByFilter("sw_secrets", "event = {:ev} && turn = {:g}", { ev: eventId, g: game.id });
+        key = parseJson(sec, "key", {});
+      } catch (_) { return { error: "Spielkarte nicht gefunden." }; }
+      const owner = key[w] || "neutral";
+      game.revealed[w] = owner;
+      turn.guesses.push({ w, res: owner, by: auth.id, at: now });
+
+      // Somebody complete? (also through another team's mistake)
+      const done = (game.teams || []).find(t => !(game.out || []).includes(t.id) && remainingOf(game, t.id) <= 0);
+      if (owner === "trap") {
+        if ((game.teams || []).length === 1) { turn.endedAt = now; turn.end = "trap"; finish(tx, eventId, game, now, null, "trap"); return { ok: true, res: owner }; }
+        game.out = (game.out || []).concat([team.id]);
+        const live = game.teams.filter(t => !game.out.includes(t.id));
+        turn.endedAt = now; turn.end = "trap";
+        if (live.length <= 1) { finish(tx, eventId, game, now, live[0] ? live[0].id : null, "trap"); return { ok: true, res: owner }; }
+        startTurn(game, nextTeam(game, team.id), now, pushes);
+        return { ok: true, res: owner };
       }
-      return { ok: true, res };
+      if (done) {
+        turn.endedAt = now; turn.end = owner === team.id ? "done" : owner;
+        finish(tx, eventId, game, now, done.id, "complete");
+        return { ok: true, res: owner };
+      }
+      if (owner !== team.id) { endTurn(tx, eventId, game, turn, owner === "neutral" ? "neutral" : "other", now, pushes); return { ok: true, res: owner }; }
+      if (turn.guesses.length >= turn.clue.n + 1) endTurn(tx, eventId, game, turn, "max", now, pushes);
+      return { ok: true, res: owner };
     }
 
     return { error: "Unbekannte Aktion." };
