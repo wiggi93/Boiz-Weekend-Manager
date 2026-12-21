@@ -467,6 +467,40 @@ export async function saveGgAnswer(eventId, roundId, text, existingId) {
   return pb.collection('gg_answers').create({ event: eventId, round: roundId, user: pb.authStore.record?.id, text });
 }
 
+// ---- Stichwort ----
+export async function getSwGames(eventId) {
+  try {
+    return await pb.collection('sw_games').getFirstListItem(`event="${eventId}"`);
+  } catch {
+    return null;
+  }
+}
+
+// All moves (start, clue, guess, stop, skip, …) — see stichwort.pb.js.
+export async function swAction(eventId, action, args = {}) {
+  const res = await fetch(`${PB_URL}/api/sw/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify({ ...args, eventId, action }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
+  }
+  return res.json();
+}
+
+// The clue giver's 3 targets + trap for a turn (only they can read it).
+export async function getMySwSecret(turnId) {
+  if (!turnId) return null;
+  try {
+    return await pb.collection('sw_secrets').getFirstListItem(pb.filter('turn = {:t}', { t: turnId }));
+  } catch {
+    return null;
+  }
+}
+
 // ---- Schedule / Programm ----
 export async function getSchedule(eventId) {
   try {
@@ -745,6 +779,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('kitty').subscribe('*', wrap('kitty', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schnelle_fragen').subscribe('*', wrap('schnelle_fragen', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('gg_games').subscribe('*', wrap('gg_games', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('sw_games').subscribe('*', wrap('sw_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schedule').subscribe('*', wrap('schedule', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('polls').subscribe('*', wrap('polls', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),

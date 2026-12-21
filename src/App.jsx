@@ -23,6 +23,7 @@ import {
   getKitty, updateKitty, ensureKitty,
   getSchnelleFragen, updateSchnelleFragen, ensureSchnelleFragen,
   getGgGames, ggAction, getMyGgAnswer, saveGgAnswer,
+  getSwGames, swAction, getMySwSecret,
   getSchedule, updateSchedule, ensureSchedule,
   listPolls, createPoll, updatePoll, deletePoll, listPollVotes, castVote,
   listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
@@ -212,10 +213,11 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
   return total;
 };
 
-const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg) =>
+const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw) =>
   computeCompetitionPoints(userId, competitions, matches)
   + computeJeopardyPoints(userId, jeopardy)
   + ggPointsBreakdown(userId, gg).reduce((n, x) => n + x.pts, 0)
+  + swPointsBreakdown(userId, sw).reduce((n, x) => n + x.pts, 0)
   + computeChallengePoints(userId, challenges, challengeEntries)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
@@ -260,6 +262,7 @@ export default function App() {
   useEffect(() => { kittyRef.current = kitty; }, [kitty]);
   const [schnelleFragen, setSchnelleFragen] = useState(null);
   const [ggGames, setGgGames] = useState(null); // "Gleich gedacht" row (written only by hooks)
+  const [swGames, setSwGames] = useState(null); // "Stichwort" row (written only by hooks)
   const schnelleFragenRef = useRef(null);
   useEffect(() => { schnelleFragenRef.current = schnelleFragen; }, [schnelleFragen]);
   const [competitions, setCompetitions] = useState([]);
@@ -453,7 +456,7 @@ export default function App() {
 
   const refreshCurrentEvent = useCallback(async () => {
     if (!currentEventId) {
-      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setGgGames(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
+      setCurrentEvent(null); setEventMembers([]); setStatsMap({}); setJeopardy(null); setKitty(null); setSchnelleFragen(null); setGgGames(null); setSwGames(null); setCompetitions([]); setMatches([]); setSchedule(null); setPolls([]); setPollVotes([]); setChallenges([]); setChallengeVotes([]); setChallengeEntries([]); setMessages([]);
       return;
     }
     // Fast path: one request for the whole event.
@@ -461,7 +464,7 @@ export default function App() {
       const snap = await getEventSnapshot(currentEventId);
       if (snap.event) { eventRef.current = snap.event; setCurrentEvent(snap.event); }
       setEventMembers(snap.members || []); setStatsMap(snap.stats || {});
-      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null);
+      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null); setSwGames(snap.swGames || null);
       setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
       setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
       setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
@@ -485,7 +488,7 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr, swr] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
         safe(getJeopardy(currentEventId), null),
@@ -501,11 +504,12 @@ export default function App() {
         safe(listChallengeEntries(currentEventId), []),
         safe(listMessages(currentEventId), []),
         safe(getGgGames(currentEventId), null),
+        safe(getSwGames(currentEventId), null),
       ]);
       setEventMembers(members); setStatsMap(stats);
       setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setMessages(msgs); setGgGames(ggr);
+      setMessages(msgs); setGgGames(ggr); setSwGames(swr);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -603,6 +607,12 @@ export default function App() {
         kittyRef.current = next;
         return next;
       });
+      return;
+    }
+
+    if (collection === 'sw_games') {
+      if (ev.action === 'delete') { setSwGames(null); return; }
+      setSwGames(rec);
       return;
     }
 
@@ -805,6 +815,11 @@ export default function App() {
         newest(challenges, 'updated', x => x.fromUser === meId),
         newest(challengeEntries, 'updated', x => x.user === meId),
       ),
+      stichwort: (() => {
+        const gs = Array.isArray(swGames?.games) ? swGames.games : [];
+        const t = (gs[gs.length - 1]?.turns || []).slice(-1)[0];
+        return t ? Math.max(ms(t.startedAt), ms(t.clue?.at), ms(t.endedAt)) : 0;
+      })(),
       gleich_gedacht: (() => {
         const gs = Array.isArray(ggGames?.games) ? ggGames.games : [];
         const rr = gs[gs.length - 1]?.rounds || [];
@@ -815,7 +830,7 @@ export default function App() {
       kitty: ms(kitty?.updated),
       polls: newest(polls, 'created', x => x.createdBy === meId),
     };
-  }, [me?.id, competitions, matches, jeopardy, ggGames, schedule, challenges, challengeEntries, kitty, polls]);
+  }, [me?.id, competitions, matches, jeopardy, ggGames, swGames, schedule, challenges, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
@@ -1659,11 +1674,15 @@ export default function App() {
       />
     );
     if (p === 'schnelle_fragen') return <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />;
+    if (p === 'stichwort') return (
+      <StichwortView me={me} sw={swGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
+        onRefresh={() => getSwGames(currentEventId).then(r => { if (r) setSwGames(r); })} />
+    );
     if (p === 'gleich_gedacht') return (
       <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
     );
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1722,7 +1741,7 @@ export default function App() {
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} challenges={challenges}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} challenges={challenges}
       />
     );
     if (t === 'challenges') return (
@@ -1745,7 +1764,7 @@ export default function App() {
     return (
       <StartView
         me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames}
         challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
         kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
         onGo={openPage} onShowUserDetail={setDetailUserId}
@@ -1782,7 +1801,7 @@ export default function App() {
           stats={statsMap[detailUserId]}
           competitions={competitions} matches={matches}
           jeopardy={jeopardy}
-          gg={ggGames}
+          gg={ggGames} sw={swGames}
           challenges={challenges}
           challengeEntries={challengeEntries}
           isMe={detailUserId === me.id}
@@ -2783,7 +2802,7 @@ function nextScheduleEntry(schedule) {
 // ============================================================
 
 function StartView({
-  me, event, members, statsMap, competitions, matches, jeopardy, gg,
+  me, event, members, statsMap, competitions, matches, jeopardy, gg, sw,
   challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
   onGo, onShowUserDetail,
 }) {
@@ -2833,6 +2852,12 @@ function StartView({
         out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
+    if (modules.includes('stichwort')) {
+      const { game: g, turn: t, iTip, iGuess } = swTurnInfo(sw, me.id);
+      if (t && iTip && !t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Deine geheimen Ziele warten', go: ['stichwort'] });
+      else if (t && iGuess && t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: `Stichwort: „${t.clue.word}" · ${t.clue.n}`, sub: 'Dein Team rät, tipp die Wörter an', go: ['stichwort'] });
+      else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'Stichwort läuft', sub: `Zug ${g.turns.length} von ${(g.teams || []).length * (g.turnsPerTeam || 5)}`, go: ['stichwort'] });
+    }
     if (modules.includes('gleich_gedacht')) {
       const gs = Array.isArray(gg?.games) ? gg.games : [];
       const g = gs[gs.length - 1];
@@ -2862,7 +2887,7 @@ function StartView({
     if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['kitty'] });
     else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['kitty'] });
     return out;
-  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, polls, pollVotes, kitty, members, usersById]);
+  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, polls, pollVotes, kitty, members, usersById]);
 
   const next = nextScheduleEntry(schedule);
 
@@ -2905,7 +2930,7 @@ function StartView({
         </section>
       )}
 
-      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
+      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} sw={sw} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
     </div>
   );
 }
@@ -2916,7 +2941,7 @@ function StartView({
 
 function GamesView({
   admin, modules, onOpen, onToggleModule, isUnread = () => false,
-  competitions, matches, jeopardy, gg, challenges = [],
+  competitions, matches, jeopardy, gg, sw, challenges = [],
 }) {
   const [manageOpen, setManageOpen] = useState(false);
   // Challenges has its own tab, but it's switched on here like a game — so it
@@ -2940,6 +2965,12 @@ function GamesView({
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    if (id === 'stichwort') {
+      const { games: gs, game: g, turn: t } = swTurnInfo(sw, null);
+      if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Zug ${g.turns.length} von ${(g.teams || []).length * (g.turnsPerTeam || 5)}`;
+      const n = gs.filter(x => x.finishedAt).length;
+      return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Ein Wort, mehrere Treffer';
+    }
     if (id === 'gleich_gedacht') {
       const gs = Array.isArray(gg?.games) ? gg.games : [];
       const g = gs[gs.length - 1];
@@ -3021,7 +3052,7 @@ const MORE_TITLES = {
   profile: 'Profil', settings: 'Event-Einstellungen',
 };
 const MORE_PAGES = Object.keys(MORE_TITLES);
-const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht'];
+const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht', 'stichwort'];
 const TAB_TITLES = { start: 'Start', games: 'Spiele', challenges: 'Challenges', chat: 'Chat', more: 'Mehr' };
 const NAV_INIT = { tab: 'start', stacks: { start: [], games: [], challenges: [], chat: [], more: [] } };
 
@@ -3593,16 +3624,16 @@ function TeamSplitView({ event, members, admin, onSaveEvent }) {
 // Overview (leaderboard / standings)
 // ============================================================
 
-function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, challenges, challengeEntries, onShowUserDetail }) {
+function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, onShowUserDetail }) {
   const leaderboard = useMemo(() => members
     .map(m => {
       const u = m.expand?.user; if (!u) return null;
       const s = statsMap[u.id] || {};
-      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg) };
+      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw) };
     })
     .filter(Boolean)
     .sort((a, b) => b.points - a.points),
-    [members, statsMap, competitions, matches, jeopardy, gg, challenges, challengeEntries]);
+    [members, statsMap, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries]);
 
   const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
   const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
@@ -6746,7 +6777,7 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
@@ -6758,7 +6789,7 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, g
         {members.map(m => {
           const u = m.expand?.user; if (!u) return null;
           const s = statsMap[u.id] || {};
-          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg);
+          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw);
           // Event-specific wishes live on the membership row.
           const food = m.foodWishes || '';
           const drink = m.drinkWishes || '';
@@ -7178,7 +7209,7 @@ function GgRoundResult({ round, no, teams, admin, nm, em, busy, act, onCollapse 
   );
 }
 
-function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart }) {
+function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloHint }) {
   const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
   const initial = () => {
     const split = event?.tools?.team_split?.teams;
@@ -7230,7 +7261,7 @@ function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart }) {
           </div>
           <div className="gg-hint">
             {teams.length === 1
-              ? 'Ein Team: Ihr spielt zusammen und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.'
+              ? soloHint || 'Ein Team: Ihr spielt zusammen und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.'
               : 'Antippen wechselt das Team. Jedes Team braucht mindestens 2 Leute.'}
           </div>
           <button className="ww-big-cta" disabled={!ready || busy} onClick={() => onStart(teams.filter(t => t.members.length))}>
@@ -7244,10 +7275,10 @@ function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart }) {
   );
 }
 
-function GgPointsSettings({ gg, onClose, onSave }) {
+function GgPointsSettings({ gg, onClose, onSave, title = 'Gleich gedacht · Punkte' }) {
   const [pts, setPts] = useState((Array.isArray(gg?.pointsPerPosition) ? gg.pointsPerPosition : [5, 3, 2, 1]).join(', '));
   return (
-    <ModuleSettingsDrawer title="Gleich gedacht · Punkte" onClose={onClose}>
+    <ModuleSettingsDrawer title={title} onClose={onClose}>
       <p className="ww-muted" style={{ fontSize: 14, marginTop: 0 }}>
         Am Ende einer Partie bekommt jeder aus einem Team Leaderboard-Punkte nach dem Platz des Teams. Gleichstand teilt sich den besseren Platz.
       </p>
@@ -7262,10 +7293,296 @@ function GgPointsSettings({ gg, onClose, onSave }) {
 }
 
 // ============================================================
+// Stichwort — word-clue team game (own design). Each turn the clue giver
+// gets 3 secret targets + 1 trap from the shared board, gives one word + a
+// number, the team guesses. All writes go through /api/sw/action (hooks);
+// the secret is readable only by the clue giver (sw_secrets).
+// ============================================================
+
+const swPlaceOf = (scores, teamId) => 1 + Object.values(scores || {}).filter(v => v > ((scores || {})[teamId] || 0)).length;
+
+function swPointsBreakdown(userId, sw) {
+  const out = [];
+  if (!sw) return out;
+  const pts = Array.isArray(sw.pointsPerPosition) ? sw.pointsPerPosition : [5, 3, 2, 1];
+  (Array.isArray(sw.games) ? sw.games : []).forEach((g, gi) => {
+    if (!g?.finishedAt || (g.teams || []).length < 2) return; // one team = co-op
+    const team = (g.teams || []).find(t => (t.members || []).includes(userId));
+    if (!team) return;
+    const place = swPlaceOf(g.scores, team.id);
+    out.push({ gameNo: gi + 1, place, score: (g.scores || {})[team.id] || 0, pts: Number(pts[place - 1]) || 0 });
+  });
+  return out;
+}
+
+function swTurnInfo(sw, meId) {
+  const games = Array.isArray(sw?.games) ? sw.games : [];
+  const g = games[games.length - 1];
+  const game = g && !g.finishedAt ? g : null;
+  const last = game?.turns?.[game.turns.length - 1];
+  const turn = last && !last.endedAt ? last : null;
+  const team = turn ? (game.teams || []).find(t => t.id === turn.team) : null;
+  return {
+    games, game, turn, team,
+    iTip: !!turn && turn.tipper === meId,
+    iGuess: !!turn && !!team && (team.members || []).includes(meId) && turn.tipper !== meId,
+  };
+}
+
+function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
+  const usersById = useMemo(() => {
+    const m = {};
+    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
+    return m;
+  }, [members]);
+  const nm = (id) => usersById[id]?.displayName || '?';
+  const em = (id) => usersById[id]?.emoji || '🍺';
+
+  const { games, game, turn, team, iTip, iGuess } = swTurnInfo(sw, me.id);
+  const finished = games.filter(g => g.finishedAt);
+  const lastGame = games[games.length - 1];
+  const teamColor = (id) => {
+    const i = (game?.teams || []).findIndex(t => t.id === id);
+    return ENTRANT_PALETTE[(i < 0 ? 0 : i) % ENTRANT_PALETTE.length];
+  };
+
+  const [busy, setBusy] = useState(false);
+  const act = async (action, args = {}, okMsg) => {
+    setBusy(true);
+    try {
+      const r = await swAction(event.id, action, args);
+      if (okMsg) toast(okMsg);
+      onRefresh?.();
+      return r || true;
+    } catch (e) {
+      toast(`⚠️ ${e.message || 'Fehler'}`);
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  // The clue giver's secret for the current turn.
+  const [secret, setSecret] = useState(null);
+  useEffect(() => {
+    setSecret(null);
+    if (!turn || !iTip) return;
+    let alive = true;
+    getMySwSecret(turn.id).then(r => { if (alive) setSecret(r); });
+    return () => { alive = false; };
+  }, [turn?.id, iTip]);
+
+  const [clue, setClue] = useState('');
+  const [num, setNum] = useState(2);
+  const [sel, setSel] = useState(null);
+  useEffect(() => { setSel(null); setClue(''); setNum(2); }, [turn?.id]);
+  useEffect(() => { setSel(null); }, [turn?.guesses?.length]);
+
+  const [tpt, setTpt] = useState(5);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showTurns, setShowTurns] = useState(false);
+
+  // ---------- setup + history ----------
+  if (!game) {
+    return (
+      <div className="gg">
+        <div className="gg-rules">
+          <b>So geht's</b>
+          <span>Auf dem Brett liegen 20 Wörter. Wer dran ist, bekommt geheim <b>3 Ziele</b> und <b>1 Falle</b> gezeigt und gibt <b>ein Wort plus eine Zahl</b> als Hinweis (z. B. „Strand · 2"). Das Team tippt Wörter an: jedes Ziel +1, alle 3 bei einer 3 nochmal +1. Ein falsches Wort beendet den Zug, die Falle kostet 2 Punkte. Gefundene Wörter werden ersetzt, wer Hinweise gibt, wechselt jeden Zug.</span>
+        </div>
+        {admin ? (
+          <>
+            <div className="gg-card">
+              <div className="gg-card-head"><b>Züge pro Team</b></div>
+              <div className="gg-team-btns">
+                {[3, 4, 5, 6, 8, 10].map(n => (
+                  <button key={n} className={`ww-mini-btn ${tpt === n ? 'green' : ''}`} onClick={() => setTpt(n)}>{n}</button>
+                ))}
+              </div>
+            </div>
+            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
+              soloHint="Ein Team: Ihr spielt zusammen, gebt euch abwechselnd Hinweise und jagt euren Rekord. Gibt keine Leaderboard-Punkte, ideal zu zweit."
+              onStart={(teams) => act('startGame', { teams, turnsPerTeam: tpt }, 'Partie gestartet 🗝️')} />
+          </>
+        ) : (
+          <div className="ab-empty"><div className="ab-empty-emoji">🗝️</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
+        )}
+        {finished.length > 0 && (
+          <>
+            <div className="gg-section">Gespielte Partien</div>
+            {finished.slice().reverse().map(g => {
+              const gi = games.indexOf(g);
+              const ranked = (g.teams || []).slice().sort((a, b) => ((g.scores || {})[b.id] || 0) - ((g.scores || {})[a.id] || 0));
+              return (
+                <div key={g.id} className="gg-card">
+                  <div className="gg-card-head">
+                    <b>Partie {gi + 1}</b>
+                    <span>{(g.turns || []).length} Züge</span>
+                    {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${gi + 1} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
+                  </div>
+                  {ranked.length === 1 && <div className="gg-hint">Zusammen gespielt: {(g.scores || {})[ranked[0].id] || 0} Punkte in {(g.turns || []).length} Zügen</div>}
+                  {ranked.map(t => (
+                    <div key={t.id} className="gg-score-row">
+                      <span className="gg-place">{swPlaceOf(g.scores, t.id)}.</span>
+                      <span className="gg-team-name">{t.name}</span>
+                      <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+                      <b>{(g.scores || {})[t.id] || 0}</b>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </>
+        )}
+        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+        {settingsOpen && <GgPointsSettings title="Stichwort · Punkte" gg={sw} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+      </div>
+    );
+  }
+
+  // ---------- running ----------
+  const total = (game.teams || []).length * (game.turnsPerTeam || 5);
+  const turns = game.turns || [];
+  const ended = turns.filter(t => t.endedAt);
+  const lastEnded = ended[ended.length - 1];
+  const guessed = {};
+  for (const g of (turn?.guesses || [])) guessed[g.w] = g.res;
+  const hits = (turn?.guesses || []).filter(g => g.res === 'hit').length;
+  const targets = secret?.targets || [];
+  const canGuess = iGuess && !!turn?.clue;
+
+  const turnLine = (t) => {
+    const tm = (game.teams || []).find(x => x.id === t.team);
+    return `${tm?.name || ''} · ${em(t.tipper)} ${nm(t.tipper)}`;
+  };
+
+  return (
+    <div className="gg">
+      <div className="gg-scoreboard">
+        {(game.teams || []).map(t => (
+          <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''}`} style={{ borderColor: teamColor(t.id) }}>
+            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{t.name}{turn?.team === t.id ? ' · am Zug' : ''}</span>
+            <span className="gg-sb-pts">{(game.scores || {})[t.id] || 0}</span>
+            <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+          </div>
+        ))}
+      </div>
+
+      {lastEnded && (
+        <div className="sw-last">
+          <span className="sw-last-head">Letzter Zug · {turnLine(lastEnded)}</span>
+          <span>
+            {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n} → </> : 'übersprungen → '}
+            <b className={lastEnded.pts > 0 ? 'gg-plus' : lastEnded.pts < 0 ? 'sw-minus' : ''}>{lastEnded.pts > 0 ? '+' : ''}{lastEnded.pts}</b>
+            {lastEnded.end === 'trap' ? ' 💥 Falle!' : ''}
+          </span>
+          {lastEnded.revealed && (
+            <span className="sw-last-words">
+              Ziele: {(lastEnded.revealed.targets || []).map(w => {
+                const g = (lastEnded.guesses || []).find(x => x.w === w);
+                return <i key={w} className={g ? 'found' : ''}>{w}</i>;
+              })} · Falle: <i className="trap">{lastEnded.revealed.trap}</i>
+            </span>
+          )}
+        </div>
+      )}
+
+      {turn && (
+        <div className="gg-card gg-live">
+          <div className="gg-round-no">Zug {turns.length} von {total} · {turnLine(turn)}</div>
+          {!turn.clue ? (
+            iTip ? (
+              <>
+                <div className="sw-secret">
+                  <span>Deine Ziele</span>
+                  <div className="sw-chips">{targets.map(w => <i key={w} className="sw-chip target">{w}</i>)}</div>
+                  <span>Finger weg von</span>
+                  <div className="sw-chips">{secret?.trap && <i className="sw-chip trap">{secret.trap}</i>}</div>
+                </div>
+                <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: num }); }}>
+                  <input className="ww-input" value={clue} onChange={e => setClue(e.target.value.replace(/\s/g, ''))} maxLength={30}
+                    placeholder="Ein Wort als Hinweis" autoCapitalize="sentences" autoComplete="off" />
+                  <div className="sw-num">
+                    <span>Wie viele Wörter?</span>
+                    {[1, 2, 3].map(n => <button type="button" key={n} className={num === n ? 'on' : ''} onClick={() => setNum(n)}>{n}</button>)}
+                  </div>
+                  <button className="ww-big-cta" type="submit" disabled={!clue.trim() || busy}><span>Hinweis geben</span></button>
+                </form>
+              </>
+            ) : (
+              <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.tipper)} überlegt sich einen Hinweis …</div>
+            )
+          ) : (
+            <>
+              <div className="gg-category">„{turn.clue.word}" · {turn.clue.n}</div>
+              <div className="gg-hint">
+                {hits}/{turn.clue.n} gefunden
+                {iGuess ? ' · Wort antippen, dann bestätigen.' : iTip ? ' · Dein Team rät, du darfst nichts sagen 🤐' : ` · ${team?.name} rät.`}
+              </div>
+              {iGuess && turn.guesses.length > 0 && (
+                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id })}>Aufhören und Punkte sichern</button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="sw-board">
+        {game.board.map(w => {
+          const res = guessed[w];
+          const cls = [
+            'sw-tile',
+            res || '',
+            iTip && targets.includes(w) && !res ? 'target' : '',
+            iTip && secret?.trap === w && !res ? 'trap-mark' : '',
+            sel === w ? 'sel' : '',
+            canGuess && !res ? 'can' : '',
+          ].join(' ');
+          return (
+            <button key={w} className={cls} disabled={!canGuess || !!res || busy} onClick={() => setSel(s => (s === w ? null : w))}>
+              {w}
+            </button>
+          );
+        })}
+      </div>
+      {canGuess && sel && (
+        <div className="sw-confirm">
+          <button className="ww-big-cta" disabled={busy} onClick={async () => {
+            const r = await act('guess', { word: sel, turnId: turn.id });
+            if (r?.res === 'hit') toast('✅ Treffer!');
+            else if (r?.res === 'trap') toast('💥 Falle! −2');
+            else if (r?.res === 'miss') toast('❌ Daneben, Zug vorbei');
+          }}><span>„{sel}" raten</span></button>
+          <button className="gg-link" onClick={() => setSel(null)}>Abbrechen</button>
+        </div>
+      )}
+
+      {admin && (
+        <div className="gg-host-row">
+          {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen? Er zählt 0 Punkte.')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(ended.length ? ((game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie jetzt beenden? Der offene Zug zählt nicht, die Teams bekommen ihre Leaderboard-Punkte.') : 'Partie ohne fertigen Zug verwerfen?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+        </div>
+      )}
+
+      {ended.length > 0 && (
+        <>
+          <button className="gg-section sw-toggle" onClick={() => setShowTurns(v => !v)}>Bisherige Züge ({ended.length}) {showTurns ? '▴' : '▾'}</button>
+          {showTurns && ended.slice().reverse().map(t => (
+            <div key={t.id} className="gg-past sw-past">
+              <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{turns.indexOf(t) + 1}</span>
+              <span className="gg-past-cat">{em(t.tipper)} {t.clue ? `„${t.clue.word}" · ${t.clue.n}` : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === 'hit' ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
+              <span className="gg-past-pts">{t.pts > 0 ? '+' : ''}{t.pts}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
 // User detail drawer (point breakdown)
 // ============================================================
 
-function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
+function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
   const evFood = membership?.foodWishes || '';
   const evDrink = membership?.drinkWishes || '';
@@ -7311,9 +7628,11 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
   const challengePts = computeChallengePoints(user.id, challenges, challengeEntries);
   const ggBreakdown = ggPointsBreakdown(user.id, gg);
   const ggPts = ggBreakdown.reduce((n, x) => n + x.pts, 0);
+  const swBreakdown = swPointsBreakdown(user.id, sw);
+  const swPts = swBreakdown.reduce((n, x) => n + x.pts, 0);
   const bonus = Number(stats?.bonus) || 0;
 
-  const total = compPts + jeopardyPts + ggPts + challengePts + bonus;
+  const total = compPts + jeopardyPts + ggPts + swPts + challengePts + bonus;
   const adjustBonus = (delta) => onSetBonus?.(stats?.id, user.id, bonus + delta);
 
   return (
@@ -7372,6 +7691,16 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place} (${x.score} Treffer)`} pts={x.pts} />
             ))}
             <DetailRow label="Summe" pts={ggPts} bold />
+          </div>
+        )}
+
+        {swBreakdown.length > 0 && (
+          <div className="ww-detail-section">
+            <div className="ww-detail-section-head">🗝️ STICHWORT</div>
+            {swBreakdown.map(x => (
+              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place} (${x.score} Spielpunkte)`} pts={x.pts} />
+            ))}
+            <DetailRow label="Summe" pts={swPts} bold />
           </div>
         )}
 
