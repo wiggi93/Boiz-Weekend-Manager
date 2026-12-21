@@ -628,6 +628,8 @@ function assemble(app, jrecId, jobId) {
       categories: gen.categories, pickerOrder, pickerIdx: 0, questions,
     };
     if (twoBoards) { round.boards = 2; round.board = 1; round.split = gen.split; }
+    // The split this round is played with; later team changes don't touch it.
+    round.teams = teamsArr.map(t => ({ id: t.id, name: t.name, members: t.members.slice() }));
     const rounds = parseArr(j, "rounds").concat([round]);
     j.set("rounds", rounds);
     // Remembered for the settings drawer, which shows board 2 from slot 6 on.
