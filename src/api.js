@@ -501,6 +501,61 @@ export async function getMySwSecret(turnId) {
   }
 }
 
+// ---- Wortzirkus ----
+export async function getWzGames(eventId) {
+  try {
+    return await pb.collection('wz_games').getFirstListItem(`event="${eventId}"`);
+  } catch {
+    return null;
+  }
+}
+
+// All moves (start, pick, swap, go, result, tabu, …) — see wortzirkus.pb.js.
+export async function wzAction(eventId, action, args = {}) {
+  const res = await fetch(`${PB_URL}/api/wz/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify({ ...args, eventId, action }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
+  }
+  return res.json();
+}
+
+// The current term — only readable by whoever may see it.
+export async function getMyWzCard(turnId) {
+  if (!turnId) return null;
+  try {
+    return await pb.collection('wz_cards').getFirstListItem(pb.filter('turn = {:t}', { t: turnId }), { requestKey: null });
+  } catch {
+    return null;
+  }
+}
+
+// Live drawing: append-only chunks, streamed via realtime.
+export async function getWzStrokes(turnId) {
+  try {
+    return await pb.collection('wz_strokes').getFullList({ filter: pb.filter('turn = {:t}', { t: turnId }), sort: 'seq', requestKey: null });
+  } catch {
+    return [];
+  }
+}
+export function addWzStroke(eventId, turnId, seq, data) {
+  return pb.collection('wz_strokes').create({ event: eventId, turn: turnId, seq, data }, { requestKey: null });
+}
+export async function subscribeWzStrokes(turnId, onRecord) {
+  try {
+    return await pb.collection('wz_strokes').subscribe('*', (ev) => {
+      if (ev.action === 'create' && ev.record?.turn === turnId) onRecord(ev.record);
+    }, { filter: pb.filter('turn = {:t}', { t: turnId }) });
+  } catch {
+    return () => {};
+  }
+}
+
 // ---- Schedule / Programm ----
 export async function getSchedule(eventId) {
   try {
@@ -780,6 +835,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('schnelle_fragen').subscribe('*', wrap('schnelle_fragen', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('gg_games').subscribe('*', wrap('gg_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('sw_games').subscribe('*', wrap('sw_games', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('wz_games').subscribe('*', wrap('wz_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schedule').subscribe('*', wrap('schedule', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('polls').subscribe('*', wrap('polls', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),

@@ -24,6 +24,7 @@ import {
   getSchnelleFragen, updateSchnelleFragen, ensureSchnelleFragen,
   getGgGames, ggAction, getMyGgAnswer, saveGgAnswer,
   getSwGames, swAction, getMySwSecret,
+  getWzGames, wzAction, getMyWzCard, getWzStrokes, addWzStroke, subscribeWzStrokes,
   getSchedule, updateSchedule, ensureSchedule,
   listPolls, createPoll, updatePoll, deletePoll, listPollVotes, castVote,
   listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
@@ -213,11 +214,12 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
   return total;
 };
 
-const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw) =>
+const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz) =>
   computeCompetitionPoints(userId, competitions, matches)
   + computeJeopardyPoints(userId, jeopardy)
   + ggPointsBreakdown(userId, gg).reduce((n, x) => n + x.pts, 0)
   + swPointsBreakdown(userId, sw).reduce((n, x) => n + x.pts, 0)
+  + wzPointsBreakdown(userId, wz).reduce((n, x) => n + x.pts, 0)
   + computeChallengePoints(userId, challenges, challengeEntries)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
@@ -263,6 +265,7 @@ export default function App() {
   const [schnelleFragen, setSchnelleFragen] = useState(null);
   const [ggGames, setGgGames] = useState(null); // "Gleich gedacht" row (written only by hooks)
   const [swGames, setSwGames] = useState(null); // "Stichwort" row (written only by hooks)
+  const [wzGames, setWzGames] = useState(null); // "Wortzirkus" row (written only by hooks)
   const schnelleFragenRef = useRef(null);
   useEffect(() => { schnelleFragenRef.current = schnelleFragen; }, [schnelleFragen]);
   const [competitions, setCompetitions] = useState([]);
@@ -464,7 +467,7 @@ export default function App() {
       const snap = await getEventSnapshot(currentEventId);
       if (snap.event) { eventRef.current = snap.event; setCurrentEvent(snap.event); }
       setEventMembers(snap.members || []); setStatsMap(snap.stats || {});
-      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null); setSwGames(snap.swGames || null);
+      setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null); setSwGames(snap.swGames || null); setWzGames(snap.wzGames || null);
       setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
       setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
       setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
@@ -488,7 +491,7 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr, swr] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr, swr, wzr] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
         safe(getJeopardy(currentEventId), null),
@@ -505,11 +508,12 @@ export default function App() {
         safe(listMessages(currentEventId), []),
         safe(getGgGames(currentEventId), null),
         safe(getSwGames(currentEventId), null),
+        safe(getWzGames(currentEventId), null),
       ]);
       setEventMembers(members); setStatsMap(stats);
       setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setMessages(msgs); setGgGames(ggr); setSwGames(swr);
+      setMessages(msgs); setGgGames(ggr); setSwGames(swr); setWzGames(wzr);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -607,6 +611,12 @@ export default function App() {
         kittyRef.current = next;
         return next;
       });
+      return;
+    }
+
+    if (collection === 'wz_games') {
+      if (ev.action === 'delete') { setWzGames(null); return; }
+      setWzGames(rec);
       return;
     }
 
@@ -820,6 +830,11 @@ export default function App() {
         const t = (gs[gs.length - 1]?.turns || []).slice(-1)[0];
         return t ? Math.max(ms(t.startedAt), ms(t.clue?.at), ms(t.endedAt)) : 0;
       })(),
+      wortzirkus: (() => {
+        const gs = Array.isArray(wzGames?.games) ? wzGames.games : [];
+        const g = gs[gs.length - 1];
+        return g && !g.finishedAt ? ms(g.startedAt) : 0;
+      })(),
       gleich_gedacht: (() => {
         const gs = Array.isArray(ggGames?.games) ? ggGames.games : [];
         const rr = gs[gs.length - 1]?.rounds || [];
@@ -830,7 +845,7 @@ export default function App() {
       kitty: ms(kitty?.updated),
       polls: newest(polls, 'created', x => x.createdBy === meId),
     };
-  }, [me?.id, competitions, matches, jeopardy, ggGames, swGames, schedule, challenges, challengeEntries, kitty, polls]);
+  }, [me?.id, competitions, matches, jeopardy, ggGames, swGames, wzGames, schedule, challenges, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
@@ -1674,6 +1689,10 @@ export default function App() {
       />
     );
     if (p === 'schnelle_fragen') return <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />;
+    if (p === 'wortzirkus') return (
+      <WortzirkusView me={me} wz={wzGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
+        onRefresh={() => getWzGames(currentEventId).then(r => { if (r) setWzGames(r); })} />
+    );
     if (p === 'stichwort') return (
       <StichwortView me={me} sw={swGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getSwGames(currentEventId).then(r => { if (r) setSwGames(r); })} />
@@ -1682,7 +1701,7 @@ export default function App() {
       <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
     );
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1741,7 +1760,7 @@ export default function App() {
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} challenges={challenges}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} challenges={challenges}
       />
     );
     if (t === 'challenges') return (
@@ -1764,7 +1783,7 @@ export default function App() {
     return (
       <StartView
         me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames}
         challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
         kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
         onGo={openPage} onShowUserDetail={setDetailUserId}
@@ -1801,7 +1820,7 @@ export default function App() {
           stats={statsMap[detailUserId]}
           competitions={competitions} matches={matches}
           jeopardy={jeopardy}
-          gg={ggGames} sw={swGames}
+          gg={ggGames} sw={swGames} wz={wzGames}
           challenges={challenges}
           challengeEntries={challengeEntries}
           isMe={detailUserId === me.id}
@@ -2802,7 +2821,7 @@ function nextScheduleEntry(schedule) {
 // ============================================================
 
 function StartView({
-  me, event, members, statsMap, competitions, matches, jeopardy, gg, sw,
+  me, event, members, statsMap, competitions, matches, jeopardy, gg, sw, wz,
   challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
   onGo, onShowUserDetail,
 }) {
@@ -2852,6 +2871,11 @@ function StartView({
         out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
+    if (modules.includes('wortzirkus')) {
+      const { game: g, turn: t, team } = wzTurnInfo(wz);
+      if (t && t.performer === me.id) out.push({ key: 'wz', icon: '🎪', tone: 'live', title: 'Wortzirkus: Du bist dran', sub: `${WZ_MODE[t.mode]?.icon} ${WZ_MODE[t.mode]?.you}`, go: ['wortzirkus'] });
+      else if (g) out.push({ key: 'wz', icon: '🎪', title: 'Wortzirkus läuft', sub: team ? `${team.name} ist dran · ${WZ_MODE[t.mode]?.label}` : 'Partie läuft', go: ['wortzirkus'] });
+    }
     if (modules.includes('stichwort')) {
       const { game: g, turn: t, iTip, iGuess } = swTurnInfo(sw, me.id);
       if (t && iTip && !t.clue && !g.local) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
@@ -2887,7 +2911,7 @@ function StartView({
     if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['kitty'] });
     else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['kitty'] });
     return out;
-  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, polls, pollVotes, kitty, members, usersById]);
+  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, wz, polls, pollVotes, kitty, members, usersById]);
 
   const next = nextScheduleEntry(schedule);
 
@@ -2930,7 +2954,7 @@ function StartView({
         </section>
       )}
 
-      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} sw={sw} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
+      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} sw={sw} wz={wz} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
     </div>
   );
 }
@@ -2941,7 +2965,7 @@ function StartView({
 
 function GamesView({
   admin, modules, onOpen, onToggleModule, isUnread = () => false,
-  competitions, matches, jeopardy, gg, sw, challenges = [],
+  competitions, matches, jeopardy, gg, sw, wz, challenges = [],
 }) {
   const [manageOpen, setManageOpen] = useState(false);
   // Challenges has its own tab, but it's switched on here like a game — so it
@@ -2965,6 +2989,12 @@ function GamesView({
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    if (id === 'wortzirkus') {
+      const { games: gs, game: g, turn: t, team } = wzTurnInfo(wz);
+      if (g) return t && team ? `🔴 ${team.name} ist dran · ${WZ_MODE[t.mode]?.label}` : '🔴 Partie läuft';
+      const n = gs.filter(x => x.finishedAt).length;
+      return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Erklären, zeichnen, vormachen';
+    }
     if (id === 'stichwort') {
       const { games: gs, game: g, turn: t } = swTurnInfo(sw, null);
       if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Partie läuft${g.local ? ' (vor Ort)' : ''} · Zug ${g.turns.length}`;
@@ -3052,7 +3082,7 @@ const MORE_TITLES = {
   profile: 'Profil', settings: 'Event-Einstellungen',
 };
 const MORE_PAGES = Object.keys(MORE_TITLES);
-const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht', 'stichwort'];
+const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht', 'stichwort', 'wortzirkus'];
 const TAB_TITLES = { start: 'Start', games: 'Spiele', challenges: 'Challenges', chat: 'Chat', more: 'Mehr' };
 const NAV_INIT = { tab: 'start', stacks: { start: [], games: [], challenges: [], chat: [], more: [] } };
 
@@ -3624,16 +3654,16 @@ function TeamSplitView({ event, members, admin, onSaveEvent }) {
 // Overview (leaderboard / standings)
 // ============================================================
 
-function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, onShowUserDetail }) {
+function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, onShowUserDetail }) {
   const leaderboard = useMemo(() => members
     .map(m => {
       const u = m.expand?.user; if (!u) return null;
       const s = statsMap[u.id] || {};
-      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw) };
+      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz) };
     })
     .filter(Boolean)
     .sort((a, b) => b.points - a.points),
-    [members, statsMap, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries]);
+    [members, statsMap, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries]);
 
   const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
   const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
@@ -6777,7 +6807,7 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
@@ -6789,7 +6819,7 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, g
         {members.map(m => {
           const u = m.expand?.user; if (!u) return null;
           const s = statsMap[u.id] || {};
-          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw);
+          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz);
           // Event-specific wishes live on the membership row.
           const food = m.foodWishes || '';
           const drink = m.drinkWishes || '';
@@ -7646,10 +7676,537 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
 }
 
 // ============================================================
+// Wortzirkus — party game for one room: each turn one player explains
+// (5 forbidden words), draws (live on every phone) or mimes a term against
+// the clock. All writes via /api/wz/action (hooks); the term is only
+// readable by the performer (and the other teams in explain turns, who
+// watch the forbidden words); drawings stream through wz_strokes.
+// ============================================================
+
+const WZ_MODE = {
+  explain: { icon: '🗣️', label: 'Erklären', you: 'Du erklärst', rule: 'Erklär den Begriff, ohne ihn oder eines der Tabuwörter zu sagen. Die anderen Teams passen auf.' },
+  draw: { icon: '✏️', label: 'Zeichnen', you: 'Du zeichnest', rule: 'Zeichne auf deinem Handy, alle sehen live mit. Keine Buchstaben oder Zahlen, nicht sprechen.' },
+  mime: { icon: '🎭', label: 'Pantomime', you: 'Du machst es vor', rule: 'Nur Gesten und Bewegung: kein Wort, kein Geräusch, nicht auf Dinge zeigen.' },
+};
+const WZ_LVL = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer' };
+const WZ_COLORS = ['#1f2937', '#ef4444', '#3b82f6', '#22c55e', '#eab308', '#f97316', '#a855f7', '#8b5a2b'];
+const WZ_WIDTHS = [4, 9, 20];
+const WZ_RATIO = 1; // canvas height = width × ratio; coordinates in 1/1000 of the width
+
+function wzTurnInfo(wz) {
+  const games = Array.isArray(wz?.games) ? wz.games : [];
+  const g = games[games.length - 1];
+  const game = g && !g.finishedAt ? g : null;
+  const last = game?.turns?.[game.turns.length - 1];
+  const turn = last && !last.endedAt ? last : null;
+  const team = turn ? (game.teams || []).find(t => t.id === turn.team) : null;
+  return { games, game, turn, team };
+}
+
+// Leaderboard points per finished Partie (team place → pointsPerPosition).
+function wzPointsBreakdown(userId, wz) {
+  const out = [];
+  if (!wz) return out;
+  const pts = Array.isArray(wz.pointsPerPosition) ? wz.pointsPerPosition : [5, 3, 2, 1];
+  (Array.isArray(wz.games) ? wz.games : []).forEach((g, gi) => {
+    if (!g?.finishedAt || !g.result?.places || (g.teams || []).length < 2) return;
+    const team = g.teams.find(t => (t.members || []).includes(userId));
+    if (!team) return;
+    const place = g.result.places[team.id];
+    if (!place) return;
+    out.push({ gameNo: gi + 1, place, score: (g.scores || {})[team.id] || 0, pts: Number(pts[place - 1]) || 0 });
+  });
+  return out;
+}
+
+// Chunks (sorted by seq) → strokes. k:'s' adds points to stroke sid,
+// k:'u' removes a stroke, k:'x' clears the board.
+function wzBuild(recs) {
+  const sorted = recs.slice().sort((a, b) => a.seq - b.seq);
+  let order = [];
+  const map = {};
+  for (const r of sorted) {
+    const d = r.data || {};
+    if (d.k === 'x') { order = []; continue; }
+    if (d.k === 'u') { order = order.filter(id => id !== d.sid); continue; }
+    if (d.k === 's' && Array.isArray(d.p)) {
+      let st = map[d.sid];
+      if (!st) { st = map[d.sid] = { c: d.c, w: d.w, p: [] }; order.push(d.sid); }
+      for (const v of d.p) st.p.push(v);
+    }
+  }
+  return order.map(id => map[id]);
+}
+
+// Drawing surface. editable = the drawing player (sends chunks), otherwise a
+// live view that follows the realtime stream.
+function WzDrawBoard({ eventId, turnId, editable, toast }) {
+  const canvasRef = useRef(null);
+  const recs = useRef([]);
+  const seen = useRef(new Set());
+  const pending = useRef(null);
+  const seq = useRef(0);
+  const raf = useRef(0);
+  const timer = useRef(null);
+  const failed = useRef(false);
+  const [color, setColor] = useState(WZ_COLORS[0]);
+  const [width, setWidth] = useState(WZ_WIDTHS[1]);
+  const [eraser, setEraser] = useState(false);
+
+  const draw = useCallback(() => {
+    cancelAnimationFrame(raf.current);
+    raf.current = requestAnimationFrame(() => {
+      const cv = canvasRef.current;
+      if (!cv) return;
+      const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+      if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+      const ctx = cv.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const k = W / 1000;
+      const list = pending.current?.p.length ? recs.current.concat([{ seq: Number.MAX_SAFE_INTEGER, data: pending.current }]) : recs.current;
+      for (const st of wzBuild(list)) {
+        const p = st.p;
+        if (p.length < 2) continue;
+        ctx.strokeStyle = st.c;
+        ctx.fillStyle = st.c;
+        ctx.lineWidth = st.w * k;
+        if (p.length === 2) { ctx.beginPath(); ctx.arc(p[0] * k, p[1] * k, (st.w * k) / 2, 0, Math.PI * 2); ctx.fill(); continue; }
+        ctx.beginPath();
+        ctx.moveTo(p[0] * k, p[1] * k);
+        for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i] * k, p[i + 1] * k);
+        ctx.stroke();
+      }
+    });
+  }, []);
+
+  const add = useCallback((r) => {
+    if (seen.current.has(r.seq)) return;
+    seen.current.add(r.seq);
+    recs.current.push({ seq: r.seq, data: r.data });
+    if (r.seq >= seq.current) seq.current = r.seq + 1;
+    draw();
+  }, [draw]);
+
+  useEffect(() => {
+    recs.current = []; seen.current = new Set(); seq.current = 0; pending.current = null;
+    draw();
+    let alive = true, unsub = null;
+    getWzStrokes(turnId).then(list => { if (alive) list.forEach(add); });
+    if (!editable) subscribeWzStrokes(turnId, add).then(fn => { if (alive) unsub = fn; else fn?.(); });
+    const cv = canvasRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(draw) : null;
+    if (ro && cv) ro.observe(cv);
+    return () => { alive = false; unsub?.(); ro?.disconnect(); clearInterval(timer.current); };
+  }, [turnId, editable, add, draw]);
+
+  const send = (data) => {
+    const r = { seq: seq.current++, data };
+    seen.current.add(r.seq);
+    recs.current.push(r);
+    addWzStroke(eventId, turnId, r.seq, data).catch(e => {
+      if (!failed.current) { failed.current = true; toast?.(`⚠️ Zeichnung wird nicht übertragen: ${e.message || 'Fehler'}`); }
+    });
+    draw();
+  };
+  const flush = () => {
+    const pd = pending.current;
+    if (!pd || !pd.p.length) return;
+    const chunk = { k: 's', sid: pd.sid, c: pd.c, w: pd.w, p: pd.p };
+    pending.current = { ...pd, p: [] };
+    send(chunk);
+  };
+  const pos = (e) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    const k = 1000 / rect.width;
+    return [Math.round((e.clientX - rect.left) * k), Math.round((e.clientY - rect.top) * k)];
+  };
+  const down = (e) => {
+    if (!editable) return;
+    e.preventDefault();
+    try { canvasRef.current.setPointerCapture(e.pointerId); } catch (_) {}
+    pending.current = { sid: Math.random().toString(36).slice(2, 9), c: eraser ? '#ffffff' : color, w: eraser ? 40 : width, p: pos(e) };
+    clearInterval(timer.current);
+    timer.current = setInterval(flush, 90);
+    draw();
+  };
+  const move = (e) => {
+    const pd = pending.current;
+    if (!editable || !pd) return;
+    const evs = e.nativeEvent.getCoalescedEvents ? e.nativeEvent.getCoalescedEvents() : [e.nativeEvent];
+    for (const ev of (evs.length ? evs : [e.nativeEvent])) {
+      const [x, y] = pos(ev);
+      const n = pd.p.length;
+      if (n >= 2 && Math.abs(pd.p[n - 2] - x) + Math.abs(pd.p[n - 1] - y) < 3) continue;
+      pd.p.push(x, y);
+    }
+    draw();
+  };
+  const up = () => {
+    if (!pending.current) return;
+    clearInterval(timer.current);
+    flush();
+    pending.current = null;
+  };
+  const undo = () => {
+    const sorted = recs.current.slice().sort((a, b) => a.seq - b.seq);
+    const alive = new Set();
+    let order = [];
+    for (const r of sorted) {
+      const d = r.data;
+      if (d.k === 'x') order = [];
+      else if (d.k === 'u') order = order.filter(id => id !== d.sid);
+      else if (d.k === 's' && !alive.has(d.sid)) { alive.add(d.sid); order.push(d.sid); }
+    }
+    const last = order[order.length - 1];
+    if (last) send({ k: 'u', sid: last });
+  };
+
+  return (
+    <div className="wz-board">
+      <canvas ref={canvasRef} style={{ aspectRatio: `1 / ${WZ_RATIO}` }}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} />
+      {editable && (
+        <div className="wz-tools">
+          <div className="wz-colors">
+            {WZ_COLORS.map(c => (
+              <button key={c} className={!eraser && color === c ? 'on' : ''} style={{ background: c }} onClick={() => { setColor(c); setEraser(false); }} aria-label="Farbe" />
+            ))}
+          </div>
+          <div className="wz-tool-row">
+            {WZ_WIDTHS.map(w => (
+              <button key={w} className={`wz-width ${!eraser && width === w ? 'on' : ''}`} onClick={() => { setWidth(w); setEraser(false); }} aria-label="Strichstärke">
+                <i style={{ width: 4 + w * 0.8, height: 4 + w * 0.8, background: eraser || color === WZ_COLORS[0] ? '#e5e7eb' : color }} />
+              </button>
+            ))}
+            <button className={`wz-tool ${eraser ? 'on' : ''}`} onClick={() => setEraser(v => !v)}>🧽</button>
+            <button className="wz-tool" onClick={undo}>↶</button>
+            <button className="wz-tool" onClick={() => { if (confirm('Alles löschen?')) send({ k: 'x' }); }}>🗑️</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function useWzClock(turn, seconds) {
+  const [now, setNow] = useState(Date.now());
+  const running = turn?.phase === 'run' && !!turn.goAt;
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [running, turn?.id]);
+  if (!running) return null;
+  return Math.max(0, Math.ceil((Date.parse(turn.goAt) + seconds * 1000 - now) / 1000));
+}
+
+function WzCard({ card, mode, compact }) {
+  if (!card) return <div className="gg-wait"><span className="ww-spinner" /> Karte wird geladen …</div>;
+  const tabu = Array.isArray(card.tabu) ? card.tabu : [];
+  return (
+    <div className={`wz-card ${compact ? 'compact' : ''}`}>
+      <div className="wz-card-word">{card.word}</div>
+      {mode === 'explain' && tabu.length > 0 && (
+        <div className="wz-card-tabu">
+          <span>Tabu</span>
+          {tabu.map(w => <b key={w}>{w}</b>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
+  const usersById = useMemo(() => {
+    const m = {};
+    for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
+    return m;
+  }, [members]);
+  const nm = (id) => usersById[id]?.displayName || '?';
+  const em = (id) => usersById[id]?.emoji || '🍺';
+
+  const { games, game, turn, team } = wzTurnInfo(wz);
+  const finished = games.filter(g => g.finishedAt);
+  const lastGame = games[games.length - 1];
+  const colorFor = (g) => (id) => {
+    const i = (g?.teams || []).findIndex(t => t.id === id);
+    return ENTRANT_PALETTE[(i < 0 ? 0 : i) % ENTRANT_PALETTE.length];
+  };
+  const teamColor = colorFor(game);
+  const teamName = (g, id) => (g?.teams || []).find(t => t.id === id)?.name || '';
+
+  const [busy, setBusy] = useState(false);
+  const act = async (action, args = {}, okMsg) => {
+    setBusy(true);
+    try {
+      const r = await wzAction(event.id, action, args);
+      if (okMsg) toast(okMsg);
+      onRefresh?.();
+      return r || true;
+    } catch (e) {
+      toast(`⚠️ ${e.message || 'Fehler'}`);
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  // The term (only arrives for whoever may see it).
+  const [card, setCard] = useState(null);
+  const cardKey = turn && (turn.phase === 'ready' || turn.phase === 'run') ? `${turn.id}:${turn.swaps || 0}` : '';
+  useEffect(() => {
+    setCard(null);
+    if (!cardKey) return;
+    let alive = true;
+    getMyWzCard(turn.id).then(r => { if (alive) setCard(r); });
+    return () => { alive = false; };
+  }, [cardKey]);
+
+  const left = useWzClock(turn, game?.seconds || 60);
+  const iPerform = !!turn && turn.performer === me.id;
+  const myTeam = game ? (game.teams || []).find(t => (t.members || []).includes(me.id)) : null;
+  const opponent = !!turn && !!myTeam && myTeam.id !== turn.team;
+  const timeUp = left === 0;
+  const buzzed = useRef('');
+  useEffect(() => {
+    if (timeUp && iPerform && buzzed.current !== turn.id) { buzzed.current = turn.id; try { navigator.vibrate?.([250, 120, 250]); } catch (_) {} }
+  }, [timeUp, iPerform, turn?.id]);
+
+  // setup state
+  const [modes, setModes] = useState(['explain', 'draw', 'mime']);
+  const [seconds, setSeconds] = useState(60);
+  const [target, setTarget] = useState(15);
+  const [open, setOpen] = useState(true);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showTurns, setShowTurns] = useState(false);
+  const [showLastDrawing, setShowLastDrawing] = useState(false);
+  useEffect(() => { setShowLastDrawing(false); }, [turn?.id]);
+
+  // ---------- setup + history ----------
+  if (!game) {
+    return (
+      <div className="gg">
+        <div className="gg-rules">
+          <b>So geht's</b>
+          <span>Reihum ist einer dran und bringt seinem Team einen Begriff rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: 1, 2 oder 3 Punkte. In der Zeit erraten heißt Punkte fürs Team. Wer zuerst das Ziel erreicht, gewinnt.</span>
+        </div>
+        {admin ? (
+          <>
+            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
+              soloHint="Ein Team: Ihr spielt gemeinsam und sammelt Punkte, z. B. zu zweit. Gibt keine Leaderboard-Punkte."
+              onStart={(teams) => {
+                if (!modes.length) { toast('Mindestens eine Spielart wählen'); return; }
+                act('startGame', { teams, modes, seconds, target, open }, 'Partie gestartet 🎪');
+              }} />
+            <div className="gg-card">
+              <div className="gg-card-head"><b>Spielarten</b></div>
+              <div className="wz-modes">
+                {Object.entries(WZ_MODE).map(([id, m]) => (
+                  <button key={id} className={modes.includes(id) ? 'on' : ''} onClick={() => setModes(ms => ms.includes(id) ? ms.filter(x => x !== id) : [...ms, id])}>
+                    <span>{m.icon}</span>{m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="gg-card-head"><b>Zeit pro Zug</b></div>
+              <div className="gg-team-btns">
+                {[45, 60, 90, 120].map(n => <button key={n} className={`ww-mini-btn ${seconds === n ? 'green' : ''}`} onClick={() => setSeconds(n)}>{n} s</button>)}
+              </div>
+              <div className="gg-card-head"><b>Gewonnen bei</b></div>
+              <div className="gg-team-btns">
+                {[10, 15, 20, 30, 0].map(n => <button key={n} className={`ww-mini-btn ${target === n ? 'green' : ''}`} onClick={() => setTarget(n)}>{n ? `${n} Punkten` : 'offen'}</button>)}
+              </div>
+              <button className={`wz-switch ${open ? 'on' : ''}`} onClick={() => setOpen(v => !v)}>
+                <i />
+                <span><b>⚡ Offene Runden</b><small>Ab und zu raten alle Teams mit, wer's zuerst hat, kriegt die Punkte.</small></span>
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="ab-empty"><div className="ab-empty-emoji">🎪</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
+        )}
+        {finished.length > 0 && (
+          <>
+            <div className="gg-section">Gespielte Partien</div>
+            {finished.slice().reverse().map(g => {
+              const gi = games.indexOf(g);
+              const col = colorFor(g);
+              const ranked = (g.teams || []).slice().sort((a, b) => ((g.scores || {})[b.id] || 0) - ((g.scores || {})[a.id] || 0));
+              return (
+                <div key={g.id} className="gg-card">
+                  <div className="gg-card-head">
+                    <b>Partie {gi + 1}</b>
+                    <span>{(() => { const n = (g.turns || []).filter(t => t.endedAt).length; return `${n} ${n === 1 ? 'Zug' : 'Züge'}`; })()}</span>
+                    {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${gi + 1} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
+                  </div>
+                  {g.result?.winner && <div className="gg-hint" style={{ color: 'var(--text)' }}>🏆 {teamName(g, g.result.winner)} gewinnt</div>}
+                  {ranked.map(t => (
+                    <div key={t.id} className="gg-score-row">
+                      <span className="gg-place">{ranked.length > 1 ? `${g.result?.places?.[t.id] || ''}.` : ''}</span>
+                      <span className="gg-team-name" style={{ color: col(t.id) }}>{t.name}</span>
+                      <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+                      <b>{(g.scores || {})[t.id] || 0}</b>
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </>
+        )}
+        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+        {settingsOpen && <GgPointsSettings title="Wortzirkus · Punkte" gg={wz} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+      </div>
+    );
+  }
+
+  // ---------- running ----------
+  const turns = game.turns || [];
+  const ended = turns.filter(t => t.endedAt);
+  const lastEnded = ended[ended.length - 1];
+  const mode = turn ? WZ_MODE[turn.mode] : null;
+  const resultText = (t) => t.result === 'ok' ? `✓ +${t.pts}${t.open && t.winner ? ` für ${teamName(game, t.winner)}` : ''}`
+    : t.result === 'tabu' ? '🚨 Tabu' : t.result === 'skip' ? 'übersprungen' : '✗ nicht erraten';
+  const resolveButtons = (asHost) => turn.open ? (
+    <div className="wz-open-pick">
+      <span>Wer hat's erraten?</span>
+      {(game.teams || []).map(t => (
+        <button key={t.id} className="ww-big-cta" style={{ background: teamColor(t.id) }} disabled={busy}
+          onClick={() => act('result', { ok: true, team: t.id, turnId: turn.id }, `+${turn.lvl} für ${t.name}`)}><span>{t.name}</span></button>
+      ))}
+      <button className="gg-link" disabled={busy} onClick={() => act('result', { ok: false, turnId: turn.id }, 'Keiner, weiter geht\'s')}>Keiner</button>
+    </div>
+  ) : (
+    <div className="wz-resolve">
+      <button className="ww-big-cta wz-ok" disabled={busy} onClick={() => act('result', { ok: true, turnId: turn.id }, `✅ +${turn.lvl} für ${team?.name}`)}><span>✓ Erraten{asHost ? '' : ` +${turn.lvl}`}</span></button>
+      <button className="ww-big-cta wz-fail" disabled={busy} onClick={() => act('result', { ok: false, turnId: turn.id }, 'Nicht geschafft')}><span>✗ Nicht geschafft</span></button>
+    </div>
+  );
+
+  // While drawing, the drawing player gets the whole screen for the canvas.
+  const focus = iPerform && turn?.phase === 'run' && turn.mode === 'draw';
+
+  return (
+    <div className="gg">
+      {!focus && <div className="gg-scoreboard">
+        {(game.teams || []).map(t => (
+          <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''}`} style={{ borderColor: teamColor(t.id) }}>
+            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{t.name}{turn?.team === t.id ? ' · dran' : ''}</span>
+            <span className="gg-sb-pts">{(game.scores || {})[t.id] || 0}<small>{game.target ? ` / ${game.target}` : ' Punkte'}</small></span>
+            <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+          </div>
+        ))}
+      </div>}
+
+      {lastEnded && !focus && (
+        <div className="sw-last">
+          <span className="sw-last-head">Letzter Zug · {teamName(game, lastEnded.team)} · {WZ_MODE[lastEnded.mode]?.icon} {nm(lastEnded.performer)}</span>
+          <span><b>„{lastEnded.word || '?'}"</b> · {resultText(lastEnded)}</span>
+          {lastEnded.mode === 'draw' && lastEnded.result !== 'skip' && (showLastDrawing
+            ? <WzDrawBoard eventId={event.id} turnId={lastEnded.id} editable={false} />
+            : <button className="gg-link" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setShowLastDrawing(true)}>Zeichnung ansehen</button>)}
+        </div>
+      )}
+
+      {turn && (
+        <div className="gg-card gg-live">
+          <div className="gg-round-no">{mode.icon} {mode.label} · {team?.name} · {em(turn.performer)} {nm(turn.performer)}{turn.lvl ? ` · ${turn.lvl} ${turn.lvl === 1 ? 'Punkt' : 'Punkte'}` : ''}</div>
+          {turn.open && <div className="wz-open">⚡ Offene Runde: alle Teams raten mit!</div>}
+
+          {turn.phase === 'pick' && (iPerform ? (
+            <>
+              <div className="gg-category" style={{ fontSize: 22 }}>{mode.you}!</div>
+              <div className="gg-hint">{mode.rule}</div>
+              <div className="wz-lvls">
+                {[1, 2, 3].map(l => (
+                  <button key={l} disabled={busy} onClick={() => act('pick', { lvl: l, turnId: turn.id })}>
+                    <b>{WZ_LVL[l]}</b><span>{l} {l === 1 ? 'Punkt' : 'Punkte'}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.performer)} wählt die Schwierigkeit …</div>
+          ))}
+
+          {turn.phase === 'ready' && (iPerform ? (
+            <>
+              <WzCard card={card} mode={turn.mode} />
+              <div className="gg-hint">{mode.rule}</div>
+              <button className="ww-big-cta" disabled={busy || !card} onClick={() => act('go', { turnId: turn.id })}><span>Los! ⏱ {game.seconds} s</span></button>
+              {(turn.swaps || 0) < 2 && <button className="gg-link" disabled={busy} onClick={() => act('swap', { turnId: turn.id })}>Anderer Begriff (noch {2 - (turn.swaps || 0)})</button>}
+            </>
+          ) : (
+            <>
+              <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.performer)} schaut sich den Begriff an …</div>
+              {card && opponent && <><div className="gg-hint">Ihr passt auf, dass diese Wörter nicht fallen:</div><WzCard card={card} mode={turn.mode} compact /></>}
+            </>
+          ))}
+
+          {turn.phase === 'run' && (
+            <>
+              {focus ? (
+                <div className="wz-drawhead">
+                  <WzCard card={card} mode={turn.mode} compact />
+                  <div className={`wz-clock small ${left <= 10 ? 'hurry' : ''} ${timeUp ? 'up' : ''}`}>{timeUp ? '0' : left}</div>
+                </div>
+              ) : (
+                <div className={`wz-clock ${left <= 10 ? 'hurry' : ''} ${timeUp ? 'up' : ''}`}>{timeUp ? 'Zeit um!' : `${left}`}</div>
+              )}
+              {iPerform ? (
+                <>
+                  {turn.mode !== 'draw' && <WzCard card={card} mode={turn.mode} />}
+                  {turn.mode === 'draw' && <WzDrawBoard eventId={event.id} turnId={turn.id} editable toast={toast} />}
+                  {resolveButtons(false)}
+                </>
+              ) : (
+                <>
+                  <div className="gg-hint" style={{ textAlign: 'center' }}>
+                    {turn.open ? 'Alle raten laut mit!' : myTeam?.id === turn.team ? 'Ratet laut!' : `${team?.name} rät.`}
+                  </div>
+                  {turn.mode === 'draw' && <WzDrawBoard eventId={event.id} turnId={turn.id} editable={false} />}
+                  {card && opponent && turn.mode === 'explain' && (
+                    <>
+                      <WzCard card={card} mode={turn.mode} compact />
+                      <button className="ww-big-cta wz-tabu" disabled={busy} onClick={() => { if (confirm('Tabuwort gefallen? Der Zug ist dann vorbei.')) act('tabu', { turnId: turn.id }, '🚨 Tabu!'); }}><span>🚨 Tabu!</span></button>
+                    </>
+                  )}
+                  {admin && <details className="wz-host-resolve"><summary>Als Host werten</summary>{resolveButtons(true)}</details>}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {admin && (
+        <div className="gg-host-row">
+          {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm((game.teams || []).length > 1 ? 'Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.' : 'Partie beenden?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+        </div>
+      )}
+
+      {ended.length > 0 && (
+        <>
+          <button className="gg-section sw-toggle" onClick={() => setShowTurns(v => !v)}>Bisherige Züge ({ended.length}) {showTurns ? '▴' : '▾'}</button>
+          {showTurns && ended.slice().reverse().map(t => (
+            <div key={t.id} className="gg-past sw-past">
+              <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{WZ_MODE[t.mode]?.icon}</span>
+              <span className="gg-past-cat">„{t.word || '?'}"<small>{teamName(game, t.team)} · {nm(t.performer)} · {resultText(t)}</small></span>
+              <span className="gg-past-pts">{t.pts || 0}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
 // User detail drawer (point breakdown)
 // ============================================================
 
-function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
+function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
   const evFood = membership?.foodWishes || '';
   const evDrink = membership?.drinkWishes || '';
@@ -7697,9 +8254,11 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
   const ggPts = ggBreakdown.reduce((n, x) => n + x.pts, 0);
   const swBreakdown = swPointsBreakdown(user.id, sw);
   const swPts = swBreakdown.reduce((n, x) => n + x.pts, 0);
+  const wzBreakdown = wzPointsBreakdown(user.id, wz);
+  const wzPts = wzBreakdown.reduce((n, x) => n + x.pts, 0);
   const bonus = Number(stats?.bonus) || 0;
 
-  const total = compPts + jeopardyPts + ggPts + swPts + challengePts + bonus;
+  const total = compPts + jeopardyPts + ggPts + swPts + wzPts + challengePts + bonus;
   const adjustBonus = (delta) => onSetBonus?.(stats?.id, user.id, bonus + delta);
 
   return (
@@ -7761,6 +8320,15 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
           </div>
         )}
 
+        {wzBreakdown.length > 0 && (
+          <div className="ww-detail-section">
+            <div className="ww-detail-section-head">🎪 WORTZIRKUS</div>
+            {wzBreakdown.map(x => (
+              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.place === 1 ? ' 🏆' : ''} (${x.score} Spielpunkte)`} pts={x.pts} />
+            ))}
+            <DetailRow label="Summe" pts={wzPts} bold />
+          </div>
+        )}
         {swBreakdown.length > 0 && (
           <div className="ww-detail-section">
             <div className="ww-detail-section-head">🗝️ STICHWORT</div>
