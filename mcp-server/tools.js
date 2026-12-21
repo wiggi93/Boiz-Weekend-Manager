@@ -339,15 +339,18 @@ export function registerTools(server, ctx) {
       event: z.string().describe('Event-Name oder -ID'),
       categories: z.array(z.string()).optional().describe('1–5 Kategorien, z.B. ["90er Musik","Kassel","Bier"]'),
       surprise: z.boolean().optional().describe('true = KI wählt die Kategorien selbst'),
+      boards: z.number().int().min(1).max(2).optional().describe('2 = zweites Board mit anderen Kategorien und doppelten Punkten (200–1000). Mit eigenen Kategorien: erste Hälfte Board 1, zweite Hälfte Board 2'),
       participants: z.array(z.string()).optional().describe('Namen der Mitspieler (Default: alle Event-Teilnehmer)'),
     },
-  }, handler(async ({ event, categories, surprise, participants }) => {
+  }, handler(async ({ event, categories, surprise, boards, participants }) => {
     const ev = await resolveEvent(event);
     if (!(ev.modules || []).includes('jeopardy')) {
       return fail(`Jeopardy ist in "${ev.name}" nicht aktiviert. Erst mit set_modules add=["jeopardy"] aktivieren.`);
     }
-    const cats = (categories || []).map(c => String(c).trim()).filter(Boolean).slice(0, 5);
+    const nBoards = boards === 2 ? 2 : 1;
+    const cats = (categories || []).map(c => String(c).trim()).filter(Boolean).slice(0, 5 * nBoards);
     if (!cats.length && !surprise) return fail('Gib entweder categories an oder setze surprise=true.');
+    if (nBoards === 2 && !surprise && cats.length < 2) return fail('Für 2 Boards mindestens 2 Kategorien angeben (erste Hälfte Board 1, zweite Hälfte Board 2).');
 
     const members = await eventMembers(ev.id);
     const partIds = resolveMemberNames(members, participants);
@@ -364,6 +367,7 @@ export function registerTools(server, ctx) {
       started = await apiPost('/api/jeopardy/start-round', {
         eventId: ev.id, categories: cats, aiCategories: cats,
         flagQuestions: JSON.stringify([]), surprise: !!surprise,
+        boards: nBoards, split: nBoards === 2 ? Math.ceil(cats.length / 2) : 0,
       }, 150000);
     } catch (e) {
       // The server finishes + saves even if our request times out.
@@ -411,14 +415,14 @@ export function registerTools(server, ctx) {
     const done = qs.filter(q => q.winnerUserId || (q.triedUsers || []).length).length;
     const scores = {};
     for (const q of qs) {
-      const pts = (Number(q.level) || 0) >= 10 ? Number(q.level) : (Number(q.level) || 0) * 100;
+      const pts = ((Number(q.level) || 0) >= 10 ? Number(q.level) : (Number(q.level) || 0) * 100) * (q.board === 2 ? 2 : 1);
       if (q.winnerUserId) scores[q.winnerUserId] = (scores[q.winnerUserId] || 0) + pts;
       for (const u of (q.triedUsers || [])) if (u !== q.winnerUserId) scores[u] = (scores[u] || 0) - Math.floor(pts / 2);
     }
     const board = Object.entries(scores).sort((a, b) => b[1] - a[1])
       .map(([id, p], i) => `  ${i + 1}. ${nameOf(members, id)} — ${p}`).join('\n');
     return ok(
-      `🎤 Runde ${rounds.length}${cur.finishedAt ? ' (beendet)' : ' (läuft)'}\n` +
+      `🎤 Runde ${rounds.length}${cur.finishedAt ? ' (beendet)' : ' (läuft)'}${cur.boards === 2 ? ` · Board ${cur.board === 2 ? 2 : 1}/2` : ''}\n` +
       `Kategorien: ${(cur.categories || []).join(', ')}\n` +
       `Felder gespielt: ${done}/${qs.length}\n` +
       (board ? `Stand:\n${board}` : 'Noch keine Punkte.')

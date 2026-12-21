@@ -121,6 +121,9 @@ const levelPoints = (level) => {
   return n >= 10 ? n : n * 100;
 };
 
+// 2-board games: everything on board 2 counts double (200 … 1000).
+const qPoints = (q) => levelPoints(q?.level) * (q?.board === 2 ? 2 : 1);
+
 const jeopardyTeams = (jeopardy) => (Array.isArray(jeopardy?.teams) ? jeopardy.teams : []);
 const jeopardyTeamOf = (teams, uid) => { for (const t of (teams || [])) if ((t?.members || []).includes(uid)) return t.id; return null; };
 
@@ -128,7 +131,7 @@ const jeopardyTeamOf = (teams, uid) => { for (const t of (teams || [])) if ((t?.
 const jeopardyRawScores = (round) => {
   const map = {};
   for (const q of round?.questions || []) {
-    const pts = levelPoints(q.level);
+    const pts = qPoints(q);
     if (q.winnerUserId) map[q.winnerUserId] = (map[q.winnerUserId] || 0) + pts;
     const penalty = Math.floor(pts / 2);
     for (const u of q.triedUsers || []) {
@@ -1300,7 +1303,8 @@ export default function App() {
     const curEv = eventRef.current;
     if (curEv && !curEv.active) { const nextEv = { ...curEv, active: true }; eventRef.current = nextEv; setCurrentEvent(nextEv); }
     try {
-      const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise });
+      const boards = opts.boards === 2 ? 2 : 1;
+      const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise, boards, split: boards === 2 ? Number(opts.split) || 0 : 0 });
       if (res?.instant) showToast('Neue Runde ⚡ aus dem Fragen-Katalog');
       else showToast('Fragen werden im Hintergrund generiert ⏳');
       const fresh = await getJeopardy(currentEventId).catch(() => null);
@@ -3746,15 +3750,18 @@ function JeoBoardReadonly({ round, usersById }) {
   for (const c of cats) byCat[c].sort((a, b) => (a.level || 0) - (b.level || 0));
   return (
     <div className="ww-jeo-recap">
-      {cats.map(c => (
+      {cats.map((c, ci) => (
         <div key={c} className="ww-jeo-recap-cat">
+          {round?.boards === 2 && (ci === 0 || ci === round.split) && (
+            <div className="ww-label" style={{ marginTop: ci ? 10 : 0 }}>{ci ? 'BOARD 2 · DOPPELTE PUNKTE' : 'BOARD 1'}</div>
+          )}
           <div className="ww-jeo-recap-cat-name">{c}</div>
           {(byCat[c] || []).map((q, i) => {
             const w = q.winnerUserId ? usersById[q.winnerUserId] : null;
             const isFlag = q.type === 'flag' && q.flagCode;
             return (
               <div key={i} className="ww-jeo-recap-row">
-                <span className="ww-jeo-recap-pts">{levelPoints(q.level)}</span>
+                <span className="ww-jeo-recap-pts">{qPoints(q)}</span>
                 <div className="ww-jeo-recap-qa">
                   <div className="ww-jeo-recap-q">
                     {isFlag ? <>{flagEmoji(q.flagCode)} Welches Land?</> : q.q}
@@ -3895,7 +3902,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
     const mineHigh = [];
     for (const r of rounds) {
       (r.questions || []).forEach((q, qi) => {
-        if (q.winnerUserId === me.id && levelPoints(q.level) >= 400) mineHigh.push(`${r.id || '?'}:${qi}`);
+        if (q.winnerUserId === me.id && qPoints(q) >= 400) mineHigh.push(`${r.id || '?'}:${qi}`);
       });
     }
     if (celebratedRef.current === null) { celebratedRef.current = new Set(mineHigh); return; }
@@ -3917,7 +3924,14 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
     return null;
   }, [currentRound, currentRoundIdx]);
 
-  const categories = currentRound?.categories || jeopardy?.categories || [];
+  // 2 boards: the round's categories are split at `split`; board 2 counts double.
+  const allCats = currentRound?.categories || jeopardy?.categories || [];
+  const twoBoards = currentRound?.boards === 2 && Number(currentRound?.split) > 0;
+  const board = twoBoards && currentRound.board === 2 ? 2 : 1;
+  const categories = twoBoards ? (board === 1 ? allCats.slice(0, currentRound.split) : allCats.slice(currentRound.split)) : allCats;
+  const onBoard = (q) => !twoBoards || (q.board === 2 ? 2 : 1) === board;
+  const tileDone = (q) => !!q.winnerUserId || !!q.resolved || !!q.revealed || (Array.isArray(q.triedUsers) && q.triedUsers.length > 0);
+  const boardDone = !!currentRound && (currentRound.questions || []).filter(onBoard).every(tileDone);
 
   const scoresByUser = useMemo(() => currentRound ? jeopardyRoundScores(currentRound, jeopardy) : {}, [currentRound, jeopardy]);
   const ranking = useMemo(() => Object.entries(scoresByUser).sort((a, b) => b[1] - a[1]), [scoresByUser]);
@@ -4075,6 +4089,19 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
     onPatch({ rounds: next });
   };
 
+  // 2 boards: switch to board 2. Like on TV, whoever trails picks first.
+  const goToBoard2 = async () => {
+    if (!admin || !currentRound || currentRound.finishedAt || !twoBoards || board !== 1) return;
+    if (activeOpen) { await appConfirm('Erst die offene Frage werten, dann geht es weiter.', { title: 'Frage noch offen', okLabel: 'OK' }); return; }
+    if (!boardDone && !await appConfirm('Auf Board 1 sind noch Felder offen. Sie verfallen, wenn ihr jetzt weitergeht.', { title: 'Weiter zu Board 2?', okLabel: 'Weiter' })) return;
+    const order = currentRound.pickerOrder || [];
+    const scores = teamMode ? jeopardyRoundTeamScores(currentRound, teams) : jeopardyRawScores(currentRound);
+    let pickerIdx = currentRound.pickerIdx || 0, low = Infinity;
+    order.forEach((k, i) => { const s = scores[k] || 0; if (s < low) { low = s; pickerIdx = i; } });
+    setUndo(null);
+    onPatch({ rounds: rounds.map((r, i) => i === currentRoundIdx ? { ...r, board: 2, pickerIdx } : r) });
+  };
+
   // Delete a (finished) round from the history. Admin only.
   const deleteRound = async (roundId) => {
     if (!admin) return;
@@ -4095,6 +4122,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   for (const c of categories) grid[c] = {};
   for (let qi = 0; qi < (currentRound?.questions?.length || 0); qi++) {
     const q = currentRound.questions[qi];
+    if (!onBoard(q)) continue;
     if (!grid[q.category]) grid[q.category] = {};
     grid[q.category][q.level] = { ...q, _qi: qi };
   }
@@ -4118,7 +4146,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
             if (jeopardy.gen.status === 'running' && !await appConfirm('Schon fertige Fragen bleiben im Katalog für später.', { title: 'Generierung stoppen?', okLabel: 'Stoppen', destructive: true })) return;
             onPatch({ gen: null });
           }}
-          onRetry={() => onStartRound && onStartRound(jeopardy.gen.categories || [])} />
+          onRetry={() => onStartRound && onStartRound(jeopardy.gen.categories || [], { boards: jeopardy.gen.boards, split: jeopardy.gen.split })} />
       )}
 
       {/* Start button whenever there's no active (unfinished) round. */}
@@ -4138,8 +4166,12 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         <section className="ww-section">
           <div className="ww-section-head">
             <Trophy size={16} />
-            <h3>RUNDE {currentRoundIdx + 1}</h3>
+            <h3>RUNDE {currentRoundIdx + 1}{twoBoards ? ` · BOARD ${board}/2` : ''}</h3>
           </div>
+
+          {twoBoards && board === 2 && (
+            <div className="ww-jeo-board2-note">🔥 Board 2: alles zählt doppelt. Wer hinten lag, hat zuerst gewählt.</div>
+          )}
 
           {hostPlays && !currentRound.finishedAt && (currentPickerTeam || currentPicker) && (
             <div className={`ww-jeo-picker ${iAmPicker ? 'mine' : ''}`}>
@@ -4171,7 +4203,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
               // one used to reset it and break the picker rotation.
               const done = !!q.winnerUserId || !!q.resolved || !!q.revealed ||
                 (Array.isArray(q.triedUsers) && q.triedUsers.length > 0);
-              const pts = levelPoints(lvl);
+              const pts = levelPoints(lvl) * board;
               const cls = q.winnerUserId
                 ? 'won'
                 : triedWithoutWinner
@@ -4253,11 +4285,21 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
             </div>
           )}
 
+          {!admin && twoBoards && board === 1 && boardDone && (
+            <div className="ww-empty" style={{ marginTop: 10 }}>Board 1 ist durch. Gleich geht's weiter mit Board 2, doppelte Punkte 🔥</div>
+          )}
+
           {admin && !currentRound.finishedAt && (
             <>
-              <button className="ww-big-cta green" onClick={() => finishRound(currentRoundIdx)} style={{ marginTop: 10 }}>
-                <Flag size={20} /><span>Runde beenden & Punkte verteilen</span>
-              </button>
+              {twoBoards && board === 1 ? (
+                <button className={`ww-big-cta ${boardDone ? 'green' : ''}`} onClick={goToBoard2} style={{ marginTop: 10 }}>
+                  <span>🔥 Weiter zu Board 2 · doppelte Punkte</span>
+                </button>
+              ) : (
+                <button className="ww-big-cta green" onClick={() => finishRound(currentRoundIdx)} style={{ marginTop: 10 }}>
+                  <Flag size={20} /><span>Runde beenden & Punkte verteilen</span>
+                </button>
+              )}
               <button className="ww-danger-btn red" onClick={cancelCurrentRound} style={{ marginTop: 10 }}>
                 <X size={16} /> Laufendes Spiel abbrechen
               </button>
@@ -4371,7 +4413,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
           const tried = q.triedUsers || [];
           const remaining = participants.filter(p => !tried.includes(p.id));
           return (
-            <ModuleSettingsDrawer title={`${q.category} · ${levelPoints(q.level)} Pkt`} onClose={admin ? close : (() => {})}>
+            <ModuleSettingsDrawer title={`${q.category} · ${qPoints(q)} Pkt`} onClose={admin ? close : (() => {})}>
               <JeoPrompt q={q} />
               {admin ? (
                 <>
@@ -4403,7 +4445,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
         // Step 2: someone is dran. Everyone sees the question.
         return (
-          <ModuleSettingsDrawer title={`${q.category} · ${levelPoints(q.level)} Pkt`} onClose={admin ? close : (() => {})}>
+          <ModuleSettingsDrawer title={`${q.category} · ${qPoints(q)} Pkt`} onClose={admin ? close : (() => {})}>
             <div className="ww-jeo-dran">
               🎯 dran: <b>{teamMode && dranTeam
                 ? `👥 ${dranTeam.name}`
@@ -4539,7 +4581,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
       {fixTile && (() => {
         const r = rounds[fixTile.ri]; const q = r?.questions?.[fixTile.qi];
         if (!q || r.finishedAt || q.opened) return null;
-        const pts = levelPoints(q.level); const half = Math.floor(pts / 2);
+        const pts = qPoints(q); const half = Math.floor(pts / 2);
         const nm = (u) => u ? `${u.emoji || '🍺'} ${u.displayName || u.email}` : '?';
         const ans = answererOf(q); const ansU = ans ? usersById[ans] : null;
         const tried = (q.triedUsers || []).filter(u => u !== q.winnerUserId);
@@ -4703,16 +4745,33 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
     onPatch({ teams: teams.map((t, i) => ({ ...t, members: (t.members || []).filter(x => x !== uid).concat(i === next ? [uid] : []) })) });
   };
 
+  // 1 or 2 boards. With 2, slots 1–5 are board 1 and slots 6–10 board 2;
+  // categories are saved by slot (empty slots stay "") so board 2 stays put.
+  const boards = jeopardy?.boards === 2 ? 2 : 1;
+  const nCats = 5 * boards;
+  const slotsOf = (arr) => { const a = arr.slice(0, nCats).map(c => (c || '').trim()); while (a.length && !a[a.length - 1]) a.pop(); return a; };
+  const setBoards = (n) => {
+    if (n === boards) return;
+    if (n === 1) { onPatch({ boards: 1 }); return; }
+    // Fill empty board-2 slots with pool categories that aren't used yet.
+    const next = [...cats]; while (next.length < 10) next.push('');
+    const used = next.map(c => (c || '').trim().toLowerCase()).filter(Boolean);
+    const pool = JEO_CATEGORY_POOL.filter(c => !used.includes(c.toLowerCase()));
+    for (let i = 5; i < 10; i++) {
+      if ((next[i] || '').trim() || !pool.length) continue;
+      next[i] = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+    }
+    setCats(next);
+    onPatch({ boards: 2, categories: next.map(c => (c || '').trim()) });
+  };
+
   const updateCat = (i, v) => {
-    const next = [...cats]; while (next.length < 5) next.push('');
+    const next = [...cats]; while (next.length < nCats) next.push('');
     next[i] = v;
     setCats(next);
   };
 
-  const saveCats = () => {
-    const filtered = cats.map(c => (c || '').trim()).filter(Boolean);
-    onPatch({ categories: filtered });
-  };
+  const saveCats = () => onPatch({ categories: slotsOf(cats) });
 
   const savePts = () => {
     const arr = pts.split(/[,\s]+/).map(x => Number(x)).filter(n => Number.isFinite(n) && n >= 0);
@@ -4720,10 +4779,17 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   };
 
   const startRound = async () => {
-    const filtered = cats.map(c => (c || '').trim()).filter(Boolean);
-    if (filtered.length < 1) { alert('Mindestens eine Kategorie'); return; }
+    const slot = (i) => (cats[i] || '').trim();
+    const b1 = [0, 1, 2, 3, 4].map(slot).filter(Boolean);
+    const b2 = boards === 2 ? [5, 6, 7, 8, 9].map(slot).filter(Boolean) : [];
+    const all = b1.concat(b2);
+    if (all.length < 1) { alert('Mindestens eine Kategorie'); return; }
+    if (boards === 2 && (!b1.length || !b2.length)) { alert('Jedes Board braucht mindestens eine Kategorie'); return; }
+    const lower = all.map(c => c.toLowerCase());
+    const dup = all.find((c, i) => lower.indexOf(c.toLowerCase()) !== i);
+    if (dup) { alert(`„${dup}" steht doppelt drin`); return; }
     setBusy(true);
-    try { await onGenerate(filtered); } finally { setBusy(false); }
+    try { await onGenerate(all, boards === 2 ? { boards: 2, split: b1.length } : {}); } finally { setBusy(false); }
   };
 
   // Pre-fill 5 random categories from the pool (re-rollable). Does NOT start
@@ -4731,7 +4797,7 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   const rollCategories = () => {
     const pool = [...JEO_CATEGORY_POOL];
     const picked = [];
-    while (picked.length < 5 && pool.length) {
+    while (picked.length < nCats && pool.length) {
       picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
     }
     setCats(picked);
@@ -4747,10 +4813,10 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
     if (avail.length === 0) avail = JEO_CATEGORY_POOL.filter(c => !used.includes(c.toLowerCase()));
     if (avail.length === 0) return;
     const pick = avail[Math.floor(Math.random() * avail.length)];
-    const next = [...cats]; while (next.length < 5) next.push('');
+    const next = [...cats]; while (next.length < nCats) next.push('');
     next[i] = pick;
     setCats(next);
-    onPatch({ categories: next.map(c => (c || '').trim()).filter(Boolean) });
+    onPatch({ categories: slotsOf(next) });
   };
 
   const toggleParticipant = (uid) => {
@@ -4762,17 +4828,33 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
 
   return (
     <div>
+      <label className="ww-label" style={{ marginTop: 0 }}>SPIELLÄNGE</label>
+      <div className="gg-seg">
+        <button type="button" className={boards === 1 ? 'on' : ''} onClick={() => setBoards(1)}>1 Board</button>
+        <button type="button" className={boards === 2 ? 'on' : ''} onClick={() => setBoards(2)}>2 Boards</button>
+      </div>
+      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 16 }}>
+        {boards === 2
+          ? 'Nach Board 1 (100–500) kommt Board 2 mit neuen Kategorien und doppelten Punkten (200–1000). Wer hinten liegt, wählt dort zuerst und kann aufholen.'
+          : 'Ein Board mit 5 Kategorien, 100–500 Punkte.'}
+      </p>
+
       <button className="ww-big-cta" onClick={rollCategories} disabled={busy} type="button" style={{ marginTop: 0 }}>
         <Dice5 size={20} /><span>🎲 ALLE NEU WÜRFELN</span>
       </button>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 16 }}>
-        Füllt 5 zufällige Kategorien vor — oder würfle einzelne mit dem 🎲 neben
+        Füllt {nCats} zufällige Kategorien vor — oder würfle einzelne mit dem 🎲 neben
         dem Feld. Danach anpassen und unten die Runde starten.
       </p>
 
-      <label className="ww-label">KATEGORIEN (5)</label>
-      {Array.from({ length: 5 }).map((_, i) => (
-        <div key={i} className="ww-jeo-cat-row" style={{ marginTop: i === 0 ? 0 : 6 }}>
+      {Array.from({ length: nCats }).map((_, i) => (
+        <div key={i}>
+        {(i === 0 || i === 5) && (
+          <label className="ww-label" style={{ marginTop: i ? 14 : 0 }}>
+            {boards === 1 ? 'KATEGORIEN (5)' : i === 0 ? 'BOARD 1 · 100–500' : 'BOARD 2 · 200–1000'}
+          </label>
+        )}
+        <div className="ww-jeo-cat-row" style={{ marginTop: i % 5 === 0 ? 0 : 6 }}>
           <input
             className="ww-input"
             placeholder={`Kategorie ${i + 1}`}
@@ -4784,6 +4866,7 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
           <button type="button" className="ww-jeo-cat-roll" onClick={() => rollOne(i)} title="Diese Kategorie neu würfeln" aria-label="Neu würfeln">
             <Dice5 size={16} />
           </button>
+        </div>
         </div>
       ))}
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>

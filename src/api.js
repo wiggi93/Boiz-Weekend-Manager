@@ -363,7 +363,7 @@ export async function replaceJeopardyQuestion(eventId, { category, level, exclud
 // came from the question catalog (the round is already saved), otherwise
 // { pending: true } — the server generates in the background and the
 // progress shows up on jeopardy.gen via realtime.
-export async function startJeopardyRound(eventId, { categories, aiCategories, flagQuestions = [], surprise = false }) {
+export async function startJeopardyRound(eventId, { categories, aiCategories, flagQuestions = [], surprise = false, boards = 1, split = 0 }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 30000);
   let res;
@@ -371,7 +371,7 @@ export async function startJeopardyRound(eventId, { categories, aiCategories, fl
     res = await fetch(`${PB_URL}/api/jeopardy/start-round`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
-      body: JSON.stringify({ eventId, categories, aiCategories, flagQuestions: JSON.stringify(flagQuestions), surprise, wait: false }),
+      body: JSON.stringify({ eventId, categories, aiCategories, flagQuestions: JSON.stringify(flagQuestions), surprise, wait: false, boards, split }),
       signal: ctrl.signal,
     });
   } catch (_) {
