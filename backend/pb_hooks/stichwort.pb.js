@@ -3,7 +3,7 @@
 // "Stichwort" — POST /api/sw/action { eventId, action, ... }. Logic and
 // per-action permissions in sw_lib.js (require()d inside the handler, JSVM
 // scope isolation).
-//   host:      startGame{teams, turnsPerTeam} | skip | finishGame |
+//   host:      startGame{teams, turnsPerTeam (= turn limit in co-op)} | skip | finishGame |
 //              deleteGame{gameId} | setPoints{pointsPerPosition}
 //   tippgeber: clue{word, n}
 //   team:      guess{word, turnId} | stop{turnId}

@@ -2854,9 +2854,9 @@ function StartView({
     }
     if (modules.includes('stichwort')) {
       const { game: g, turn: t, iTip, iGuess } = swTurnInfo(sw, me.id);
-      if (t && iTip && !t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Deine geheimen Ziele warten', go: ['stichwort'] });
+      if (t && iTip && !t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
       else if (t && iGuess && t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: `Stichwort: „${t.clue.word}" · ${t.clue.n}`, sub: 'Dein Team rät, tipp die Wörter an', go: ['stichwort'] });
-      else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'Stichwort läuft', sub: `Zug ${g.turns.length} von ${(g.teams || []).length * (g.turnsPerTeam || 5)}`, go: ['stichwort'] });
+      else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'Stichwort läuft', sub: `Zug ${g.turns.length}`, go: ['stichwort'] });
     }
     if (modules.includes('gleich_gedacht')) {
       const gs = Array.isArray(gg?.games) ? gg.games : [];
@@ -2967,7 +2967,7 @@ function GamesView({
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
     if (id === 'stichwort') {
       const { games: gs, game: g, turn: t } = swTurnInfo(sw, null);
-      if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Zug ${g.turns.length} von ${(g.teams || []).length * (g.turnsPerTeam || 5)}`;
+      if (g) return t?.clue ? `🔴 Zug ${g.turns.length} · „${t.clue.word}" · ${t.clue.n}` : `🔴 Partie läuft · Zug ${g.turns.length}`;
       const n = gs.filter(x => x.finishedAt).length;
       return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Ein Wort, mehrere Treffer';
     }
@@ -7293,14 +7293,14 @@ function GgPointsSettings({ gg, onClose, onSave, title = 'Gleich gedacht · Punk
 }
 
 // ============================================================
-// Stichwort — word-clue team game (own design). Each turn the clue giver
-// gets 3 secret targets + 1 trap from the shared board, gives one word + a
-// number, the team guesses. All writes go through /api/sw/action (hooks);
-// the secret is readable only by the clue giver (sw_secrets).
+// Stichwort — word-clue team game. Fixed board of 25 words with a secret
+// key (team / neutral / trap); every team has one clue giver per Partie who
+// sees the key, gives one word + a number, the team covers words. A team
+// wins when all its words are covered. All writes via /api/sw/action
+// (hooks); the key is readable only by the clue givers (sw_secrets).
 // ============================================================
 
-const swPlaceOf = (scores, teamId) => 1 + Object.values(scores || {}).filter(v => v > ((scores || {})[teamId] || 0)).length;
-
+// Leaderboard points per finished Partie (team place → pointsPerPosition).
 function swPointsBreakdown(userId, sw) {
   const out = [];
   if (!sw) return out;
@@ -7309,11 +7309,17 @@ function swPointsBreakdown(userId, sw) {
     if (!g?.finishedAt || (g.teams || []).length < 2) return; // one team = co-op
     const team = (g.teams || []).find(t => (t.members || []).includes(userId));
     if (!team) return;
-    const place = swPlaceOf(g.scores, team.id);
-    out.push({ gameNo: gi + 1, place, score: (g.scores || {})[team.id] || 0, pts: Number(pts[place - 1]) || 0 });
+    let place;
+    if (g.result?.places) place = g.result.places[team.id];
+    else { const s = g.scores || {}; place = 1 + Object.values(s).filter(v => v > (s[team.id] || 0)).length; } // v1 Partien
+    if (!place) return;
+    out.push({ gameNo: gi + 1, place, score: g.result ? swRemaining(g, team.id) : ((g.scores || {})[team.id] || 0), pts: Number(pts[place - 1]) || 0, v2: !!g.result });
   });
   return out;
 }
+
+const swRemaining = (game, teamId) =>
+  ((game?.counts || {})[teamId] || 0) - Object.values(game?.revealed || {}).filter(o => o === teamId).length;
 
 function swTurnInfo(sw, meId) {
   const games = Array.isArray(sw?.games) ? sw.games : [];
@@ -7329,6 +7335,33 @@ function swTurnInfo(sw, meId) {
   };
 }
 
+function SwBoard({ game, keyMap, colorOf, canGuess, sel, onSel, busy, showAll }) {
+  const revealed = game.revealed || {};
+  return (
+    <div className="sw-board">
+      {(game.board || []).map(w => {
+        const owner = revealed[w] || (showAll || keyMap ? (keyMap || game.key || {})[w] : null);
+        const covered = !!revealed[w];
+        const style = owner && owner !== 'neutral' && owner !== 'trap' ? { '--sw-c': colorOf(owner) } : undefined;
+        const cls = [
+          'sw-tile',
+          covered ? 'covered' : '',
+          owner ? `own-${owner === 'neutral' || owner === 'trap' ? owner : 'team'}` : '',
+          !covered && owner ? 'peek' : '',
+          sel === w ? 'sel' : '',
+          canGuess && !covered ? 'can' : '',
+        ].join(' ');
+        return (
+          <button key={w} className={cls} style={style} disabled={!canGuess || covered || busy} onClick={() => onSel?.(w)}>
+            <span>{w}</span>
+            {covered && owner === 'trap' && <i>💥</i>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   const usersById = useMemo(() => {
     const m = {};
@@ -7341,10 +7374,12 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   const { games, game, turn, team, iTip, iGuess } = swTurnInfo(sw, me.id);
   const finished = games.filter(g => g.finishedAt);
   const lastGame = games[games.length - 1];
-  const teamColor = (id) => {
-    const i = (game?.teams || []).findIndex(t => t.id === id);
+  const colorFor = (g) => (id) => {
+    const i = (g?.teams || []).findIndex(t => t.id === id);
     return ENTRANT_PALETTE[(i < 0 ? 0 : i) % ENTRANT_PALETTE.length];
   };
+  const teamColor = colorFor(game);
+  const teamName = (g, id) => (g?.teams || []).find(t => t.id === id)?.name || '';
 
   const [busy, setBusy] = useState(false);
   const act = async (action, args = {}, okMsg) => {
@@ -7360,15 +7395,17 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
     } finally { setBusy(false); }
   };
 
-  // The clue giver's secret for the current turn.
-  const [secret, setSecret] = useState(null);
+  // Clue givers see the key of the running Partie all the time.
+  const myTeam = game ? (game.teams || []).find(t => (t.members || []).includes(me.id)) : null;
+  const iAmTipper = !!myTeam && myTeam.tipper === me.id;
+  const [keyMap, setKeyMap] = useState(null);
   useEffect(() => {
-    setSecret(null);
-    if (!turn || !iTip) return;
+    setKeyMap(null);
+    if (!game || game.v !== 2 || !iAmTipper) return;
     let alive = true;
-    getMySwSecret(turn.id).then(r => { if (alive) setSecret(r); });
+    getMySwSecret(game.id).then(r => { if (alive && r?.key) setKeyMap(r.key); });
     return () => { alive = false; };
-  }, [turn?.id, iTip]);
+  }, [game?.id, iAmTipper]);
 
   const [clue, setClue] = useState('');
   const [num, setNum] = useState(2);
@@ -7376,9 +7413,21 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   useEffect(() => { setSel(null); setClue(''); setNum(2); }, [turn?.id]);
   useEffect(() => { setSel(null); }, [turn?.guesses?.length]);
 
-  const [tpt, setTpt] = useState(5);
+  const [limit, setLimit] = useState(8);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
+  const [showBoard, setShowBoard] = useState(null);
+
+  const resultLine = (g) => {
+    const r = g.result;
+    if (!r) return null;
+    if ((g.teams || []).length === 1) {
+      return r.won ? `🎉 Geschafft in ${r.turns} ${r.turns === 1 ? 'Zug' : 'Zügen'}`
+        : r.reason === 'trap' ? '💥 In die Falle getappt' : r.reason === 'limit' ? '⌛ Zuglimit erreicht' : 'Abgebrochen';
+    }
+    if (r.winner) return `🏆 ${teamName(g, r.winner)} gewinnt${r.reason === 'trap' ? ' (die anderen sind in die Falle getappt)' : ''}`;
+    return 'Vom Host beendet';
+  };
 
   // ---------- setup + history ----------
   if (!game) {
@@ -7386,21 +7435,24 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
       <div className="gg">
         <div className="gg-rules">
           <b>So geht's</b>
-          <span>Auf dem Brett liegen 20 Wörter. Wer dran ist, bekommt geheim <b>3 Ziele</b> und <b>1 Falle</b> gezeigt und gibt <b>ein Wort plus eine Zahl</b> als Hinweis (z. B. „Strand · 2"). Das Team tippt Wörter an: jedes Ziel +1, alle 3 bei einer 3 nochmal +1. Ein falsches Wort beendet den Zug, die Falle kostet 2 Punkte. Gefundene Wörter werden ersetzt, wer Hinweise gibt, wechselt jeden Zug.</span>
+          <span>25 Wörter liegen aus. Jedes Team hat eigene Wörter, dazu gibt es neutrale Wörter und eine <b>Falle</b>. Nur die Tippgeber sehen, was wem gehört. Der Tippgeber gibt <b>ein Wort plus eine Zahl</b> als Hinweis, sein Team tippt bis zu Zahl+1 Wörter an. Eigenes Wort: abgedeckt, weiter. Fremdes oder neutrales Wort: Zug vorbei. Falle: sofort verloren. Wer zuerst alle eigenen Wörter abgedeckt hat, gewinnt.</span>
         </div>
         {admin ? (
           <>
+            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
+              soloHint={`Ein Team: Einer gibt die Hinweise, die anderen raten. 9 Wörter, 2 Fallen, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
+              onStart={(teams) => {
+                if (teams.length > 4) { toast('Höchstens 4 Teams'); return; }
+                act('startGame', { teams, turnsPerTeam: limit }, 'Partie gestartet 🗝️');
+              }} />
             <div className="gg-card">
-              <div className="gg-card-head"><b>Züge pro Team</b></div>
+              <div className="gg-card-head"><b>Zuglimit im Ein-Team-Modus</b></div>
               <div className="gg-team-btns">
-                {[3, 4, 5, 6, 8, 10].map(n => (
-                  <button key={n} className={`ww-mini-btn ${tpt === n ? 'green' : ''}`} onClick={() => setTpt(n)}>{n}</button>
+                {[5, 6, 7, 8, 10, 12].map(n => (
+                  <button key={n} className={`ww-mini-btn ${limit === n ? 'green' : ''}`} onClick={() => setLimit(n)}>{n} Züge</button>
                 ))}
               </div>
             </div>
-            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
-              soloHint="Ein Team: Ihr spielt zusammen, gebt euch abwechselnd Hinweise und jagt euren Rekord. Gibt keine Leaderboard-Punkte, ideal zu zweit."
-              onStart={(teams) => act('startGame', { teams, turnsPerTeam: tpt }, 'Partie gestartet 🗝️')} />
           </>
         ) : (
           <div className="ab-empty"><div className="ab-empty-emoji">🗝️</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
@@ -7410,7 +7462,12 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
             <div className="gg-section">Gespielte Partien</div>
             {finished.slice().reverse().map(g => {
               const gi = games.indexOf(g);
-              const ranked = (g.teams || []).slice().sort((a, b) => ((g.scores || {})[b.id] || 0) - ((g.scores || {})[a.id] || 0));
+              const v2 = !!g.result;
+              const places = g.result?.places || {};
+              const ranked = (g.teams || []).slice().sort((a, b) => v2
+                ? (places[a.id] || 9) - (places[b.id] || 9)
+                : ((g.scores || {})[b.id] || 0) - ((g.scores || {})[a.id] || 0));
+              const col = colorFor(g);
               return (
                 <div key={g.id} className="gg-card">
                   <div className="gg-card-head">
@@ -7418,15 +7475,18 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
                     <span>{(g.turns || []).length} Züge</span>
                     {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${gi + 1} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
                   </div>
-                  {ranked.length === 1 && <div className="gg-hint">Zusammen gespielt: {(g.scores || {})[ranked[0].id] || 0} Punkte in {(g.turns || []).length} Zügen</div>}
-                  {ranked.map(t => (
+                  {v2 && <div className="gg-hint" style={{ color: 'var(--text)' }}>{resultLine(g)}</div>}
+                  {ranked.length > 1 && ranked.map(t => (
                     <div key={t.id} className="gg-score-row">
-                      <span className="gg-place">{swPlaceOf(g.scores, t.id)}.</span>
-                      <span className="gg-team-name">{t.name}</span>
+                      <span className="gg-place">{v2 ? places[t.id] : ''}.</span>
+                      <span className="gg-team-name" style={{ color: col(t.id) }}>{t.name}</span>
                       <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
-                      <b>{(g.scores || {})[t.id] || 0}</b>
+                      <b>{v2 ? ((g.out || []).includes(t.id) ? '💥' : `noch ${swRemaining(g, t.id)}`) : (g.scores || {})[t.id] || 0}</b>
                     </div>
                   ))}
+                  {v2 && g.key && (showBoard === g.id
+                    ? <><SwBoard game={g} colorOf={col} showAll /><button className="gg-link" onClick={() => setShowBoard(null)}>Brett ausblenden</button></>
+                    : <button className="gg-link" style={{ alignSelf: 'flex-start' }} onClick={() => setShowBoard(g.id)}>Aufgedecktes Brett zeigen</button>)}
                 </div>
               );
             })}
@@ -7438,75 +7498,66 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
     );
   }
 
+  // ---------- Partie from the first version ----------
+  if (game.v !== 2) {
+    return (
+      <div className="gg">
+        <div className="ab-empty"><div className="ab-empty-emoji">🗝️</div><h3>Alte Partie</h3><p>Diese Partie stammt noch aus der ersten Version mit wechselndem Brett.{admin ? ' Beende sie und starte eine neue.' : ' Der Host muss sie beenden.'}</p></div>
+        {admin && <button className="ww-big-cta" disabled={busy} onClick={() => act('finishGame', {}, 'Partie beendet')}><span>Alte Partie beenden</span></button>}
+      </div>
+    );
+  }
+
   // ---------- running ----------
-  const total = (game.teams || []).length * (game.turnsPerTeam || 5);
+  const coop = (game.teams || []).length === 1;
   const turns = game.turns || [];
   const ended = turns.filter(t => t.endedAt);
   const lastEnded = ended[ended.length - 1];
-  const guessed = {};
-  for (const g of (turn?.guesses || [])) guessed[g.w] = g.res;
-  const hits = (turn?.guesses || []).filter(g => g.res === 'hit').length;
-  const targets = secret?.targets || [];
+  const left = team ? swRemaining(game, team.id) : 0;
   const canGuess = iGuess && !!turn?.clue;
-
-  const turnLine = (t) => {
-    const tm = (game.teams || []).find(x => x.id === t.team);
-    return `${tm?.name || ''} · ${em(t.tipper)} ${nm(t.tipper)}`;
-  };
+  const maxN = Math.min(9, Math.max(1, left));
+  const ownerLabel = (o) => o === 'neutral' ? 'neutral' : o === 'trap' ? 'Falle' : teamName(game, o);
 
   return (
     <div className="gg">
       <div className="gg-scoreboard">
         {(game.teams || []).map(t => (
-          <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''}`} style={{ borderColor: teamColor(t.id) }}>
+          <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''} ${(game.out || []).includes(t.id) ? 'sw-out' : ''}`} style={{ borderColor: teamColor(t.id) }}>
             <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{t.name}{turn?.team === t.id ? ' · am Zug' : ''}</span>
-            <span className="gg-sb-pts">{(game.scores || {})[t.id] || 0}</span>
-            <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+            <span className="gg-sb-pts">{(game.out || []).includes(t.id) ? '💥' : swRemaining(game, t.id)}<small> {coop ? `übrig · Zug ${turns.length}/${game.turnLimit}` : 'übrig'}</small></span>
+            <span className="sw-tipper">🗝️ {nm(t.tipper)}</span>
           </div>
         ))}
       </div>
 
       {lastEnded && (
         <div className="sw-last">
-          <span className="sw-last-head">Letzter Zug · {turnLine(lastEnded)}</span>
+          <span className="sw-last-head">Letzter Zug · {teamName(game, lastEnded.team)}</span>
           <span>
-            {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n} → </> : 'übersprungen → '}
-            <b className={lastEnded.pts > 0 ? 'gg-plus' : lastEnded.pts < 0 ? 'sw-minus' : ''}>{lastEnded.pts > 0 ? '+' : ''}{lastEnded.pts}</b>
-            {lastEnded.end === 'trap' ? ' 💥 Falle!' : ''}
+            {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n}</> : 'übersprungen'}
+            {(lastEnded.guesses || []).length > 0 && ' → '}
+            {(lastEnded.guesses || []).map(g => (
+              <i key={g.w} className={`sw-res ${g.res === lastEnded.team ? 'ok' : g.res === 'trap' ? 'trap' : 'bad'}`}>{g.w}{g.res !== lastEnded.team ? ` (${ownerLabel(g.res)})` : ''}</i>
+            ))}
           </span>
-          {lastEnded.revealed && (
-            <span className="sw-last-words">
-              Ziele: {(lastEnded.revealed.targets || []).map(w => {
-                const g = (lastEnded.guesses || []).find(x => x.w === w);
-                return <i key={w} className={g ? 'found' : ''}>{w}</i>;
-              })} · Falle: <i className="trap">{lastEnded.revealed.trap}</i>
-            </span>
-          )}
         </div>
       )}
 
       {turn && (
         <div className="gg-card gg-live">
-          <div className="gg-round-no">Zug {turns.length} von {total} · {turnLine(turn)}</div>
+          <div className="gg-round-no">{team?.name} · Hinweis von {em(turn.tipper)} {nm(turn.tipper)}</div>
           {!turn.clue ? (
             iTip ? (
-              <>
-                <div className="sw-secret">
-                  <span>Deine Ziele</span>
-                  <div className="sw-chips">{targets.map(w => <i key={w} className="sw-chip target">{w}</i>)}</div>
-                  <span>Finger weg von</span>
-                  <div className="sw-chips">{secret?.trap && <i className="sw-chip trap">{secret.trap}</i>}</div>
+              <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: Math.min(num, maxN) }); }}>
+                <div className="gg-hint">Deine Wörter sind farbig umrandet, rot ist die Falle. Noch {left} zu finden.</div>
+                <input className="ww-input" value={clue} onChange={e => setClue(e.target.value.replace(/\s/g, ''))} maxLength={30}
+                  placeholder="Ein Wort als Hinweis" autoCapitalize="sentences" autoComplete="off" />
+                <div className="sw-num">
+                  <span>Wie viele?</span>
+                  {Array.from({ length: maxN }, (_, i) => i + 1).map(n => <button type="button" key={n} className={Math.min(num, maxN) === n ? 'on' : ''} onClick={() => setNum(n)}>{n}</button>)}
                 </div>
-                <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: num }); }}>
-                  <input className="ww-input" value={clue} onChange={e => setClue(e.target.value.replace(/\s/g, ''))} maxLength={30}
-                    placeholder="Ein Wort als Hinweis" autoCapitalize="sentences" autoComplete="off" />
-                  <div className="sw-num">
-                    <span>Wie viele Wörter?</span>
-                    {[1, 2, 3].map(n => <button type="button" key={n} className={num === n ? 'on' : ''} onClick={() => setNum(n)}>{n}</button>)}
-                  </div>
-                  <button className="ww-big-cta" type="submit" disabled={!clue.trim() || busy}><span>Hinweis geben</span></button>
-                </form>
-              </>
+                <button className="ww-big-cta" type="submit" disabled={!clue.trim() || busy}><span>Hinweis geben</span></button>
+              </form>
             ) : (
               <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.tipper)} überlegt sich einen Hinweis …</div>
             )
@@ -7514,51 +7565,37 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
             <>
               <div className="gg-category">„{turn.clue.word}" · {turn.clue.n}</div>
               <div className="gg-hint">
-                {hits}/{turn.clue.n} gefunden
+                {turn.guesses.length}/{turn.clue.n + 1} getippt
                 {iGuess ? ' · Wort antippen, dann bestätigen.' : iTip ? ' · Dein Team rät, du darfst nichts sagen 🤐' : ` · ${team?.name} rät.`}
               </div>
               {iGuess && turn.guesses.length > 0 && (
-                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id })}>Aufhören und Punkte sichern</button>
+                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id })}>Zug beenden</button>
               )}
             </>
           )}
         </div>
       )}
 
-      <div className="sw-board">
-        {game.board.map(w => {
-          const res = guessed[w];
-          const cls = [
-            'sw-tile',
-            res || '',
-            iTip && targets.includes(w) && !res ? 'target' : '',
-            iTip && secret?.trap === w && !res ? 'trap-mark' : '',
-            sel === w ? 'sel' : '',
-            canGuess && !res ? 'can' : '',
-          ].join(' ');
-          return (
-            <button key={w} className={cls} disabled={!canGuess || !!res || busy} onClick={() => setSel(s => (s === w ? null : w))}>
-              {w}
-            </button>
-          );
-        })}
-      </div>
+      <SwBoard game={game} keyMap={iAmTipper ? keyMap : null} colorOf={teamColor} canGuess={canGuess} sel={sel}
+        onSel={(w) => setSel(s => (s === w ? null : w))} busy={busy} />
       {canGuess && sel && (
         <div className="sw-confirm">
           <button className="ww-big-cta" disabled={busy} onClick={async () => {
             const r = await act('guess', { word: sel, turnId: turn.id });
-            if (r?.res === 'hit') toast('✅ Treffer!');
-            else if (r?.res === 'trap') toast('💥 Falle! −2');
-            else if (r?.res === 'miss') toast('❌ Daneben, Zug vorbei');
-          }}><span>„{sel}" raten</span></button>
+            if (!r?.res) return;
+            if (r.res === team.id) toast('✅ Treffer!');
+            else if (r.res === 'trap') toast('💥 Falle!');
+            else if (r.res === 'neutral') toast('😐 Neutral, Zug vorbei');
+            else toast(`❌ Gehört ${teamName(game, r.res)}, Zug vorbei`);
+          }}><span>„{sel}" tippen</span></button>
           <button className="gg-link" onClick={() => setSel(null)}>Abbrechen</button>
         </div>
       )}
 
       {admin && (
         <div className="gg-host-row">
-          {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen? Er zählt 0 Punkte.')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
-          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(ended.length ? ((game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie jetzt beenden? Der offene Zug zählt nicht, die Teams bekommen ihre Leaderboard-Punkte.') : 'Partie ohne fertigen Zug verwerfen?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+          {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach übrigen Wörtern, das gibt Leaderboard-Punkte.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
 
@@ -7568,8 +7605,8 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           {showTurns && ended.slice().reverse().map(t => (
             <div key={t.id} className="gg-past sw-past">
               <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{turns.indexOf(t) + 1}</span>
-              <span className="gg-past-cat">{em(t.tipper)} {t.clue ? `„${t.clue.word}" · ${t.clue.n}` : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === 'hit' ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
-              <span className="gg-past-pts">{t.pts > 0 ? '+' : ''}{t.pts}</span>
+              <span className="gg-past-cat">{t.clue ? `„${t.clue.word}" · ${t.clue.n}` : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === t.team ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
+              <span className="gg-past-pts">{(t.guesses || []).filter(g => g.res === t.team).length}</span>
             </div>
           ))}
         </>
@@ -7698,7 +7735,7 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
           <div className="ww-detail-section">
             <div className="ww-detail-section-head">🗝️ STICHWORT</div>
             {swBreakdown.map(x => (
-              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place} (${x.score} Spielpunkte)`} pts={x.pts} />
+              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.v2 ? (x.place === 1 ? ' 🏆' : ` (noch ${x.score} Wörter)`) : ` (${x.score} Spielpunkte)`}`} pts={x.pts} />
             ))}
             <DetailRow label="Summe" pts={swPts} bold />
           </div>
