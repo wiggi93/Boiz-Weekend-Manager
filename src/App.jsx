@@ -7239,68 +7239,111 @@ function GgRoundResult({ round, no, teams, admin, nm, em, busy, act, onCollapse 
   );
 }
 
-function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloHint }) {
+// Team setup for the team games. Shows a ready split right away (last
+// Partie → "Teams auslosen" tool → automatic), the team count is a segmented
+// control that always shows the current choice, and players are moved by
+// tapping them and then the team they should go to. With 2–3 people the
+// default is "Zusammen" (one team, co-op).
+function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloHint, maxTeams: maxAllowed = 6 }) {
   const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
+  const label = (i) => `Team ${String.fromCharCode(65 + i)}`;
+  const deal = (ids, n) => {
+    const a = [...ids];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    const t = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: n === 1 ? 'Wir' : label(i), members: [] }));
+    a.forEach((id, i) => t[i % n].members.push(id));
+    return t;
+  };
+  const maxTeams = Math.max(1, Math.min(maxAllowed, Math.floor(memberIds.length / 2)));
   const initial = () => {
+    if (!memberIds.length) return [];
+    const keep = (list) => list.map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) })).filter(t => t.members.length);
+    if (lastGame?.teams?.length) {
+      const t = keep(lastGame.teams);
+      if (t.length && t.length <= maxTeams) return t;
+    }
     const split = event?.tools?.team_split?.teams;
-    if (lastGame?.teams?.length) return lastGame.teams.map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) }));
-    if (Array.isArray(split) && split.length) return split.map((ids, i) => ({ id: `t${i + 1}`, name: `Team ${String.fromCharCode(65 + i)}`, members: ids.filter(u => memberIds.includes(u)) }));
-    return [];
+    if (Array.isArray(split) && split.length && split.length <= maxTeams) {
+      const t = keep(split.map((ids, i) => ({ id: `t${i + 1}`, name: label(i), members: ids })));
+      if (t.length) return t;
+    }
+    return deal(memberIds, memberIds.length >= 4 ? 2 : 1);
   };
   const [teams, setTeams] = useState(initial);
-  const shuffle = (n) => {
-    const ids = [...memberIds];
-    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    const t = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: `Team ${String.fromCharCode(65 + i)}`, members: [] }));
-    ids.forEach((id, i) => t[i % n].members.push(id));
-    setTeams(t);
-  };
-  // Tap a player: next team, after the last team → sits out.
-  const cycle = (uid) => {
-    if (!teams.length) return;
-    const cur = teams.findIndex(t => t.members.includes(uid));
-    const next = cur + 1 >= teams.length ? -1 : cur + 1;
-    setTeams(teams.map((t, i) => ({ ...t, members: t.members.filter(x => x !== uid).concat(i === next ? [uid] : []) })));
-  };
+  const [picked, setPicked] = useState(null);
+  // Members arrive after the first render → build the default split then.
+  useEffect(() => { if (!teams.length && memberIds.length) setTeams(initial()); }, [memberIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const teamOf = (uid) => teams.findIndex(t => t.members.includes(uid));
-  const maxTeams = Math.max(1, Math.floor(memberIds.length / 2));
-  const tooSmall = teams.some(t => t.members.length === 1);
-  const ready = teams.filter(t => t.members.length > 0).length >= 1 && !tooSmall;
+  const out = memberIds.filter(u => teamOf(u) < 0);
+  const moveTo = (ti) => {
+    if (!picked) return;
+    setTeams(teams.map((t, i) => ({ ...t, members: t.members.filter(x => x !== picked).concat(i === ti ? [picked] : []) })));
+    setPicked(null);
+  };
+  const setCount = (n) => { setTeams(deal(memberIds, n)); setPicked(null); };
+
+  const problem = memberIds.length < 2 ? 'Für ein Spiel braucht es mindestens 2 Leute im Event.'
+    : teams.find(t => t.members.length === 0) ? `${teams.find(t => t.members.length === 0).name} ist leer.`
+    : teams.find(t => t.members.length === 1) ? `${teams.find(t => t.members.length === 1).name} braucht noch mindestens eine Person.`
+    : '';
+
+  const person = (uid, color) => (
+    <button key={uid} className={`gg-setup-person ${picked === uid ? 'picked' : ''}`} style={{ borderColor: color }}
+      onClick={(e) => { e.stopPropagation(); setPicked(p => (p === uid ? null : uid)); }}>
+      {usersById[uid]?.emoji || '🍺'} {usersById[uid]?.displayName || '?'}
+    </button>
+  );
+
   return (
     <div className="gg-card">
-      <div className="gg-card-head"><b>Teams</b></div>
-      <div className="gg-team-btns">
-        <button className="ww-mini-btn" onClick={() => shuffle(1)}>👥 Ein Team</button>
-        {Array.from({ length: Math.max(0, Math.min(maxTeams, 6) - 1) }, (_, i) => i + 2).map(n => (
-          <button key={n} className="ww-mini-btn" onClick={() => shuffle(n)}>🎲 {n} Teams</button>
+      <div className="gg-card-head"><b>Teams</b>{maxTeams > 1 && <button className="gg-link" onClick={() => setCount(teams.length || 1)}>🎲 Neu mischen</button>}</div>
+      <div className="gg-seg">
+        {Array.from({ length: maxTeams }, (_, i) => i + 1).map(n => (
+          <button key={n} className={teams.length === n ? 'on' : ''} onClick={() => setCount(n)}>
+            {n === 1 ? '👥 Zusammen' : `${n} Teams`}
+          </button>
         ))}
       </div>
-      {teams.length > 0 ? (
-        <>
-          <div className="gg-setup-list">
-            {memberIds.map(uid => {
-              const ti = teamOf(uid);
-              const color = ti >= 0 ? ENTRANT_PALETTE[ti % ENTRANT_PALETTE.length] : 'var(--muted-2)';
-              return (
-                <button key={uid} className={`gg-setup-person ${ti < 0 ? 'out' : ''}`} onClick={() => cycle(uid)} style={{ borderColor: color }}>
-                  <span>{usersById[uid]?.emoji || '🍺'} {usersById[uid]?.displayName || '?'}</span>
-                  <span className="gg-setup-team" style={{ color }}>{ti >= 0 ? teams[ti].name : 'setzt aus'}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="gg-hint">
-            {teams.length === 1
-              ? soloHint || 'Ein Team: Ihr spielt zusammen und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.'
-              : 'Antippen wechselt das Team. Jedes Team braucht mindestens 2 Leute.'}
-          </div>
-          <button className="ww-big-cta" disabled={!ready || busy} onClick={() => onStart(teams.filter(t => t.members.length))}>
-            <span>Partie starten</span>
-          </button>
-        </>
-      ) : (
-        <div className="gg-hint">Würfel die Teams aus (oder alle in ein Team, z. B. zu zweit). Danach kannst du einzelne Leute umsetzen.</div>
+      {maxTeams === 1 && memberIds.length >= 2 && (
+        <div className="gg-hint">Ihr seid {memberIds.length === 2 ? 'zu zweit' : 'zu dritt'}, also spielt ihr zusammen als ein Team. Für Teams gegeneinander braucht es mindestens 4 Leute.</div>
       )}
+
+      {teams.map((t, i) => {
+        const color = ENTRANT_PALETTE[i % ENTRANT_PALETTE.length];
+        const target = !!picked && teamOf(picked) !== i;
+        return (
+          <div key={t.id} className={`gg-setup-team-box ${target ? 'target' : ''}`} style={{ borderColor: color }} onClick={() => target && moveTo(i)}>
+            <div className="gg-setup-team-head" style={{ color }}>
+              <span>{t.name}</span>
+              <small>{target ? '↓ hierher' : `${t.members.length} ${t.members.length === 1 ? 'Person' : 'Leute'}`}</small>
+            </div>
+            <div className="gg-setup-people">
+              {t.members.map(uid => person(uid, color))}
+              {!t.members.length && <span className="gg-setup-empty">noch niemand</span>}
+            </div>
+          </div>
+        );
+      })}
+      {(out.length > 0 || (picked && teamOf(picked) >= 0)) && (
+        <div className={`gg-setup-team-box out ${picked && teamOf(picked) >= 0 ? 'target' : ''}`} onClick={() => picked && teamOf(picked) >= 0 && moveTo(-1)}>
+          <div className="gg-setup-team-head"><span>Setzt aus</span>{picked && teamOf(picked) >= 0 && <small>↓ hierher</small>}</div>
+          <div className="gg-setup-people">
+            {out.map(uid => person(uid, 'var(--border)'))}
+            {!out.length && <span className="gg-setup-empty">niemand</span>}
+          </div>
+        </div>
+      )}
+
+      <div className="gg-hint">
+        {picked ? `${usersById[picked]?.displayName || '?'} ausgewählt: tipp auf das Team, in das ${usersById[picked]?.displayName || 'die Person'} soll.`
+          : problem ? <span className="gg-setup-problem">⚠️ {problem}</span>
+          : teams.length === 1 ? (soloHint || 'Zusammen: Ihr spielt als ein Team und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.')
+          : 'Zum Umsetzen: erst die Person antippen, dann das Team.'}
+      </div>
+      <button className="ww-big-cta" disabled={!!problem || !teams.length || busy} onClick={() => onStart(teams.filter(t => t.members.length))}>
+        <span>Partie starten</span>
+      </button>
     </div>
   );
 }
@@ -7470,8 +7513,8 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
         </div>
         {admin ? (
           <>
-            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
-              soloHint={`Ein Team: Einer gibt die Hinweise, die anderen raten. 9 Wörter, 2 Fallen, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
+            <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy} maxTeams={4}
+              soloHint={`Zusammen: Einer gibt die Hinweise, die anderen raten. 9 Wörter, 2 Fallen, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
               onStart={(teams) => {
                 if (teams.length > 4) { toast('Höchstens 4 Teams'); return; }
                 act('startGame', { teams, turnsPerTeam: limit, local }, 'Partie gestartet 🗝️');
@@ -7995,7 +8038,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
-              soloHint="Ein Team: Ihr spielt gemeinsam und sammelt Punkte, z. B. zu zweit. Gibt keine Leaderboard-Punkte."
+              soloHint="Zusammen: Ihr spielt gemeinsam und sammelt Punkte, z. B. zu zweit. Gibt keine Leaderboard-Punkte."
               onStart={(teams) => {
                 if (!modes.length) { toast('Mindestens eine Spielart wählen'); return; }
                 act('startGame', { teams, modes, seconds, target, open }, 'Partie gestartet 🎪');
