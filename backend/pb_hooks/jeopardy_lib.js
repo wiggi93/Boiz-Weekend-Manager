@@ -500,15 +500,23 @@ function startRound(app, o) {
 
   let categories = o.categories.slice();
   let aiCats = o.aiCategories.slice();
+  const boards = o.boards === 2 ? 2 : 1;
+  let split = boards === 2 ? Math.round(Number(o.split) || 0) : 0;
   if (o.surprise) {
     const recent = {};
     const rounds = parseArr(o.jrec, "rounds");
     for (const r of rounds.slice(-3)) for (const c of ((r && r.categories) || [])) recent[catKey(c)] = true;
-    categories = shuffle(SURPRISE_CATS.filter(c => !recent[catKey(c)])).slice(0, 5);
+    let pool = SURPRISE_CATS.filter(c => !recent[catKey(c)]);
+    if (pool.length < 5 * boards) pool = SURPRISE_CATS.slice();
+    categories = shuffle(pool).slice(0, 5 * boards);
     aiCats = categories.slice();
+    if (boards === 2) split = 5;
   }
   if (!categories.length) return { error: "mindestens eine Kategorie", status: 400 };
-  if (categories.length > 8) return { error: "höchstens 8 Kategorien", status: 400 };
+  if (categories.length > 8 * boards) return { error: `höchstens ${8 * boards} Kategorien`, status: 400 };
+  const keys = {};
+  for (const c of categories) { if (keys[catKey(c)]) return { error: `Kategorie „${c}" ist doppelt`, status: 400 }; keys[catKey(c)] = true; }
+  if (boards === 2 && (split < 1 || split >= categories.length)) return { error: "Für 2 Boards braucht jedes Board Kategorien.", status: 400 };
 
   const parts = {};
   for (const f of o.flagQuestions) {
@@ -532,7 +540,7 @@ function startRound(app, o) {
   const gen = {
     id: jobId, status: "running", startedAt: new Date().toISOString(), by: o.actor,
     categories, pending, poolServed, parts, errors: {}, people,
-    total: categories.length,
+    total: categories.length, boards, split,
   };
 
   let busy = false;
@@ -593,10 +601,15 @@ function assemble(app, jrecId, jobId) {
       return;
     }
 
+    // 2 boards: the first `split` categories form board 1 (100-500), the
+    // rest board 2 (doubled values).
+    const twoBoards = gen.boards === 2 && gen.split > 0 && gen.split < gen.categories.length;
     const questions = [];
-    for (const cat of gen.categories) {
+    for (let ci = 0; ci < gen.categories.length; ci++) {
+      const cat = gen.categories[ci];
       for (const q of (gen.parts[cat] || [])) {
         const base = { category: cat, level: Number(q.level) || 1, q: String(q.q || ""), a: String(q.a || ""), winnerUserId: null, revealed: false };
+        if (twoBoards) base.board = ci < gen.split ? 1 : 2;
         if (q.type === "flag") { base.type = "flag"; base.flagCode = String(q.flagCode || ""); }
         if (q.cid) base.cid = q.cid;
         questions.push(base);
@@ -614,9 +627,17 @@ function assemble(app, jrecId, jobId) {
       startedAt: new Date().toISOString(), finishedAt: null,
       categories: gen.categories, pickerOrder, pickerIdx: 0, questions,
     };
+    if (twoBoards) { round.boards = 2; round.board = 1; round.split = gen.split; }
     const rounds = parseArr(j, "rounds").concat([round]);
     j.set("rounds", rounds);
-    j.set("categories", gen.categories);
+    // Remembered for the settings drawer, which shows board 2 from slot 6 on.
+    let remember = gen.categories;
+    if (twoBoards && gen.split <= 5) {
+      remember = gen.categories.slice(0, gen.split);
+      while (remember.length < 5) remember.push("");
+      remember = remember.concat(gen.categories.slice(gen.split));
+    }
+    j.set("categories", remember);
     j.set("gen", null);
     tx.save(j);
     markSeen(tx, questions.map(q => q.cid).filter(Boolean), gen.people || []);

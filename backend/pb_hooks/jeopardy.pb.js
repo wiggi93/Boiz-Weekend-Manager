@@ -8,14 +8,15 @@
 // POST /api/jeopardy/start-round
 //   { eventId, categories:[ordered names], aiCategories:[subset to AI-gen],
 //     flagQuestions:"[...]" (JSON string, prebuilt offline), surprise:bool,
-//     wait:bool (default true) }
+//     wait:bool (default true), boards:1|2, split:n (2 boards: the first n
+//     categories are board 1, the rest board 2 with doubled values) }
 // Categories with enough unseen catalog questions are served instantly; the
 // rest are generated in parallel in the background (jeopardy.gen shows the
 // progress via realtime). wait=false returns 202 right away — the app does
 // that; wait=true (MCP) blocks until the round is there or ~2 min passed.
 routerAdd("POST", "/api/jeopardy/start-round", (e) => {
   const lib = require(`${__hooks}/jeopardy_lib.js`);
-  const data = new DynamicModel({ eventId: "", categories: [], aiCategories: [], flagQuestions: "", surprise: false, wait: true });
+  const data = new DynamicModel({ eventId: "", categories: [], aiCategories: [], flagQuestions: "", surprise: false, wait: true, boards: 0, split: 0 });
   e.bindBody(data);
   if (!data.eventId) return e.badRequestError("eventId required", null);
   const gate = lib.jeoAuthOk(e, data.eventId);
@@ -38,7 +39,7 @@ routerAdd("POST", "/api/jeopardy/start-round", (e) => {
     }));
 
   const r = lib.startRound(e.app, {
-    jrec, actor: gate.auth.id, surprise: !!data.surprise,
+    jrec, actor: gate.auth.id, surprise: !!data.surprise, boards: Number(data.boards) || 1, split: Number(data.split) || 0,
     categories: clean(data.categories), aiCategories: clean(data.aiCategories), flagQuestions,
   });
   if (r.error) return e.json(r.status || 400, { status: r.status || 400, message: r.error, data: {} });

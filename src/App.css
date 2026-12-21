@@ -3014,6 +3014,10 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
 }
 .gg-setup-person.picked { background: rgba(var(--accent-rgb), 0.25); box-shadow: 0 0 0 2px var(--amber); }
+.ww-jeo-board2-note {
+  margin: 6px 0 8px; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; text-align: center;
+  background: rgba(var(--accent-rgb), 0.14); border: 1px solid rgba(var(--accent-rgb), 0.35);
+}
 .gg-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); }
 .gg-seg button {
   flex: 1; padding: 9px 4px; border-radius: 9px; border: none; background: none; color: var(--muted);
