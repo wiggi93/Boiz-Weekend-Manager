@@ -3020,7 +3020,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 }
 .gg-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); }
 .gg-seg button {
-  flex: 1; padding: 9px 4px; border-radius: 9px; border: none; background: none; color: var(--muted);
+  flex: 1; min-width: 0; padding: 9px 2px; border-radius: 9px; border: none; background: none; color: var(--muted);
   font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
 .gg-seg button.on { background: var(--amber); color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
@@ -3096,6 +3096,9 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .sw-mode button b { font-size: 14px; }
 .sw-mode button span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
 .sw-mode button.on { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.16); }
+.sw-mode.col { grid-template-columns: 1fr; }
+.jeo-settings { display: flex; flex-direction: column; gap: 12px; }
+.jeo-settings .ww-jeo-cat-row + .ww-label, .jeo-settings .ww-label { margin-bottom: 0; }
 
 /* ============ Wortzirkus ============ */
 .wz-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }

@@ -142,10 +142,16 @@ const jeopardyRawScores = (round) => {
   return map;
 };
 
+// Teams a round is played with: its own snapshot (rounds since the snapshot
+// was added), else the current split.
+const jeoRoundTeams = (round, jeopardy) => (Array.isArray(round?.teams)
+  ? round.teams.filter(t => t && t.id && Array.isArray(t.members) && t.members.length)
+  : jeopardyTeams(jeopardy));
+
 // Per-player round scores. In team mode every team member shares the team total.
 const jeopardyRoundScores = (round, jeopardy) => {
   const raw = jeopardyRawScores(round);
-  const teams = jeopardyTeams(jeopardy);
+  const teams = jeoRoundTeams(round, jeopardy);
   if (teams.length === 0) return raw;
   const teamTotal = {};
   for (const [uid, s] of Object.entries(raw)) { const t = jeopardyTeamOf(teams, uid) || `solo-${uid}`; teamTotal[t] = (teamTotal[t] || 0) + s; }
@@ -167,10 +173,10 @@ const jeopardyRoundTeamScores = (round, teams) => {
 const computeJeopardyPoints = (userId, jeopardy) => {
   if (!jeopardy) return 0;
   const positionPts = Array.isArray(jeopardy.pointsPerPosition) ? jeopardy.pointsPerPosition : [];
-  const teams = jeopardyTeams(jeopardy);
   let total = 0;
   for (const r of jeopardy.rounds || []) {
     if (!r.finishedAt) continue;
+    const teams = jeoRoundTeams(r, jeopardy);
     if (teams.length > 0) {
       const myTeam = jeopardyTeamOf(teams, userId);
       if (!myTeam) continue;
@@ -3882,9 +3888,10 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   const participants = (jeopardy?.participants || []).map(uid => usersById[uid]).filter(Boolean);
   const positionPts = jeopardy?.pointsPerPosition || [];
   const hostPlays = !!jeopardy?.hostPlays;
-  const teams = jeopardyTeams(jeopardy);
+  // A running round plays with the teams it started with.
+  const teams = jeoRoundTeams(currentRound && !currentRound.finishedAt ? currentRound : null, jeopardy);
   const teamMode = teams.length > 0;
-  const teamById = useMemo(() => { const m = {}; for (const t of teams) m[t.id] = t; return m; }, [jeopardy?.teams]);
+  const teamById = useMemo(() => { const m = {}; for (const t of teams) m[t.id] = t; return m; }, [teams]);
   const myTeamId = teamMode ? jeopardyTeamOf(teams, me.id) : null;
   const remote = !!jeopardy?.remoteMode;
   const spicy = !!jeopardy?.spicyMode;
@@ -4173,7 +4180,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
             <div className="ww-jeo-board2-note">🔥 Board 2: alles zählt doppelt. Wer hinten lag, hat zuerst gewählt.</div>
           )}
 
-          {hostPlays && !currentRound.finishedAt && (currentPickerTeam || currentPicker) && (
+          {!currentRound.finishedAt && (currentPickerTeam || currentPicker) && (
             <div className={`ww-jeo-picker ${iAmPicker ? 'mine' : ''}`}>
               🎯 An der Reihe: <b>{currentPickerTeam
                 ? `👥 ${currentPickerTeam.name}`
@@ -4722,28 +4729,18 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
     if (jeopardy?.categories?.length) setCats(jeopardy.categories);
   }, [jeopardy?.id]);
 
-  const participants = jeopardy?.participants || [];
   const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
   const usersById = useMemo(() => { const m = {}; for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user; return m; }, [members]);
+  const playersProblem = jeoPlayersProblem(jeopardy, memberIds);
 
-  // --- Teams ---
-  const teams = jeopardy?.teams || [];
-  const teamMode = teams.length > 0;
-  const playerIds = participants.length ? participants : memberIds;
-  const shuffleTeams = (n) => {
-    const ids = [...playerIds];
-    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    const t = Array.from({ length: Math.max(2, n) }, (_, i) => ({ id: `t${i + 1}`, name: `Team ${i + 1}`, members: [] }));
-    ids.forEach((id, i) => t[i % t.length].members.push(id));
-    onPatch({ teams: t });
-  };
-  const clearTeams = () => onPatch({ teams: [] });
-  const cycleTeam = (uid) => {
-    if (teams.length === 0) return;
-    const cur = teams.findIndex(t => (t.members || []).includes(uid));
-    const next = (cur + 1) % teams.length;
-    onPatch({ teams: teams.map((t, i) => ({ ...t, members: (t.members || []).filter(x => x !== uid).concat(i === next ? [uid] : []) })) });
-  };
+  // Mode: on site (answer said aloud) or via phone (answer typed). Who sees
+  // the solution: the host as quizmaster, everyone but the one answering, or
+  // nobody until they reveal it for themselves.
+  const remote = !!jeopardy?.remoteMode;
+  const judge = jeopardy?.hideAnswers ? 'self' : (jeopardy?.hostPlays || remote) ? 'all' : 'host';
+  const setJudge = (v) => onPatch(v === 'host' ? { hostPlays: false, hideAnswers: false }
+    : v === 'all' ? { hostPlays: true, hideAnswers: false } : { hostPlays: true, hideAnswers: true });
+  const answerSeconds = Number(jeopardy?.answerSeconds) || 0;
 
   // 1 or 2 boards. With 2, slots 1–5 are board 1 and slots 6–10 board 2;
   // categories are saved by slot (empty slots stay "") so board 2 stays put.
@@ -4819,218 +4816,200 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
     onPatch({ categories: slotsOf(next) });
   };
 
-  const toggleParticipant = (uid) => {
-    const has = participants.includes(uid);
-    onPatch({ participants: has ? participants.filter(x => x !== uid) : [...participants, uid] });
-  };
-  const allParticipants = () => onPatch({ participants: memberIds });
-  const clearParticipants = () => onPatch({ participants: [] });
-
   return (
-    <div>
-      <label className="ww-label" style={{ marginTop: 0 }}>SPIELLÄNGE</label>
-      <div className="gg-seg">
-        <button type="button" className={boards === 1 ? 'on' : ''} onClick={() => setBoards(1)}>1 Board</button>
-        <button type="button" className={boards === 2 ? 'on' : ''} onClick={() => setBoards(2)}>2 Boards</button>
-      </div>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 16 }}>
-        {boards === 2
-          ? 'Nach Board 1 (100–500) kommt Board 2 mit neuen Kategorien und doppelten Punkten (200–1000). Wer hinten liegt, wählt dort zuerst und kann aufholen.'
-          : 'Ein Board mit 5 Kategorien, 100–500 Punkte.'}
-      </p>
-
-      <button className="ww-big-cta" onClick={rollCategories} disabled={busy} type="button" style={{ marginTop: 0 }}>
-        <Dice5 size={20} /><span>🎲 ALLE NEU WÜRFELN</span>
-      </button>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6, marginBottom: 16 }}>
-        Füllt {nCats} zufällige Kategorien vor — oder würfle einzelne mit dem 🎲 neben
-        dem Feld. Danach anpassen und unten die Runde starten.
-      </p>
-
-      {Array.from({ length: nCats }).map((_, i) => (
-        <div key={i}>
-        {(i === 0 || i === 5) && (
-          <label className="ww-label" style={{ marginTop: i ? 14 : 0 }}>
-            {boards === 1 ? 'KATEGORIEN (5)' : i === 0 ? 'BOARD 1 · 100–500' : 'BOARD 2 · 200–1000'}
-          </label>
-        )}
-        <div className="ww-jeo-cat-row" style={{ marginTop: i % 5 === 0 ? 0 : 6 }}>
-          <input
-            className="ww-input"
-            placeholder={`Kategorie ${i + 1}`}
-            value={cats[i] || ''}
-            onChange={(e) => updateCat(i, e.target.value)}
-            onBlur={saveCats}
-            maxLength={40}
-          />
-          <button type="button" className="ww-jeo-cat-roll" onClick={() => rollOne(i)} title="Diese Kategorie neu würfeln" aria-label="Neu würfeln">
-            <Dice5 size={16} />
-          </button>
+    <div className="jeo-settings">
+      <div className="gg-card">
+        <div className="gg-card-head"><b>Kategorien</b><button className="gg-link" onClick={rollCategories} disabled={busy}>🎲 Alle neu würfeln</button></div>
+        <div className="gg-seg">
+          <button type="button" className={boards === 1 ? 'on' : ''} onClick={() => setBoards(1)}>1 Board</button>
+          <button type="button" className={boards === 2 ? 'on' : ''} onClick={() => setBoards(2)}>2 Boards</button>
         </div>
+        <div className="gg-hint">
+          {boards === 2
+            ? 'Nach Board 1 (100–500) kommt Board 2 mit neuen Kategorien und doppelten Punkten (200–1000). Wer hinten liegt, wählt dort zuerst.'
+            : 'Ein Board mit 5 Kategorien, 100–500 Punkte.'}
         </div>
-      ))}
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        💡 Tipp: Kategorie <b>„Flaggen"</b> eintippen → zeigt offline Flaggen-Bilder
-        zum Erraten (kein KI-Generieren, immer korrekt). Eine Flagge pro Schwierigkeit,
-        zufällig aus dem Pool.
-      </p>
-
-      <label className="ww-label">PUNKTE PRO PLATZ (komma-getrennt, 1. bis n.)</label>
-      <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} onBlur={savePts} placeholder="5,3,2,1" />
-
-      <label className="ww-label" style={{ marginTop: 14 }}>HOST SPIELT MIT</label>
-      <button
-        type="button"
-        className={`ww-module-toggle ${jeopardy?.hostPlays ? 'on' : ''}`}
-        onClick={() => onPatch({ hostPlays: !jeopardy?.hostPlays })}
-        style={{ width: '100%' }}
-      >
-        <span className="ww-mod-icon">{jeopardy?.hostPlays ? '🤫' : '👀'}</span>
-        <span className="ww-mod-name">
-          {jeopardy?.hostPlays
-            ? 'AN — Antwort erst nach Sieger-Pick sichtbar'
-            : 'AUS — Host sieht Antwort sofort'}
-        </span>
-        {jeopardy?.hostPlays ? <Eye size={14} /> : <EyeOff size={14} />}
-      </button>
-
-      <label className="ww-label" style={{ marginTop: 14 }}>🙈 ANTWORTEN VERSTECKEN</label>
-      <button
-        type="button"
-        className={`ww-module-toggle ${jeopardy?.hideAnswers ? 'on' : ''}`}
-        onClick={() => onPatch({ hideAnswers: !jeopardy?.hideAnswers })}
-        style={{ width: '100%' }}
-      >
-        <span className="ww-mod-icon">{jeopardy?.hideAnswers ? '🙈' : '💡'}</span>
-        <span className="ww-mod-name">
-          {jeopardy?.hideAnswers
-            ? 'AN — jeder deckt die Lösung nur für sich auf'
-            : 'AUS — Lösung wie gehabt sofort sichtbar'}
-        </span>
-        {jeopardy?.hideAnswers ? <EyeOff size={14} /> : <Eye size={14} />}
-      </button>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        Alle raten erst für sich — auch Host und Wertende sehen nichts. Mit
-        „Nur für mich aufdecken" sieht die Lösung ausschließlich das eigene
-        Gerät, erst danach kann derjenige werten. Wer dran ist, bekommt die
-        Lösung nie zu sehen — auch nicht, wenn andere aufdecken.
-      </p>
-
-      <label className="ww-label" style={{ marginTop: 14 }}>REMOTE-MODUS (getrennt spielen)</label>
-      <button
-        type="button"
-        className={`ww-module-toggle ${jeopardy?.remoteMode ? 'on' : ''}`}
-        onClick={() => onPatch({ remoteMode: !jeopardy?.remoteMode })}
-        style={{ width: '100%' }}
-      >
-        <span className="ww-mod-icon">{jeopardy?.remoteMode ? '📱' : '🎙️'}</span>
-        <span className="ww-mod-name">
-          {jeopardy?.remoteMode
-            ? 'AN — Dran tippt Antwort, die anderen werten'
-            : 'AUS — Antwort wird laut gesagt'}
-        </span>
-        {jeopardy?.remoteMode ? <Check size={14} /> : <X size={14} />}
-      </button>
-
-      <label className="ww-label" style={{ marginTop: 14 }}>🌶️ KOMPLIMENTE-MODUS (spicy)</label>
-      <button
-        type="button"
-        className={`ww-module-toggle ${jeopardy?.spicyMode ? 'on' : ''}`}
-        onClick={() => onPatch({ spicyMode: !jeopardy?.spicyMode })}
-        style={{ width: '100%' }}
-      >
-        <span className="ww-mod-icon">{jeopardy?.spicyMode ? '🌶️' : '😇'}</span>
-        <span className="ww-mod-name">
-          {jeopardy?.spicyMode
-            ? 'AN — bei richtiger Antwort gibt es ein spicy Kompliment'
-            : 'AUS — keine Komplimente'}
-        </span>
-        {jeopardy?.spicyMode ? <Check size={14} /> : <X size={14} />}
-      </button>
-
-      <label className="ww-label" style={{ marginTop: 14 }}>⏱ ANTWORT-TIMER</label>
-      <div className="ww-flunky-controls">
-        {[0, 10, 15, 30, 45, 60].map(s => (
-          <button
-            key={s}
-            className={`ww-mini-btn ${(Number(jeopardy?.answerSeconds) || 0) === s ? 'active' : ''}`}
-            onClick={() => onPatch({ answerSeconds: s })}
-          >
-            {s === 0 ? 'Aus' : `${s}s`}
-          </button>
-        ))}
-      </div>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        Begrenzt die Antwortzeit pro Frage. Bei „Aus" gibt es kein Zeitlimit — der
-        Countdown läuft sichtbar für alle, bei 0 vibriert das Handy.
-      </p>
-
-      <div className="ww-flunky-controls" style={{ marginTop: 10 }}>
-        <button className="ww-mini-btn" onClick={allParticipants}>Alle dabei</button>
-        <button className="ww-mini-btn red" onClick={clearParticipants}>↺ Leer</button>
-      </div>
-      <label className="ww-label" style={{ marginTop: 10 }}>TEILNEHMER</label>
-      <div className="ww-flunky-assign">
-        {members.map(m => {
-          const u = m.expand?.user; if (!u) return null;
-          const on = participants.includes(u.id);
-          return (
-            <div key={u.id} className="ww-flunky-assign-row">
-              <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-              <span className="ww-user-mgmt-name">{u.displayName || u.email}</span>
-              <button className={`ww-mini-btn ${on ? 'active' : ''}`} onClick={() => toggleParticipant(u.id)}>
-                {on ? <><Check size={11} /> dabei</> : 'mitspielen'}
+        {Array.from({ length: nCats }).map((_, i) => (
+          <div key={i}>
+            {boards === 2 && (i === 0 || i === 5) && (
+              <label className="ww-label" style={{ marginTop: i ? 8 : 0 }}>{i === 0 ? 'BOARD 1 · 100–500' : 'BOARD 2 · 200–1000'}</label>
+            )}
+            <div className="ww-jeo-cat-row">
+              <input
+                className="ww-input"
+                placeholder={`Kategorie ${i % 5 + 1}`}
+                value={cats[i] || ''}
+                onChange={(e) => updateCat(i, e.target.value)}
+                onBlur={saveCats}
+                maxLength={40}
+              />
+              <button type="button" className="ww-jeo-cat-roll" onClick={() => rollOne(i)} title="Diese Kategorie neu würfeln" aria-label="Neu würfeln">
+                <Dice5 size={16} />
               </button>
             </div>
-          );
-        })}
+          </div>
+        ))}
+        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt.</div>
       </div>
 
-      <button className={`ww-module-toggle ${teamMode ? 'on' : ''}`} style={{ marginTop: 12 }}
-        onClick={() => teamMode ? clearTeams() : shuffleTeams(2)}>
-        <span className="ww-mod-icon">👥</span>
-        <span className="ww-mod-toggle-text">
-          <b>Team-Modus {teamMode ? 'an' : 'aus'}</b>
-          <span>{teamMode ? 'Partner besprechen sich — beide kriegen die Punkte' : 'Ab 4 Spielern: in Teams spielen'}</span>
-        </span>
-        {teamMode ? <Check size={14} /> : <X size={14} />}
-      </button>
-      {teamMode && (<>
-        <div className="ww-flunky-controls" style={{ marginTop: 8 }}>
-          <span className="ww-muted" style={{ fontSize: 12, alignSelf: 'center' }}>Anzahl:</span>
-          {[2, 3, 4].map(n => (
-            <button key={n} className={`ww-mini-btn ${teams.length === n ? 'active' : ''}`} onClick={() => shuffleTeams(n)} disabled={n > playerIds.length}>{n}</button>
-          ))}
-          <button className="ww-mini-btn" onClick={() => shuffleTeams(teams.length)}><Dice5 size={12} /> Mischen</button>
-        </div>
-        <div className="ww-muted" style={{ fontSize: 11, margin: '6px 0 2px' }}>Tipp auf ein Team, um den Spieler zu verschieben:</div>
-        <div className="ww-flunky-assign">
-          {playerIds.map(uid => {
-            const u = usersById[uid]; if (!u) return null;
-            const ti = teams.findIndex(t => (t.members || []).includes(uid));
-            return (
-              <div key={uid} className="ww-flunky-assign-row">
-                <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-                <span className="ww-user-mgmt-name">{u.displayName || u.email}</span>
-                <button className={`ww-mini-btn ${ti >= 0 ? 'active' : ''}`} onClick={() => cycleTeam(uid)}>{ti >= 0 ? `Team ${ti + 1}` : '— wählen'}</button>
-              </div>
-            );
-          })}
-        </div>
-      </>)}
+      <JeoPlayersCard jeopardy={jeopardy} memberIds={memberIds} usersById={usersById} onPatch={onPatch} />
 
-      <button className="ww-big-cta green" onClick={startRound} disabled={busy} style={{ marginTop: 14 }}>
-        <Play size={20} /><span>{busy ? 'Starte…' : 'Neue Runde starten'}</span>
+      <div className="gg-card">
+        <div className="gg-card-head"><b>Wie spielt ihr?</b></div>
+        <div className="sw-mode">
+          <button className={!remote ? 'on' : ''} onClick={() => onPatch({ remoteMode: false })}>
+            <b>🗣️ Vor Ort</b><span>Alle in einem Raum. Wer dran ist, sagt die Antwort laut.</span>
+          </button>
+          <button className={remote ? 'on' : ''} onClick={() => onPatch(judge === 'host' ? { remoteMode: true, hostPlays: true } : { remoteMode: true })}>
+            <b>📱 Übers Handy</b><span>Wer dran ist, tippt die Antwort ein, die anderen werten. Klappt auch verteilt.</span>
+          </button>
+        </div>
+        <div className="gg-card-head" style={{ marginTop: 4 }}><b>Wer sieht die Lösung?</b></div>
+        <div className="sw-mode col">
+          {!remote && (
+            <button className={judge === 'host' ? 'on' : ''} onClick={() => setJudge('host')}>
+              <b>🎩 Der Host als Quizmaster</b><span>Nur der Host sieht die Lösung und wertet. Der Host spielt nicht mit.</span>
+            </button>
+          )}
+          <button className={judge === 'all' ? 'on' : ''} onClick={() => setJudge('all')}>
+            <b>👀 Alle außer dem, der dran ist</b><span>{remote ? 'Sobald die Antwort abgeschickt ist, sehen alle die Lösung und werten.' : 'Die anderen sehen die Lösung und werten. Der Host spielt mit.'}</span>
+          </button>
+          <button className={judge === 'self' ? 'on' : ''} onClick={() => setJudge('self')}>
+            <b>🙈 Jeder deckt für sich auf</b><span>Die Lösung bleibt verdeckt, bis man sie auf dem eigenen Handy aufdeckt. Wer dran ist, sieht sie nie.</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="gg-card">
+        <div className="gg-card-head"><b>Extras</b></div>
+        <label className="ww-label" style={{ margin: 0 }}>⏱ ZEIT ZUM ANTWORTEN</label>
+        <div className="gg-seg">
+          {[0, 10, 15, 30, 45, 60].map(sec => (
+            <button key={sec} type="button" className={answerSeconds === sec ? 'on' : ''} onClick={() => onPatch({ answerSeconds: sec })}>
+              {sec === 0 ? 'Aus' : `${sec}s`}
+            </button>
+          ))}
+        </div>
+        <button className={`wz-switch ${jeopardy?.spicyMode ? 'on' : ''}`} onClick={() => onPatch({ spicyMode: !jeopardy?.spicyMode })}>
+          <i />
+          <span><b>🌶️ Spicy Komplimente</b><small>Wer eine 400er oder mehr richtig hat, bekommt ein freches Kompliment.</small></span>
+        </button>
+        <label className="ww-label" style={{ margin: 0 }}>LEADERBOARD-PUNKTE FÜR PLATZ 1, 2, 3 …</label>
+        <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} onBlur={savePts} placeholder="5, 3, 2, 1" inputMode="numeric" />
+      </div>
+
+      {playersProblem && <div className="gg-hint" style={{ textAlign: 'center' }}><span className="gg-setup-problem">⚠️ {playersProblem}</span></div>}
+      <button className="ww-big-cta green" onClick={startRound} disabled={busy || !!playersProblem} style={{ marginTop: 4 }}>
+        <Play size={20} /><span>{busy ? 'Starte…' : 'Runde starten'}</span>
       </button>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        Kategorien, die ihr schon gespielt habt, starten sofort aus dem
-        Fragen-Katalog (nur Fragen, die noch keiner von euch hatte). Neue
-        Kategorien werden im Hintergrund generiert (meist unter einer Minute) —
-        die App bleibt benutzbar, die Runde erscheint von selbst.
+        Kategorien mit Fragen, die noch keiner von euch hatte, starten sofort.
+        Neue werden im Hintergrund generiert (meist unter einer Minute), die
+        Runde erscheint dann von selbst.
       </p>
-      <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        💡 Einzelne Runden löschst du jetzt direkt unter „Vergangene Runden".
-      </p>
+    </div>
+  );
+}
+
+// Jeopardy players: who plays, alone or in teams. Same tap-to-move setup as
+// the team games, but saved straight on the jeopardy row (participants +
+// teams), so every phone shows the same split.
+function jeoPlayersProblem(jeopardy, memberIds) {
+  const teams = (jeopardy?.teams || []).map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) }));
+  if (teams.length) {
+    const empty = teams.find(t => !t.members.length);
+    if (empty) return `${empty.name} ist leer.`;
+    return '';
+  }
+  return (jeopardy?.participants || []).some(u => memberIds.includes(u)) ? '' : 'Es spielt noch niemand mit.';
+}
+
+function JeoPlayersCard({ jeopardy, memberIds, usersById, onPatch }) {
+  const [picked, setPicked] = useState(null);
+  const label = (i) => `Team ${String.fromCharCode(65 + i)}`;
+  const teams = (jeopardy?.teams || []).map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) }));
+  const teamMode = teams.length > 0;
+  const participants = (jeopardy?.participants || []).filter(u => memberIds.includes(u));
+  const groups = teamMode ? teams : [{ id: 'all', name: 'Spielen mit', members: participants }];
+  const groupOf = (uid) => groups.findIndex(g => g.members.includes(uid));
+  const out = memberIds.filter(u => groupOf(u) < 0);
+  const players = groups.flatMap(g => g.members);
+  const maxTeams = Math.min(4, Math.floor(memberIds.length / 2));
+
+  // A fresh Jeopardy has nobody selected: start with everyone playing.
+  useEffect(() => {
+    if (!teamMode && !(jeopardy?.participants || []).length && memberIds.length) onPatch({ participants: memberIds });
+  }, [jeopardy?.id, memberIds.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = (next) => (teamMode
+    ? onPatch({ teams: next, participants: next.flatMap(g => g.members) })
+    : onPatch({ participants: next[0].members }));
+  const moveTo = (gi) => {
+    if (!picked) return;
+    save(groups.map((g, i) => ({ ...g, members: g.members.filter(x => x !== picked).concat(i === gi ? [picked] : []) })));
+    setPicked(null);
+  };
+  // Team count: keeps who sits out unless there are too few players left.
+  const setCount = (n) => {
+    setPicked(null);
+    if (n === 0) { onPatch({ teams: [], participants: players.length ? players : memberIds }); return; }
+    const ids = [...(players.length >= n * 2 ? players : memberIds)];
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    const next = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: label(i), members: [] }));
+    ids.forEach((id, i) => next[i % n].members.push(id));
+    onPatch({ teams: next, participants: ids });
+  };
+
+  const person = (uid, color) => (
+    <button key={uid} className={`gg-setup-person ${picked === uid ? 'picked' : ''}`} style={{ borderColor: color }}
+      onClick={(e) => { e.stopPropagation(); setPicked(p => (p === uid ? null : uid)); }}>
+      {usersById[uid]?.emoji || '🍺'} {usersById[uid]?.displayName || '?'}
+    </button>
+  );
+  const problem = jeoPlayersProblem(jeopardy, memberIds);
+
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head"><b>Wer spielt mit?</b>{teamMode && <button className="gg-link" onClick={() => setCount(teams.length)}>🎲 Neu mischen</button>}</div>
+      {maxTeams >= 2 && (
+        <div className="gg-seg">
+          <button className={!teamMode ? 'on' : ''} onClick={() => !teamMode || setCount(0)}>👤 Einzeln</button>
+          {Array.from({ length: maxTeams - 1 }, (_, i) => i + 2).map(n => (
+            <button key={n} className={teams.length === n ? 'on' : ''} onClick={() => setCount(n)}>{n} Teams</button>
+          ))}
+        </div>
+      )}
+      {groups.map((g, i) => {
+        const color = teamMode ? ENTRANT_PALETTE[i % ENTRANT_PALETTE.length] : 'var(--amber)';
+        const target = !!picked && groupOf(picked) !== i;
+        return (
+          <div key={g.id} className={`gg-setup-team-box ${target ? 'target' : ''}`} style={{ borderColor: color }} onClick={() => target && moveTo(i)}>
+            <div className="gg-setup-team-head" style={{ color }}>
+              <span>{g.name}</span>
+              <small>{target ? '↓ hierher' : `${g.members.length} ${g.members.length === 1 ? 'Person' : 'Leute'}`}</small>
+            </div>
+            <div className="gg-setup-people">
+              {g.members.map(uid => person(uid, color))}
+              {!g.members.length && <span className="gg-setup-empty">noch niemand</span>}
+            </div>
+          </div>
+        );
+      })}
+      {(out.length > 0 || (picked && groupOf(picked) >= 0)) && (
+        <div className={`gg-setup-team-box out ${picked && groupOf(picked) >= 0 ? 'target' : ''}`} onClick={() => picked && groupOf(picked) >= 0 && moveTo(-1)}>
+          <div className="gg-setup-team-head"><span>Setzt aus</span>{picked && groupOf(picked) >= 0 && <small>↓ hierher</small>}</div>
+          <div className="gg-setup-people">
+            {out.map(uid => person(uid, 'var(--border)'))}
+            {!out.length && <span className="gg-setup-empty">niemand</span>}
+          </div>
+        </div>
+      )}
+      <div className="gg-hint">
+        {picked ? `${usersById[picked]?.displayName || '?'} ausgewählt: tipp auf ${teamMode ? 'das Team' : '„Spielen mit" oder „Setzt aus"'}.`
+          : problem ? <span className="gg-setup-problem">⚠️ {problem}</span>
+          : teamMode ? 'Im Team beraten sich alle, die Punkte gehören dem Team. Zum Umsetzen: Person antippen, dann das Team.'
+          : 'Zum Aussetzen: Person antippen, dann „Setzt aus".'}
+      </div>
     </div>
   );
 }
@@ -8352,9 +8331,9 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
   const jeopardyBreakdown = [];
   if (jeopardy) {
     const positionPts = Array.isArray(jeopardy.pointsPerPosition) ? jeopardy.pointsPerPosition : [];
-    const jTeams = jeopardyTeams(jeopardy);
     (jeopardy.rounds || []).forEach((r, ri) => {
       if (!r.finishedAt) return;
+      const jTeams = jeoRoundTeams(r, jeopardy);
       if (jTeams.length > 0) {
         const myTeam = jeopardyTeamOf(jTeams, user.id);
         if (!myTeam) return;
