@@ -237,6 +237,9 @@ function catalogRows(app, cat, limit) {
 // seenBy = { userId: msTimestamp }. A mark expires after six months: by then the
 // question may come back. (Early rows stored a plain id array — read as "now".)
 const SEEN_TTL_MS = 182 * 24 * 60 * 60 * 1000;
+// Subtopics are avoided only briefly: the newest few seen within 30 days.
+const SUBTOPIC_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const SUBTOPIC_MAX = 12;
 function seenMap(row) {
   let v = null;
   try { v = JSON.parse(row.getString("seenBy") || "null"); } catch (_) {}
@@ -276,15 +279,26 @@ function pickFromPool(app, cat, people, taken, rows) {
 // the prompt. The hard dedup happens in code via `blocked`.
 function avoidFor(app, cat, people, rows) {
   rows = rows || catalogRows(app, cat);
-  const answers = [], subtopics = [], blocked = {};
+  const answers = [], recent = [], blocked = {};
+  const subCutoff = Date.now() - SUBTOPIC_TTL_MS;
   for (const row of rows) {
     const k = row.getString("aKey");
     if (k && isCurrent(row)) blocked[k] = true; // never put the same answer into the (current) catalog twice
     if (!seenByAny(row, people) && !row.getBool("flagged")) continue;
     if (answers.length < 150) answers.push(row.getString("a"));
+    // Subtopics only steer variety: just the ones from questions you saw in
+    // the last weeks, not the whole six months (that pushed the model into
+    // ever more remote corners, i.e. harder questions).
     const st = row.getString("subtopic");
-    if (st && subtopics.length < 40 && subtopics.indexOf(st) === -1) subtopics.push(st);
+    if (!st || row.getBool("flagged")) continue;
+    const m = seenMap(row);
+    let at = 0;
+    for (const p of people) at = Math.max(at, Number(m[p]) || 0);
+    if (at > subCutoff) recent.push({ st, at });
   }
+  recent.sort((a, b) => b.at - a.at);
+  const subtopics = [];
+  for (const r of recent) if (subtopics.length < SUBTOPIC_MAX && subtopics.indexOf(r.st) === -1) subtopics.push(r.st);
   return { answers, subtopics, blocked };
 }
 
