@@ -2873,14 +2873,14 @@ function StartView({
     }
     if (modules.includes('wortzirkus')) {
       const { game: g, turn: t, team } = wzTurnInfo(wz);
-      if (t && t.performer === me.id) out.push({ key: 'wz', icon: '🎪', tone: 'live', title: 'Wortzirkus: Du bist dran', sub: `${WZ_MODE[t.mode]?.icon} ${WZ_MODE[t.mode]?.you}`, go: ['wortzirkus'] });
-      else if (g) out.push({ key: 'wz', icon: '🎪', title: 'Wortzirkus läuft', sub: team ? `${team.name} ist dran · ${WZ_MODE[t.mode]?.label}` : 'Partie läuft', go: ['wortzirkus'] });
+      if (t && t.performer === me.id) out.push({ key: 'wz', icon: '🎪', tone: 'live', title: 'BoizTivity: Du bist dran', sub: `${WZ_MODE[t.mode]?.icon} ${WZ_MODE[t.mode]?.you}`, go: ['wortzirkus'] });
+      else if (g) out.push({ key: 'wz', icon: '🎪', title: 'BoizTivity läuft', sub: team ? `${team.name} ist dran · ${WZ_MODE[t.mode]?.label}` : 'Partie läuft', go: ['wortzirkus'] });
     }
     if (modules.includes('stichwort')) {
       const { game: g, turn: t, iTip, iGuess } = swTurnInfo(sw, me.id);
-      if (t && iTip && !t.clue && !g.local) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'Stichwort: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
-      else if (t && iGuess && t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: `Stichwort: „${t.clue.word}" · ${t.clue.n}`, sub: 'Dein Team rät, tipp die Wörter an', go: ['stichwort'] });
-      else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'Stichwort läuft', sub: `Zug ${g.turns.length}`, go: ['stichwort'] });
+      if (t && iTip && !t.clue && !g.local) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: 'BoizNames: Du gibst den Hinweis', sub: 'Dein Team wartet auf den nächsten Hinweis', go: ['stichwort'] });
+      else if (t && iGuess && t.clue) out.push({ key: 'sw', icon: '🗝️', tone: 'live', title: `BoizNames: „${t.clue.word}" · ${t.clue.n}`, sub: 'Dein Team rät, tipp die Wörter an', go: ['stichwort'] });
+      else if (g) out.push({ key: 'sw', icon: '🗝️', title: 'BoizNames läuft', sub: `Zug ${g.turns.length}`, go: ['stichwort'] });
     }
     if (modules.includes('gleich_gedacht')) {
       const gs = Array.isArray(gg?.games) ? gg.games : [];
@@ -7535,7 +7535,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           </>
         )}
         {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
-        {settingsOpen && <GgPointsSettings title="Stichwort · Punkte" gg={sw} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+        {settingsOpen && <GgPointsSettings title="BoizNames · Punkte" gg={sw} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
       </div>
     );
   }
@@ -8055,7 +8055,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
           </>
         )}
         {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
-        {settingsOpen && <GgPointsSettings title="Wortzirkus · Punkte" gg={wz} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+        {settingsOpen && <GgPointsSettings title="BoizTivity · Punkte" gg={wz} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
       </div>
     );
   }
@@ -8322,7 +8322,7 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
 
         {wzBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎪 WORTZIRKUS</div>
+            <div className="ww-detail-section-head">🎪 BOIZTIVITY</div>
             {wzBreakdown.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.place === 1 ? ' 🏆' : ''} (${x.score} Spielpunkte)`} pts={x.pts} />
             ))}
@@ -8331,7 +8331,7 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
         )}
         {swBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🗝️ STICHWORT</div>
+            <div className="ww-detail-section-head">🗝️ BOIZNAMES</div>
             {swBreakdown.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.v2 ? (x.place === 1 ? ' 🏆' : ` (noch ${x.score} Wörter)`) : ` (${x.score} Spielpunkte)`}`} pts={x.pts} />
             ))}
