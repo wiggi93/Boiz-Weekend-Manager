@@ -331,65 +331,60 @@ export async function ensureJeopardy(eventId) {
   });
 }
 
-export async function generateJeopardyBoard(eventId, categories, avoid = [], surprise = false) {
-  // Generation can take a while (Opus). Give it a generous-but-bounded window
-  // and surface a clear timeout message instead of the browser's opaque
-  // "load failed" when an edge proxy drops a too-long request.
+// Swap ONE question ("Frage taugt nicht"). The server takes an unseen
+// question from the catalog when it has one (instant) and only generates
+// otherwise. Returns { questions: [q] }.
+export async function replaceJeopardyQuestion(eventId, { category, level, exclude = [], replaceCid = '' }) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 110000);
+  const timer = setTimeout(() => ctrl.abort(), 150000);
   let res;
   try {
     res = await fetch(`${PB_URL}/api/jeopardy/generate`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: pb.authStore.token,
-      },
-      body: JSON.stringify({ eventId, categories, avoid, surprise }),
+      headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+      body: JSON.stringify({ eventId, category, level, exclude, replaceCid }),
       signal: ctrl.signal,
     });
   } catch (e) {
-    if (e?.name === 'AbortError') {
-      throw new Error('Zeitüberschreitung beim Generieren — versuch es nochmal (ggf. weniger/kürzere Kategorien).');
-    }
-    throw new Error('Verbindung beim Generieren abgebrochen — nochmal versuchen.');
+    if (e?.name === 'AbortError') throw new Error('Zeitüberschreitung — versuch es nochmal.');
+    throw new Error('Verbindung abgebrochen — nochmal versuchen.');
   } finally {
     clearTimeout(timer);
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`generate failed (${res.status}): ${text.slice(0, 300)}`);
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
   }
   return res.json();
 }
 
-// Start a full round server-side: the backend generates the board, builds the
-// round, SAVES it on the jeopardy record and pushes the participants. The
-// client just fires this — it can then background/lock the phone; the round
-// arrives via realtime when it lands. Flag questions are pre-built offline by
-// the client and passed in (no flag bank on the server).
+// Start a round. Returns right away: { instant: true } when every category
+// came from the question catalog (the round is already saved), otherwise
+// { pending: true } — the server generates in the background and the
+// progress shows up on jeopardy.gen via realtime.
 export async function startJeopardyRound(eventId, { categories, aiCategories, flagQuestions = [], surprise = false }) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 115000);
+  const timer = setTimeout(() => ctrl.abort(), 30000);
   let res;
   try {
     res = await fetch(`${PB_URL}/api/jeopardy/start-round`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
-      body: JSON.stringify({ eventId, categories, aiCategories, flagQuestions: JSON.stringify(flagQuestions), surprise }),
+      body: JSON.stringify({ eventId, categories, aiCategories, flagQuestions: JSON.stringify(flagQuestions), surprise, wait: false }),
       signal: ctrl.signal,
     });
-  } catch (e) {
-    // The request may drop (timeout / backgrounded), but the server still
-    // finishes + saves the round. Signal "pending" rather than a hard error.
-    if (e?.name === 'AbortError') { const err = new Error('pending'); err.pending = true; throw err; }
-    const err = new Error('pending'); err.pending = true; throw err;
+  } catch (_) {
+    // Dropped (backgrounded / flaky network). The server may well have
+    // started; jeopardy.gen will tell.
+    return { pending: true, unsure: true };
   } finally {
     clearTimeout(timer);
   }
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`start-round failed (${res.status}): ${text.slice(0, 300)}`);
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
   }
   return res.json();
 }

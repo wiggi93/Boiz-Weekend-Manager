@@ -26,10 +26,12 @@ function parseArr(record, field) {
 }
 
 // ---- Jeopardy generation ---------------------------------------------------
-// One call to Claude with a JSON schema (structured output → always parseable),
-// then a cheap check in code for the two failures players notice most — the
-// answer hidden in the question, and quiz-floskeln ("gilt als", "bekannt für",
-// "Welcher berühmte …") — and ONE small repair call for just those questions.
+// One Claude call PER CATEGORY (fired in parallel, see startRound) with a JSON
+// schema, two candidates per level. A cheap check in code catches what players
+// notice most — the answer hidden in the question, quiz-floskeln ("gilt als",
+// "bekannt für" …) and repeats — and simply picks the other candidate. Every
+// candidate lands in the jeo_questions catalog, so the unused ones serve the
+// next round instantly.
 
 const JEO_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"];
 
@@ -56,30 +58,6 @@ function jeoLint(q) {
   }
   if (text.split(/\s+/).length > 35) return "zu lang";
   return "";
-}
-
-function jeoSchema(catNames) {
-  return {
-    type: "object",
-    additionalProperties: false,
-    required: ["questions"],
-    properties: {
-      questions: {
-        type: "array",
-        items: {
-          type: "object",
-          additionalProperties: false,
-          required: ["category", "level", "q", "a"],
-          properties: {
-            category: catNames ? { type: "string", enum: catNames } : { type: "string" },
-            level: { type: "integer", enum: [1, 2, 3, 4, 5] },
-            q: { type: "string" },
-            a: { type: "string" },
-          },
-        },
-      },
-    },
-  };
 }
 
 const JEO_STYLE = `So klingt eine gute Frage
@@ -118,7 +96,8 @@ function jeoCall(model, auth, prompt, schema, effort) {
     headers["x-api-key"] = auth.token;
   }
   try {
-    const res = $http.send({ url: "https://api.anthropic.com/v1/messages", method: "POST", headers: headers, body: JSON.stringify(body), timeout: 300 });
+    const base = $os.getenv("ANTHROPIC_BASE_URL") || "https://api.anthropic.com";
+    const res = $http.send({ url: base + "/v1/messages", method: "POST", headers: headers, body: JSON.stringify(body), timeout: 300 });
     let text = "";
     try { text = typeof res.body === "string" ? res.body : toString(res.body); } catch (_) {}
     return { status: res.statusCode, body: text };
@@ -174,88 +153,573 @@ function jeoParse(bodyStr) {
     if (first >= 0 && lastI > first) out = tryParse(stripped.slice(first, lastI + 1));
   }
   if (!out || !Array.isArray(out.questions)) return { error: "model returned non-JSON / missing questions[]: " + stripped.slice(0, 300) };
-  return { questions: out.questions };
+  return { questions: out.questions, subtopics: Array.isArray(out.subtopics) ? out.subtopics : [] };
 }
 
-// Generate a Jeopardy board. Returns { ok: true, board: { questions:[...] } }
-// or { ok: false, error: "..." }. (No HTTP/`e` here — the caller shapes the response.)
-function generateBoard(opts) {
-  const cats = Array.isArray(opts.cats) ? opts.cats.filter(c => typeof c === "string" && c.trim().length > 0).map(c => c.trim()) : [];
-  const surprise = !!opts.surprise || cats.length === 0;
-  if (!surprise && (cats.length < 1 || cats.length > 8)) {
-    return { ok: false, error: "between 1 and 8 categories required" };
+// ---- Small helpers ----------------------------------------------------------
+
+function parseObj(record, field) {
+  try {
+    const s = record.getString(field);
+    if (s && s.charAt(0) === "{") { const v = JSON.parse(s); if (v && typeof v === "object") return v; }
+  } catch (_) {}
+  return null;
+}
+
+const umlauts = (s) => String(s || "").toLowerCase()
+  .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
+  .replace(/[éèê]/g, "e").replace(/[áàâ]/g, "a");
+
+// "Essen & Trinken", "essen und trinken", "Geografie"/"Geographie" → one key.
+function catKey(name) {
+  return umlauts(name).replace(/&/g, " und ").replace(/ph/g, "f")
+    .replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ").slice(0, 80);
+}
+
+// "Die Haut" / "Haut", "Sardellen (Anchovis)" / "Sardellen" → same key.
+function ansKey(a) {
+  return umlauts(a).replace(/\([^)]*\)/g, " ").trim()
+    .replace(/^(der|die|das|ein|eine|einen|the|a)\s+/, "")
+    .replace(/[^a-z0-9]+/g, "").slice(0, 200);
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+
+const EFFORT = () => $os.getenv("JEOPARDY_EFFORT") || "medium";
+
+// Categories for "Überraschung" rounds (the server picks them).
+const SURPRISE_CATS = [
+  "Geographie", "Weltgeschichte", "Deutsche Geschichte", "Wissenschaft & Natur", "Tierwelt",
+  "Der menschliche Körper", "Weltall & Astronomie", "Erfindungen", "Filme & Kino", "Serien & Streaming",
+  "Musik allgemein", "90er Hits", "Sport allgemein", "Fußball", "Essen & Trinken", "Cocktails",
+  "Videospiele", "Memes & Internet", "Kunst & Malerei", "Literatur & Bücher", "Mythologie",
+  "Sprichwörter & Redewendungen", "Marken & Logos", "Europa", "Reisen & Sehenswürdigkeiten",
+];
+
+// Everyone whose screen shows the board: participants, team members, the host.
+function peopleOf(jrec, actor) {
+  const out = {};
+  for (const id of parseArr(jrec, "participants")) if (typeof id === "string" && id) out[id] = true;
+  for (const t of parseArr(jrec, "teams")) for (const id of ((t && t.members) || [])) if (id) out[id] = true;
+  if (actor) out[actor] = true;
+  return Object.keys(out);
+}
+
+// Answer keys already on a board of this event (so nothing repeats inside it).
+function eventAnswerKeys(jrec) {
+  const keys = {};
+  for (const r of parseArr(jrec, "rounds")) {
+    for (const q of ((r && r.questions) || [])) if (q && q.type !== "flag" && q.a) keys[ansKey(q.a)] = true;
   }
-  const catCount = surprise ? 5 : cats.length;
-  const avoid = (Array.isArray(opts.avoid) ? opts.avoid : [])
-    .filter(x => typeof x === "string" && x.trim().length > 0).slice(0, 400);
+  return keys;
+}
 
-  const catBlock = surprise
-    ? `Such dir selbst genau 5 Kategorien aus, bunt gemischt wie an einem guten Kneipenquiz-Abend (z.B. Geographie, Geschichte, Musik, Film & Serien, Sport, Natur & Wissenschaft, Essen & Trinken, Sprache, Popkultur). Gern mit einem griffigen deutschen Namen statt dem nackten Oberbegriff, aber immer sofort verständlich.`
-    : `Die Kategorien (genau ${catCount}, Namen exakt so übernehmen):\n${cats.map((c, i) => `${i + 1}. ${c}`).join("\n")}\nBleib streng beim Thema: Heißt eine Kategorie „Songtexte 2000er", sind alle fünf Fragen Songtexte aus 2000 bis 2009.`;
-  const avoidBlock = avoid.length
-    ? `\n\nDiese Fragen und Antworten gab es in früheren Runden dieses Abends schon. Nimm keine davon wieder, auch nicht dieselbe Antwort mit neuem Fragetext und nicht denselben Fakt aus anderem Blickwinkel. Bei gleicher Kategorie bitte komplett andere Themen:\n${avoid.map(x => `- ${x}`).join("\n")}`
-    : "";
+// ---- Catalog ------------------------------------------------------------------
 
-  const prompt = `Du schreibst ein Jeopardy-Brett auf Deutsch für einen Spieleabend unter Freunden (Ende 20 bis Mitte 30, Handy in der Hand, ein paar Bier). Es soll Spaß machen: Aha-Momente, faire Rätsel, keine Schulprüfung.
+function catalogRows(app, cat, limit) {
+  try {
+    return app.findRecordsByFilter("jeo_questions", "catKey = {:k}", "-created", limit || 600, 0, { k: catKey(cat) });
+  } catch (_) { return []; }
+}
 
-${catBlock}
+const seenByAny = (row, people) => {
+  const seen = parseArr(row, "seenBy");
+  for (const p of people) if (seen.indexOf(p) !== -1) return true;
+  return false;
+};
 
-Pro Kategorie genau fünf Fragen, je eine pro Stufe:
+const rowToQ = (row, cat) => ({
+  category: cat, level: row.getInt("level"), q: row.getString("q"), a: row.getString("a"), cid: row.id,
+});
+
+// One unseen catalog question per level 1..5, or null if a level is missing.
+// `taken` = answer keys that must not appear (event history + this round).
+function pickFromPool(app, cat, people, taken, rows) {
+  rows = rows || catalogRows(app, cat);
+  const byLevel = {};
+  for (const row of shuffle(rows)) {
+    if (row.getBool("flagged")) continue;
+    const lvl = row.getInt("level");
+    if (lvl < 1 || lvl > 5 || byLevel[lvl]) continue;
+    const k = row.getString("aKey");
+    if (taken[k] || seenByAny(row, people)) continue;
+    if (Object.keys(byLevel).some(l => byLevel[l].getString("aKey") === k)) continue;
+    byLevel[lvl] = row;
+  }
+  for (let l = 1; l <= 5; l++) if (!byLevel[l]) return null;
+  return [1, 2, 3, 4, 5].map(l => rowToQ(byLevel[l], cat));
+}
+
+// What these people already had in this category (answers + subtopics), for
+// the prompt. The hard dedup happens in code via `blocked`.
+function avoidFor(app, cat, people, rows) {
+  rows = rows || catalogRows(app, cat);
+  const answers = [], subtopics = [], blocked = {};
+  for (const row of rows) {
+    const k = row.getString("aKey");
+    if (k) blocked[k] = true; // never put the same answer into the catalog twice
+    if (!seenByAny(row, people) && !row.getBool("flagged")) continue;
+    if (answers.length < 150) answers.push(row.getString("a"));
+    const st = row.getString("subtopic");
+    if (st && subtopics.length < 40 && subtopics.indexOf(st) === -1) subtopics.push(st);
+  }
+  return { answers, subtopics, blocked };
+}
+
+function saveCandidate(app, cat, c, model) {
+  const col = app.findCollectionByNameOrId("jeo_questions");
+  const rec = new Record(col);
+  rec.set("catKey", catKey(cat));
+  rec.set("category", String(cat).slice(0, 80));
+  rec.set("level", c.level);
+  rec.set("subtopic", String(c.subtopic || "").slice(0, 120));
+  rec.set("q", String(c.q).slice(0, 800));
+  rec.set("a", String(c.a).slice(0, 200));
+  rec.set("aKey", ansKey(c.a));
+  rec.set("seenBy", []);
+  rec.set("uses", 0);
+  rec.set("flagged", !!c.lint);
+  rec.set("note", c.lint ? String(c.lint).slice(0, 200) : "");
+  rec.set("model", String(model || "").slice(0, 60));
+  app.save(rec);
+  return rec.id;
+}
+
+function markSeen(app, cids, people) {
+  for (const id of cids) {
+    if (!id) continue;
+    try {
+      const row = app.findRecordById("jeo_questions", id);
+      const seen = parseArr(row, "seenBy");
+      for (const p of people) if (seen.indexOf(p) === -1) seen.push(p);
+      row.set("seenBy", seen);
+      row.set("uses", row.getInt("uses") + 1);
+      app.save(row);
+    } catch (err) { console.log("[jeopardy] markSeen", id, err); }
+  }
+}
+
+function flagQuestion(app, cid, note) {
+  if (!cid) return;
+  try {
+    const row = app.findRecordById("jeo_questions", cid);
+    row.set("flagged", true);
+    row.set("note", String(note || "").slice(0, 200));
+    app.save(row);
+  } catch (_) {}
+}
+
+// ---- Generation (one category) ----------------------------------------------
+
+const CAT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["subtopics", "questions"],
+  properties: {
+    subtopics: { type: "array", items: { type: "string" } },
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["level", "subtopic", "q", "a"],
+        properties: {
+          level: { type: "integer", enum: [1, 2, 3, 4, 5] },
+          subtopic: { type: "string" },
+          q: { type: "string" },
+          a: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+// Ten candidates (two per level) for one category. The subtopic numbers are
+// drawn in code, so two calls with the same category and the same history
+// still land on different corners of the topic instead of the model's
+// favourite facts.
+function generateCategory(cat, avoid) {
+  const N = 16;
+  const picks = shuffle(Array.from({ length: N }, (_, i) => i + 1)).slice(0, 10);
+  const plan = [1, 2, 3, 4, 5].map((lvl, i) => `Stufe ${lvl}: Unterthema Nr. ${picks[2 * i]} und Nr. ${picks[2 * i + 1]}`).join("\n");
+
+  const avoidBlock = [
+    avoid.subtopics.length
+      ? `Diese Unterthemen hatten die Spieler in dieser Kategorie schon. Nimm sie nicht in deine Liste auf, such dir andere Ecken des Themas:\n${avoid.subtopics.map(x => `- ${x}`).join("\n")}`
+      : "",
+    avoid.answers.length
+      ? `Diese Antworten kamen bei diesen Spielern schon dran. Keine davon nochmal, auch nicht mit anderem Fragetext oder als derselbe Fakt aus anderem Blickwinkel:\n${avoid.answers.map(x => `- ${x}`).join("\n")}`
+      : "",
+  ].filter(Boolean).join("\n\n");
+
+  const prompt = `Du schreibst Fragen für eine Jeopardy-Kategorie auf Deutsch, für einen Spieleabend unter Freunden (Ende 20 bis Mitte 30, Handy in der Hand, ein paar Bier). Es soll Spaß machen: Aha-Momente, faire Rätsel, keine Schulprüfung.
+
+Kategorie: „${cat}"
+Bleib streng beim Thema. Heißt die Kategorie „Songtexte 2000er", geht es nur um Songtexte aus 2000 bis 2009.
+
+Schritt 1, Unterthemen: Sammle in "subtopics" genau ${N} verschiedene Unterthemen dieser Kategorie, bunt gemischt und in beliebiger Reihenfolge, vom Naheliegenden bis zum Abseitigen. Bei „Essen & Trinken" wären das etwa Gewürze, Streetfood, Fastfood-Ketten, Käse, Cocktails, Küchenwerkzeug, Nationalgerichte, Süßigkeiten aus der Kindheit …
+
+Schritt 2, Fragen: Schreib genau 10 Fragen, zwei pro Stufe, und nimm dafür genau diese Unterthemen aus deiner Liste (Nummer = Position in der Liste, ab 1):
+${plan}
+Trag bei jeder Frage das Unterthema wortgleich in "subtopic" ein.
+
+Stufen:
 1 (100): Fast alle am Tisch wissen es.
 2 (200): Die Mehrheit kommt drauf.
 3 (300): Etwa die Hälfte, braucht ein konkretes Detail.
 4 (400): Nur wenige, aber mit Nachdenken lösbar.
 5 (500): Schwer, aber fair: Wer es weiß, freut sich, wer es nicht weiß, sagt „ach, stimmt ja". Kein obskures Spezialwissen.
-Die Stufen sollen sich innerhalb einer Kategorie wirklich spürbar unterscheiden.
 
-Jede Angabe muss stimmen. Die Spieler googeln nach, und eine falsche Jahreszahl oder ein falsch zitierter Songtext ruiniert die Runde. Wenn du dir bei einem Detail (Jahr, Zahl, Wortlaut, Staffel, Rekord) nicht sicher bist, nimm einen anderen Fakt, statt zu raten. Songtexte nur zitieren, wenn du den Wortlaut sicher kennst. Dann ist die Antwort das fehlende Wort oder der Song.
+Nicht abgedroschen: Lass die Standardfragen weg, die in jedem Quiz zu dieser Kategorie drankommen (bei „Der menschliche Körper" etwa der kleinste Knochen, das größte Organ oder die Zahl der Knochen; bei „Essen & Trinken" der Wasabi aus Meerrettich). Auch Stufe 1 darf leicht sein, aber nicht ausgelutscht. Nimm den zweiten oder dritten Fakt, der dir einfällt, nicht den ersten.
 
-${JEO_STYLE}${avoidBlock}
+Jede Angabe muss stimmen. Die Spieler googeln nach, und eine falsche Jahreszahl oder ein falsch zitierter Songtext ruiniert die Runde. Wenn du dir bei einem Detail (Jahr, Zahl, Wortlaut, Staffel, Rekord) nicht sicher bist, nimm einen anderen Fakt, statt zu raten. Songtexte nur zitieren, wenn du den Wortlaut sicher kennst.
 
-Bevor du antwortest, geh jede Frage einmal durch: Stimmt der Fakt? Ist die Antwort eindeutig? Verrät die Frage die Antwort? Passt die Stufe? Klingt sie nach Quizmaster oder nach Lexikon? Ersetze, was nicht passt.
+${JEO_STYLE}${avoidBlock ? "\n\n" + avoidBlock : ""}
 
-Gib ${catCount * 5} Fragen zurück. level ist 1 bis 5.${surprise ? " Verwende deinen Kategorienamen in allen fünf Fragen der Kategorie wortgleich." : ""}`;
+Bevor du antwortest, geh jede Frage einmal durch: Stimmt der Fakt? Ist die Antwort eindeutig? Verrät die Frage die Antwort? Passt die Stufe? Klingt sie nach Quizmaster oder nach Lexikon? Ersetze, was nicht passt.`;
 
-  const req = jeoRequest(prompt, jeoSchema(surprise ? null : cats), "high");
+  const t0 = Date.now();
+  const req = jeoRequest(prompt, CAT_SCHEMA, EFFORT());
   if (!req.ok) return { ok: false, error: req.error };
   const parsed = jeoParse(req.body);
   if (parsed.error) return { ok: false, error: parsed.error };
-  const questions = parsed.questions.map(q => ({
-    category: String(q.category || ""), level: Number(q.level) || 1, q: String(q.q || "").trim(), a: String(q.a || "").trim(),
-  }));
+  const cands = [];
+  for (const q of parsed.questions) {
+    const c = {
+      level: Number(q.level) || 0, subtopic: String(q.subtopic || "").trim(),
+      q: String(q.q || "").trim(), a: String(q.a || "").trim(),
+    };
+    if (c.level < 1 || c.level > 5 || !c.q || !c.a) continue;
+    c.lint = jeoLint(c);
+    if (!c.lint && avoid.blocked[ansKey(c.a)]) c.lint = "Antwort schon im Katalog";
+    cands.push(c);
+  }
+  console.log(`[jeopardy] „${cat}": ${cands.length} Kandidaten in ${Math.round((Date.now() - t0) / 1000)}s (${req.model}, ${EFFORT()})` +
+    (cands.some(c => c.lint) ? " · aussortiert: " + cands.filter(c => c.lint).map(c => c.lint).join("; ") : ""));
+  return { ok: true, cands, model: req.model };
+}
 
-  // Review pass: fix only what the lint flags, in one small call. Never fails
-  // the round — if the repair goes wrong, the original questions stay.
-  try {
-    const flagged = [];
-    questions.forEach((q, i) => { const why = jeoLint(q); if (why) flagged.push({ i, why }); });
-    if (flagged.length && flagged.length <= 12) {
-      const used = questions.map(q => `- ${q.category} / ${q.a}`).concat(avoid.map(x => `- ${x}`)).join("\n");
-      const fixPrompt = `Ein paar Fragen eines deutschen Jeopardy-Bretts müssen ersetzt werden. Schreib für jede eine neue Frage in derselben Kategorie und Stufe (1 = fast alle wissen es … 5 = schwer, aber fair). Jede Angabe muss stimmen.
-
-${JEO_STYLE}
-
-Zu ersetzen:
-${flagged.map((f, n) => `${n + 1}. Kategorie „${questions[f.i].category}", Stufe ${questions[f.i].level}: „${questions[f.i].q}" → ${questions[f.i].a}  (Problem: ${f.why})`).join("\n")}
-
-Diese Antworten sind schon vergeben, nimm keine davon:
-${used}
-
-Gib genau ${flagged.length} Fragen zurück, in derselben Reihenfolge.`;
-      const fix = jeoRequest(fixPrompt, jeoSchema(null), "medium");
-      const fp = fix.ok ? jeoParse(fix.body) : null;
-      if (fp && !fp.error && fp.questions.length === flagged.length) {
-        flagged.forEach((f, n) => {
-          const r = fp.questions[n];
-          const cand = { category: questions[f.i].category, level: questions[f.i].level, q: String(r.q || "").trim(), a: String(r.a || "").trim() };
-          if (cand.q && cand.a) questions[f.i] = cand;
-        });
-      }
-      console.log("[jeopardy] review: " + flagged.length + " ersetzt (" + flagged.map(f => f.why).join("; ") + ")");
+// Generate for one category, store every candidate, return the board's five
+// (one per level). Levels without a clean fresh candidate fall back to the
+// pool, then to whatever the model wrote.
+function produceCategory(app, cat, people, taken) {
+  const rows = catalogRows(app, cat);
+  const avoid = avoidFor(app, cat, people, rows);
+  const g = generateCategory(cat, avoid);
+  if (!g.ok) return { ok: false, error: g.error };
+  for (const c of g.cands) {
+    const dupInCatalog = c.lint === "Antwort schon im Katalog";
+    if (dupInCatalog) continue; // keep the catalog free of duplicates
+    try { c.cid = saveCandidate(app, cat, c, g.model); } catch (err) { console.log("[jeopardy] save candidate:", err); }
+  }
+  const used = {};
+  for (const k in taken) used[k] = true;
+  const out = [];
+  for (let lvl = 1; lvl <= 5; lvl++) {
+    const atLvl = shuffle(g.cands.filter(c => c.level === lvl));
+    let pick = atLvl.find(c => !c.lint && !used[ansKey(c.a)]);
+    if (!pick) {
+      const fromPool = shuffle(rows).find(r => r.getInt("level") === lvl && !r.getBool("flagged")
+        && !used[r.getString("aKey")] && !seenByAny(r, people));
+      if (fromPool) pick = rowToQ(fromPool, cat);
     }
-  } catch (err) { console.log("[jeopardy] review pass:", err); }
+    if (!pick) pick = atLvl.find(c => !used[ansKey(c.a)]) || atLvl[0];
+    if (!pick) return { ok: false, error: `keine Frage für Stufe ${lvl} in „${cat}"` };
+    used[ansKey(pick.a)] = true;
+    out.push({ category: cat, level: lvl, q: pick.q, a: pick.a, cid: pick.cid || "" });
+  }
+  return { ok: true, questions: out };
+}
 
-  return { ok: true, board: { questions: questions }, model: req.model };
+// ---- Background jobs ------------------------------------------------------------
+//
+// PocketBase's JS hooks can't run things concurrently, but every HTTP request
+// gets its own goroutine. So a job fires one internal request per category at
+// itself (1 s timeout, the handler keeps running after the caller hangs up) and
+// each of those generates its category in parallel. The last one to finish
+// assembles the round inside a transaction.
+
+const SELF_URL = () => $os.getenv("JEOPARDY_SELF_URL") || "http://127.0.0.1:8090";
+
+function internalToken(app) {
+  let t = app.store().get("jeoInternalToken");
+  if (!t) { t = $security.randomString(40); app.store().set("jeoInternalToken", t); }
+  return t;
+}
+
+// Fire several parts with ONE 1-second hop: the receiving handler re-fires
+// the rest itself (in the background) and then works on the first one.
+function fireMany(app, items) {
+  if (items.length === 1) fireInternal(app, items[0]);
+  else if (items.length > 1) fireInternal(app, { mode: "fan", items: JSON.stringify(items) });
+}
+
+function fireInternal(app, body) {
+  try {
+    $http.send({
+      url: SELF_URL() + "/api/jeopardy/_part", method: "POST",
+      headers: { "content-type": "application/json", "x-jeo-internal": internalToken(app) },
+      body: JSON.stringify(body), timeout: 1,
+    });
+  } catch (_) { /* expected: we don't wait for the answer */ }
+}
+
+const GEN_STALE_MS = 6 * 60 * 1000;
+
+// Start a round. Returns { error, status } | { done: true, ... } (served from
+// the pool, assembled right away) | { jobId } (generation running).
+function startRound(app, o) {
+  const people = peopleOf(o.jrec, o.actor);
+  const taken = eventAnswerKeys(o.jrec);
+
+  let categories = o.categories.slice();
+  let aiCats = o.aiCategories.slice();
+  if (o.surprise) {
+    const recent = {};
+    const rounds = parseArr(o.jrec, "rounds");
+    for (const r of rounds.slice(-3)) for (const c of ((r && r.categories) || [])) recent[catKey(c)] = true;
+    categories = shuffle(SURPRISE_CATS.filter(c => !recent[catKey(c)])).slice(0, 5);
+    aiCats = categories.slice();
+  }
+  if (!categories.length) return { error: "mindestens eine Kategorie", status: 400 };
+  if (categories.length > 8) return { error: "höchstens 8 Kategorien", status: 400 };
+
+  const parts = {};
+  for (const f of o.flagQuestions) {
+    if (!parts[f.category]) parts[f.category] = [];
+    parts[f.category].push(f);
+  }
+  const pending = [], poolServed = [];
+  for (const cat of aiCats) {
+    const fromPool = pickFromPool(app, cat, people, taken);
+    if (fromPool) {
+      parts[cat] = fromPool;
+      for (const q of fromPool) taken[ansKey(q.a)] = true;
+      poolServed.push(cat);
+    } else pending.push(cat);
+  }
+  for (const c of categories) {
+    if (!parts[c] && pending.indexOf(c) === -1) return { error: `Kategorie „${c}" hat keine Fragen`, status: 400 };
+  }
+
+  const jobId = String(Date.now()) + $security.randomString(4);
+  const gen = {
+    id: jobId, status: "running", startedAt: new Date().toISOString(), by: o.actor,
+    categories, pending, poolServed, parts, errors: {}, people,
+    total: categories.length,
+  };
+
+  let busy = false;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", o.jrec.id);
+    const cur = parseObj(j, "gen");
+    if (cur && cur.status === "running" && Date.now() - Date.parse(cur.startedAt || 0) < GEN_STALE_MS) { busy = true; return; }
+    j.set("gen", gen);
+    tx.save(j);
+  });
+  if (busy) return { error: "Es wird gerade schon eine Runde generiert.", status: 409 };
+
+  if (!pending.length) {
+    const res = assemble(app, o.jrec.id, jobId);
+    if (res && res.round) {
+      const push = afterAssemble(app, res);
+      return { done: true, roundId: res.round.id, push };
+    }
+    return { error: (res && res.error) || "Runde konnte nicht gebaut werden", status: 500 };
+  }
+  fireMany(app, pending.map(cat => ({ mode: "job", jrecId: o.jrec.id, jobId, category: cat })));
+  return { jobId };
+}
+
+// Store one category's result (or error) on the job and assemble when all are
+// in. Everything runs in one transaction — PocketBase serialises write
+// transactions, so two categories finishing at once can't both assemble.
+function submitPart(app, jrecId, jobId, cat, questions, error) {
+  let gone = false;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", jrecId);
+    const gen = parseObj(j, "gen");
+    if (!gen || gen.id !== jobId || gen.status !== "running") { gone = true; return; }
+    if (questions) gen.parts[cat] = questions;
+    else gen.errors[cat] = String(error || "Fehler").slice(0, 300);
+    j.set("gen", gen);
+    tx.save(j);
+  });
+  if (gone) return null;
+  return assemble(app, jrecId, jobId);
+}
+
+function assemble(app, jrecId, jobId) {
+  let out = null;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", jrecId);
+    const gen = parseObj(j, "gen");
+    if (!gen || gen.id !== jobId || gen.status !== "running") return;
+    const open = gen.pending.filter(c => !gen.parts[c] && !gen.errors[c]);
+    if (open.length) return;
+    const failed = Object.keys(gen.errors || {});
+    if (failed.length) {
+      gen.status = "error";
+      gen.error = `„${failed[0]}": ${gen.errors[failed[0]]}`;
+      j.set("gen", gen);
+      tx.save(j);
+      out = { error: gen.error };
+      return;
+    }
+
+    const questions = [];
+    for (const cat of gen.categories) {
+      for (const q of (gen.parts[cat] || [])) {
+        const base = { category: cat, level: Number(q.level) || 1, q: String(q.q || ""), a: String(q.a || ""), winnerUserId: null, revealed: false };
+        if (q.type === "flag") { base.type = "flag"; base.flagCode = String(q.flagCode || ""); }
+        if (q.cid) base.cid = q.cid;
+        questions.push(base);
+      }
+    }
+
+    // Picker order. In TEAM mode the turn belongs to a team, so we rotate
+    // through team ids; otherwise we shuffle the participants.
+    const participants = parseArr(j, "participants").filter(x => typeof x === "string" && x);
+    const teamsArr = parseArr(j, "teams").filter(t => t && t.id && Array.isArray(t.members) && t.members.length > 0);
+    const pickerOrder = teamsArr.length ? shuffle(teamsArr.map(t => t.id)) : shuffle(participants);
+
+    const round = {
+      id: String(Date.now()), jobId: gen.id,
+      startedAt: new Date().toISOString(), finishedAt: null,
+      categories: gen.categories, pickerOrder, pickerIdx: 0, questions,
+    };
+    const rounds = parseArr(j, "rounds").concat([round]);
+    j.set("rounds", rounds);
+    j.set("categories", gen.categories);
+    j.set("gen", null);
+    tx.save(j);
+    markSeen(tx, questions.map(q => q.cid).filter(Boolean), gen.people || []);
+    out = {
+      round, roundsLen: rounds.length, jrecId: j.id, eventId: j.getString("event"),
+      actor: gen.by, participants, people: gen.people || [],
+      aiCats: (gen.poolServed || []).concat(gen.pending || []),
+      generated: (gen.pending || []).length > 0,
+    };
+  });
+  return out;
+}
+
+// Event live, pushes, and topping up the pool: every AI category that can't
+// fill another board of unseen questions gets one background generation, so
+// the NEXT round in these categories starts instantly.
+function afterAssemble(app, res) {
+  try {
+    const ev = app.findRecordById("events", res.eventId);
+    if (!ev.getBool("active")) { ev.set("active", true); app.save(ev); }
+  } catch (_) {}
+
+  const pushInfo = { targeted: [], reachable: [], unreachable: [] };
+  try {
+    const push = require(`${__hooks}/push_lib.js`);
+    const targets = res.participants.filter(id => id && id !== res.actor);
+    pushInfo.targeted = targets;
+    const r = push.notify(app, {
+      users: targets, event: res.eventId, category: "game", actor: res.actor,
+      title: "🎤 Jeopardy-Runde gestartet!",
+      body: "Eine neue Runde läuft — du bist dabei. Handy raus!",
+      url: `/?event=${res.eventId}&goto=jeopardy`,
+      tag: `jeo-${res.jrecId}-${res.roundsLen}`,
+    });
+    pushInfo.reachable = (r && r.reachable) || [];
+    pushInfo.unreachable = targets.filter(id => pushInfo.reachable.indexOf(id) === -1);
+    // The starter may have locked the phone while it generated.
+    if (res.generated && res.actor) {
+      push.notify(app, {
+        users: [res.actor], event: res.eventId, category: "game", inbox: false,
+        title: "✅ Deine Jeopardy-Runde ist fertig!",
+        body: "Die Fragen sind da — los geht's! 🎤",
+        url: `/?event=${res.eventId}&goto=jeopardy`,
+        tag: `jeo-ready-${res.jrecId}-${res.roundsLen}`,
+      });
+    }
+  } catch (err) { console.log("[push] jeopardy round:", err); }
+  try { app.store().set("jeoPush:" + res.round.jobId, pushInfo); } catch (_) {}
+
+  try {
+    const taken = {};
+    for (const q of res.round.questions) if (q.a) taken[ansKey(q.a)] = true;
+    fireMany(app, res.aiCats.filter(cat => !pickFromPool(app, cat, res.people, taken))
+      .map(cat => ({ mode: "refill", jrecId: res.jrecId, category: cat })));
+  } catch (err) { console.log("[jeopardy] refill:", err); }
+  return pushInfo;
+}
+
+// Body of the internal /_part request.
+function runPart(app, p) {
+  if (p.mode === "fan") {
+    let items = [];
+    try { items = JSON.parse(p.items || "[]"); } catch (_) {}
+    for (const it of items.slice(1)) fireInternal(app, it);
+    if (items[0]) runPart(app, items[0]);
+    return;
+  }
+  let j;
+  try { j = app.findRecordById("jeopardy", p.jrecId); } catch (_) { return; }
+  if (p.mode === "refill") {
+    const people = peopleOf(j, "");
+    const g = generateCategory(p.category, avoidFor(app, p.category, people));
+    if (g.ok) for (const c of g.cands) {
+      if (c.lint === "Antwort schon im Katalog") continue;
+      try { saveCandidate(app, p.category, c, g.model); } catch (_) {}
+    }
+    return;
+  }
+  const gen = parseObj(j, "gen");
+  if (!gen || gen.id !== p.jobId || gen.status !== "running") return;
+  const taken = eventAnswerKeys(j);
+  for (const c in gen.parts) for (const q of gen.parts[c]) if (q.a) taken[ansKey(q.a)] = true;
+  const r = produceCategory(app, p.category, gen.people || [], taken);
+  const res = submitPart(app, p.jrecId, p.jobId, p.category, r.ok ? r.questions : null, r.ok ? "" : r.error);
+  if (res && res.round) afterAssemble(app, res);
+  else if (res && res.error) console.log("[jeopardy] job failed:", res.error);
+}
+
+// Long-poll for MCP-style callers that want the finished round in the reply.
+function waitForJob(app, jrecId, jobId, maxMs) {
+  const until = Date.now() + maxMs;
+  while (Date.now() < until) {
+    sleep(1500);
+    let j;
+    try { j = app.findRecordById("jeopardy", jrecId); } catch (_) { return { error: "jeopardy row vanished" }; }
+    const gen = parseObj(j, "gen");
+    if (gen && gen.id === jobId) {
+      if (gen.status === "error") return { error: gen.error || "Generierung fehlgeschlagen" };
+      continue;
+    }
+    const round = parseArr(j, "rounds").find(r => r && r.jobId === jobId);
+    if (round) return { roundId: round.id, push: app.store().get("jeoPush:" + jobId) || null };
+    return { error: "Generierung abgebrochen" };
+  }
+  return { pending: true };
+}
+
+// Swap one question ("taugt nicht"): pool first (instant), else generate.
+function replaceQuestion(app, o) {
+  const people = peopleOf(o.jrec, o.actor);
+  const taken = eventAnswerKeys(o.jrec);
+  for (const x of o.exclude) taken[ansKey(x)] = true;
+  if (o.replaceCid) flagQuestion(app, o.replaceCid, "als „taugt nicht“ ersetzt");
+  const rows = catalogRows(app, o.category);
+  const fromPool = shuffle(rows).find(r => r.getInt("level") === o.level && !r.getBool("flagged")
+    && !taken[r.getString("aKey")] && !seenByAny(r, people));
+  let q;
+  if (fromPool) q = rowToQ(fromPool, o.category);
+  else {
+    const r = produceCategory(app, o.category, people, taken);
+    if (!r.ok) return { error: r.error };
+    q = r.questions.find(x => x.level === o.level) || r.questions[0];
+  }
+  if (q.cid) markSeen(app, [q.cid], people);
+  return { question: q };
 }
 
 // Auth gate: only site admin / event creator / event-host may generate.
@@ -276,4 +740,7 @@ function jeoAuthOk(e, eventId) {
   return { ev: ev, auth: auth };
 }
 
-module.exports = { jeoLint, generateBoard, parseArr, jeoAuthOk };
+module.exports = {
+  parseArr, parseObj, jeoLint, jeoAuthOk, catKey, ansKey,
+  startRound, runPart, waitForJob, replaceQuestion, internalToken,
+};

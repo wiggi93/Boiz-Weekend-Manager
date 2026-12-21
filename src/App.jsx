@@ -17,7 +17,7 @@ import {
   listMyInvites, listEventInvites, getInviteContacts, createInvite, acceptInvite, declineInvite, subscribeMyInvites,
   loadEventStats, setStatsBonus, resetEventStats,
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers,
-  getJeopardy, updateJeopardy, ensureJeopardy, generateJeopardyBoard, startJeopardyRound,
+  getJeopardy, updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound,
   listCompetitions, createCompetition, updateCompetition, deleteCompetition,
   listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
@@ -253,11 +253,6 @@ export default function App() {
   // avoid clobbering an optimistic move that hasn't round-tripped yet (which
   // made tiles flash open→closed).
   const jeopardyWriteRef = useRef(0);
-  // Server-side round generation in progress (shows a blocking overlay). The
-  // round is built + saved on the backend, so this can clear when the new
-  // round lands via realtime even if the request itself dropped.
-  const [jeoGenerating, setJeoGenerating] = useState(false);
-  const jeoGenRoundsRef = useRef(0); // rounds count when generation started
   const [kitty, setKitty] = useState(null);
   const kittyRef = useRef(null);
   useEffect(() => { kittyRef.current = kitty; }, [kitty]);
@@ -720,10 +715,12 @@ export default function App() {
   }, [me?.id, refreshCurrentEvent]);
 
   // (b) Jeopardy poll backstop — only runs while a round is unfinished.
+  // Also while the server generates a round: jeopardy.gen carries the
+  // progress, and the poll catches the round if realtime misses it.
   const jeopardyRoundLive = (() => {
     const rs = jeopardy?.rounds || [];
     const last = rs[rs.length - 1];
-    return !!(last && !last.finishedAt);
+    return !!(last && !last.finishedAt) || jeopardy?.gen?.status === 'running';
   })();
   useEffect(() => {
     if (!currentEventId || !jeopardyRoundLive) return;
@@ -748,26 +745,18 @@ export default function App() {
     return () => clearInterval(id);
   }, [currentEventId, jeopardyRoundLive]);
 
-  // While a round is being generated server-side, poll for it to appear (works
-  // even before any round exists, and even if the start-round request dropped
-  // because the phone was locked). Clears the blocking overlay on arrival, with
-  // a timeout fallback so it never hangs forever.
+  // "Deine Runde ist da" for the host who started a background generation:
+  // gen (with my id) disappears and a new round shows up.
+  const jeoGenSeenRef = useRef(null); // last running job { id, by }
   useEffect(() => {
-    if (!jeoGenerating || !currentEventId) return;
-    let done = false;
-    const check = async () => {
-      try {
-        const fresh = await getJeopardy(currentEventId);
-        if (fresh && (fresh.rounds || []).length > jeoGenRoundsRef.current) {
-          jeopardyRef.current = fresh; setJeopardy(fresh);
-          done = true; setJeoGenerating(false);
-        }
-      } catch (_) {}
-    };
-    const id = setInterval(check, 3000);
-    const timeout = setTimeout(() => { if (!done) setJeoGenerating(false); }, 140000);
-    return () => { clearInterval(id); clearTimeout(timeout); };
-  }, [jeoGenerating, currentEventId]);
+    const gen = jeopardy?.gen;
+    if (gen?.status === 'running') { jeoGenSeenRef.current = { id: gen.id, by: gen.by }; return; }
+    const prev = jeoGenSeenRef.current;
+    if (!prev) return;
+    jeoGenSeenRef.current = null;
+    const landed = (jeopardy?.rounds || []).some(r => r.jobId === prev.id);
+    if (landed && prev.by === me?.id) showToast('Die Runde ist da 🎤 Viel Spaß!');
+  }, [jeopardy?.gen, jeopardy?.rounds, me?.id]);
 
   useEffect(() => { if (lobbyView === 'admin') refreshAllEvents(); }, [lobbyView, refreshAllEvents]);
 
@@ -1257,31 +1246,21 @@ export default function App() {
       }
     }
 
-    // Fire and let it run server-side. Close the drawer + show a blocking
-    // overlay; the round lands via realtime/poll even if this request drops
-    // (phone locked/backgrounded) — the backend saves it regardless.
-    jeoGenRoundsRef.current = (jeopardyRef.current?.rounds || []).length;
+    // The server answers right away: either the round is already there (all
+    // categories came from the question catalog) or it generates in the
+    // background — jeopardy.gen shows the progress on every device, so the
+    // host can keep using the app or lock the phone.
     setModuleSettingsOpen(null);
-    setJeoGenerating(true);
-    // Optimistically reflect the event going live for the host.
     const curEv = eventRef.current;
     if (curEv && !curEv.active) { const nextEv = { ...curEv, active: true }; eventRef.current = nextEv; setCurrentEvent(nextEv); }
-
     try {
-      await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise });
-      await refreshCurrentEvent();
-      setJeoGenerating(false);
-      showToast('Neue Runde mit frischen Fragen 🎤');
+      const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise });
+      if (res?.instant) showToast('Neue Runde ⚡ aus dem Fragen-Katalog');
+      else showToast('Fragen werden im Hintergrund generiert ⏳');
+      const fresh = await getJeopardy(currentEventId).catch(() => null);
+      if (fresh) { jeopardyRef.current = fresh; setJeopardy(fresh); }
     } catch (e) {
-      if (e?.pending) {
-        // Request dropped, but the server keeps generating + saving. Leave the
-        // overlay up; the effect below clears it when the round arrives (or a
-        // timeout fallback fires).
-        showToast('Generierung läuft weiter — du kannst das Handy weglegen 😌');
-        return;
-      }
-      setJeoGenerating(false);
-      showToast(`Frage-Gen Fehler: ${e?.message?.slice?.(0, 80) || e}`);
+      showToast(`Runde konnte nicht starten: ${e?.message?.slice?.(0, 90) || e}`);
     }
   };
 
@@ -1293,14 +1272,14 @@ export default function App() {
     const rounds = cur?.rounds || [];
     const q = rounds[ri]?.questions?.[qi];
     if (!q) return;
-    // Collect everything used so the replacement doesn't repeat.
-    const usedQA = []; const usedFlagCodes = [];
+    // Answers on this round's board must not come back as the replacement.
+    // (The server additionally skips everything from earlier rounds and
+    // everything the players have seen before.)
+    const usedFlagCodes = [];
     for (const r of rounds) {
-      for (const qq of (r.questions || [])) {
-        if (qq.type === 'flag') { if (qq.flagCode) usedFlagCodes.push(qq.flagCode); }
-        else { if (qq.q) usedQA.push(qq.q); if (qq.a) usedQA.push(qq.a); }
-      }
+      for (const qq of (r.questions || [])) if (qq.type === 'flag' && qq.flagCode) usedFlagCodes.push(qq.flagCode);
     }
+    const boardAnswers = (rounds[ri]?.questions || []).filter(qq => qq.type !== 'flag' && qq.a).map(qq => qq.a);
     let patchFields;
     try {
       if (q.type === 'flag') {
@@ -1308,11 +1287,10 @@ export default function App() {
         if (!pick) throw new Error('keine Flagge');
         patchFields = { type: 'flag', flagCode: pick.code, q: 'Welches Land zeigt diese Flagge?', a: pick.name };
       } else {
-        const board = await generateJeopardyBoard(currentEventId, [q.category], usedQA);
-        const qs = board.questions || [];
-        const chosen = qs.find(x => (Number(x.level) || 1) === q.level) || qs[0];
+        const res = await replaceJeopardyQuestion(currentEventId, { category: q.category, level: q.level, exclude: boardAnswers, replaceCid: q.cid || '' });
+        const chosen = (res.questions || [])[0];
         if (!chosen) throw new Error('keine Frage');
-        patchFields = { q: String(chosen.q || ''), a: String(chosen.a || ''), type: undefined, flagCode: undefined };
+        patchFields = { q: String(chosen.q || ''), a: String(chosen.a || ''), cid: chosen.cid || '', type: undefined, flagCode: undefined };
       }
     } catch (e) {
       showToast(`Neu-Generieren fehlgeschlagen: ${e?.message?.slice?.(0, 60) || e}`);
@@ -1330,7 +1308,7 @@ export default function App() {
       }),
     });
     await onJeopardyPatch({ rounds: next });
-    showToast('Neue Frage generiert 🔄');
+    showToast('Neue Frage 🔄');
   };
 
   const onKittyPatch = async (patch) => {
@@ -1660,7 +1638,7 @@ export default function App() {
     if (p === 'jeopardy') return (
       <JeopardyView
         me={me} jeopardy={jeopardy} members={eventMembers} admin={admin} active={currentEvent.active}
-        onPatch={onJeopardyPatch} onJeopardyRegenerate={onJeopardyRegenerate}
+        onPatch={onJeopardyPatch} onJeopardyRegenerate={onJeopardyRegenerate} onStartRound={onJeopardyGenerate}
         onOpenSettings={() => setModuleSettingsOpen('jeopardy')}
       />
     );
@@ -1792,7 +1770,6 @@ export default function App() {
           onClose={() => setDetailUserId(null)}
         />
       )}
-      {jeoGenerating && <JeoGeneratingOverlay />}
       {toast && <Toast toast={toast} />}
       {confirmDlg && <ConfirmDialog {...confirmDlg} />}
     </div>
@@ -2827,7 +2804,11 @@ function StartView({
     if (modules.includes('jeopardy')) {
       const rs = jeopardy?.rounds || [];
       const last = rs[rs.length - 1];
-      if (last && !last.finishedAt) {
+      const gen = jeopardy?.gen;
+      if (gen?.status === 'running' && Date.now() - (Date.parse(gen.startedAt || '') || 0) < JEO_GEN_STALE_MS) {
+        const done = Object.keys(gen.parts || {}).length;
+        out.push({ key: 'jeo-gen', icon: <span className="ww-spinner" style={{ color: 'var(--amber)' }} />, title: 'Neue Jeopardy-Runde kommt', sub: `Fragen werden generiert · ${done}/${(gen.categories || []).length} Kategorien`, go: ['jeopardy'] });
+      } else if (last && !last.finishedAt) {
         out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
@@ -2916,6 +2897,11 @@ function GamesView({
     if (id === 'jeopardy') {
       const rs = jeopardy?.rounds || [];
       const last = rs[rs.length - 1];
+      const gen = jeopardy?.gen;
+      if (gen?.status === 'running' && Date.now() - (Date.parse(gen.startedAt || '') || 0) < JEO_GEN_STALE_MS) {
+        return <><span className="ww-spinner" style={{ width: 11, height: 11, borderWidth: 1.5, marginRight: 6, color: 'var(--amber)' }} />Runde wird generiert · {Object.keys(gen.parts || {}).length}/{(gen.categories || []).length}</>;
+      }
+      if (gen?.status === 'error') return '⚠️ Generierung fehlgeschlagen';
       if (last && !last.finishedAt) return `🔴 Runde ${rs.length} läuft`;
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
@@ -3753,10 +3739,19 @@ function JeoCountdown({ startedAt, seconds }) {
   );
 }
 
-function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSettings, onJeopardyRegenerate }) {
+function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSettings, onJeopardyRegenerate, onStartRound }) {
   const [expandedRound, setExpandedRound] = useState(null); // round id whose board is expanded in history
   const [compliment, setCompliment] = useState(null); // spicy-mode popup text
   const [regenBusy, setRegenBusy] = useState(false); // regenerating the open question
+  // My last verdict, undoable for a few seconds ("Falsch gewertet · Rückgängig").
+  const [undo, setUndo] = useState(null);
+  // Host correction sheet for an already judged tile: { ri, qi }.
+  const [fixTile, setFixTile] = useState(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(u => (u === undo ? null : u)), 10000);
+    return () => clearTimeout(t);
+  }, [undo]);
   // Aufgedeckte Lösungen — NUR lokal auf diesem Gerät, nichts wird gesynct.
   // Jeder entscheidet für sich, ob er aufdeckt; der dran-Spieler nie.
   const [revealedKeys, setRevealedKeys] = useState(() => new Set());
@@ -3837,15 +3832,45 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
   // --- hostPlays helpers ---
   // Patches one question. `advanceTurn=true` also rotates pickerIdx by 1 so
-  // the next player gets to pick a tile.
+  // the next player gets to pick a tile — except for a tile the host re-opened
+  // for a second try: its turn already passed, so judging it again doesn't
+  // move the rotation a second time.
   const resolveQuestion = (ri, qi, qPatch, advanceTurn) => {
     const next = rounds.map((r, i) => {
       if (i !== ri) return r;
-      const qs = r.questions.map((q, j) => j === qi ? { ...q, ...qPatch } : q);
+      const cur = r.questions[qi];
+      const advance = advanceTurn && !cur?.reopened;
+      const qs = r.questions.map((q, j) => j === qi ? { ...q, ...qPatch, ...(advanceTurn ? { reopened: false } : {}) } : q);
       let pickerIdx = r.pickerIdx || 0;
       const len = (r.pickerOrder || []).length;
-      if (advanceTurn && len > 0) pickerIdx = (pickerIdx + 1) % len;
+      if (advance && len > 0) pickerIdx = (pickerIdx + 1) % len;
       return { ...r, questions: qs, pickerIdx };
+    });
+    onPatch({ rounds: next });
+    return next[ri];
+  };
+
+  // Judge a tile and remember the state before, so whoever judged can undo a
+  // slip ("Falsch" instead of "Richtig") right away — before the game moves on.
+  const judge = (ri, qi, qPatch, label) => {
+    const before = rounds[ri]; const prevQ = before?.questions?.[qi]; if (!prevQ) return;
+    const after = resolveQuestion(ri, qi, { ...qPatch, answeredBy: prevQ.currentlyAnswering || qPatch.winnerUserId || null }, true);
+    setUndo({ ri, qi, roundId: before.id, prevQ, prevPickerIdx: before.pickerIdx || 0, nextPickerIdx: after?.pickerIdx || 0, label });
+  };
+  // Only while nothing happened since: no other tile opened, turn unchanged.
+  // Otherwise the host fixes the tile from the board instead.
+  const undoStillPossible = (u) => {
+    const r = u && rounds[u.ri];
+    if (!r || r.id !== u.roundId || r.finishedAt) return false;
+    if ((r.pickerIdx || 0) !== u.nextPickerIdx) return false;
+    return !(r.questions || []).some((q, j) => j !== u.qi && q.opened && !q.winnerUserId);
+  };
+  const undoVerdict = () => {
+    const u = undo; setUndo(null);
+    if (!undoStillPossible(u)) return;
+    const next = rounds.map((x, i) => i !== u.ri ? x : {
+      ...x, pickerIdx: u.prevPickerIdx,
+      questions: x.questions.map((q, j) => j === u.qi ? u.prevQ : q),
     });
     onPatch({ rounds: next });
   };
@@ -3871,7 +3896,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   const submitTypedAnswer = (ri, qi, text) => resolveQuestion(ri, qi, { typedAnswer: String(text || '').slice(0, 200) }, false);
   // markRight does NOT clear triedUsers — those users tried wrong and keep
   // their −half penalty in the round scoring.
-  const markRight = (ri, qi, who) => resolveQuestion(ri, qi, { winnerUserId: who, revealed: true, resolved: true, opened: false, currentlyAnswering: null }, true);
+  const markRight = (ri, qi, who) => judge(ri, qi, { winnerUserId: who, revealed: true, resolved: true, opened: false, currentlyAnswering: null }, '✓ Richtig gewertet');
   // Aufdecken passiert nur lokal (kein Patch): niemand deckt für andere auf.
   const revealForMe = (key) => setRevealedKeys(prev => {
     const next = new Set(prev);
@@ -3886,18 +3911,34 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   const markWrong = (ri, qi) => {
     const q = rounds[ri]?.questions?.[qi]; if (!q) return;
     const tried = Array.from(new Set([...(q.triedUsers || []), q.currentlyAnswering].filter(Boolean)));
-    resolveQuestion(ri, qi, { opened: false, currentlyAnswering: null, triedUsers: tried, revealed: true, resolved: true }, true);
+    judge(ri, qi, { opened: false, currentlyAnswering: null, triedUsers: tried, revealed: true, resolved: true }, '✗ Falsch gewertet');
   };
   // closeQuestion ("Niemand") also preserves triedUsers so penalties for
   // everyone who tried still apply.
-  const closeQuestion = (ri, qi) => resolveQuestion(ri, qi, { opened: false, currentlyAnswering: null, revealed: true, resolved: true }, true);
+  const closeQuestion = (ri, qi) => judge(ri, qi, { opened: false, currentlyAnswering: null, revealed: true, resolved: true }, 'Frage geschlossen');
 
-  // Correct a mis-judged tile (admin): reset it to fresh/unanswered so it can
-  // be re-opened and re-judged. Removes its points until it's resolved again.
-  const correctTile = async (ri, qi) => {
-    if (!admin) return;
-    if (!await appConfirm('Wertung korrigieren? Das Feld wird zurückgesetzt und kann neu beantwortet werden.', { title: 'Wertung korrigieren?', okLabel: 'Zurücksetzen' })) return;
-    resolveQuestion(ri, qi, { winnerUserId: null, triedUsers: [], opened: false, currentlyAnswering: null, resolved: false, revealed: false }, false);
+  // Host correction of an already judged tile (sheet below). Changing the
+  // verdict never touches the turn order — the game simply goes on.
+  const answererOf = (q) => q.answeredBy || q.winnerUserId || (q.triedUsers || [])[(q.triedUsers || []).length - 1] || null;
+  const fixVerdict = (ri, qi, kind, who) => {
+    const q = rounds[ri]?.questions?.[qi]; if (!q) return;
+    const base = { opened: false, currentlyAnswering: null, revealed: true, resolved: true };
+    if (kind === 'right') {
+      resolveQuestion(ri, qi, { ...base, winnerUserId: who, triedUsers: (q.triedUsers || []).filter(u => u !== who) }, false);
+    } else if (kind === 'wrong') {
+      resolveQuestion(ri, qi, { ...base, winnerUserId: null, triedUsers: Array.from(new Set([...(q.triedUsers || []), who].filter(Boolean))) }, false);
+    } else if (kind === 'none') {
+      resolveQuestion(ri, qi, { ...base, winnerUserId: null, triedUsers: [] }, false);
+    } else if (kind === 'again') {
+      // Same player answers again; the turn already moved on when the tile
+      // was first judged, so `reopened` keeps it from moving twice.
+      resolveQuestion(ri, qi, {
+        opened: true, resolved: false, revealed: false, winnerUserId: null, triedUsers: [], typedAnswer: '',
+        currentlyAnswering: who || null, answerStartedAt: new Date().toISOString(), reopened: true,
+      }, false);
+    }
+    setFixTile(null);
+    setUndo(null);
   };
 
   // Current picker derivation. In team mode pickerOrder holds TEAM ids (the turn
@@ -3965,8 +4006,17 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         <StatPill label="Event-Pkt" value={totalEventPts} accent />
       </div>
 
+      {jeopardy.gen && (
+        <JeoGenCard gen={jeopardy.gen} admin={admin}
+          onCancel={async () => {
+            if (jeopardy.gen.status === 'running' && !await appConfirm('Schon fertige Fragen bleiben im Katalog für später.', { title: 'Generierung stoppen?', okLabel: 'Stoppen', destructive: true })) return;
+            onPatch({ gen: null });
+          }}
+          onRetry={() => onStartRound && onStartRound(jeopardy.gen.categories || [])} />
+      )}
+
       {/* Start button whenever there's no active (unfinished) round. */}
-      {(!currentRound || currentRound.finishedAt) && (
+      {(!currentRound || currentRound.finishedAt) && !(jeopardy.gen?.status === 'running' && Date.now() - (Date.parse(jeopardy.gen.startedAt || '') || 0) < JEO_GEN_STALE_MS) && (
         admin ? (
           <button className="ww-big-cta green" style={{ marginTop: 6 }} onClick={onOpenSettings}>
             <Plus size={20} /><span>{rounds.length ? 'Neue Runde starten' : 'Runde starten'}</span>
@@ -4029,7 +4079,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
                     if (currentRound.finishedAt || q.opened) return;
                     // A resolved tile: admins may tap it to correct a wrong
                     // judgement (resets it); everyone else can't re-open it.
-                    if (done) { if (admin) correctTile(currentRoundIdx, q._qi); return; }
+                    if (done) { if (admin) setFixTile({ ri: currentRoundIdx, qi: q._qi }); return; }
                     // Turn-based (both modes): only the current picker (or the
                     // host as failsafe when there's no rotation yet) opens a
                     // tile; the picker auto-becomes the answerer ("dran").
@@ -4059,7 +4109,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
 
           {admin && (
             <p className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 8 }}>
-              ✎ Als Host: gewertetes Feld antippen, um eine Fehlwertung zu korrigieren.
+              ✎ Als Host: gewertetes Feld antippen, um die Wertung zu ändern.
             </p>
           )}
 
@@ -4358,7 +4408,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
                     try { await onJeopardyRegenerate(activeOpen.ri, activeOpen.qi); } catch (_) {}
                     finally { setRegenBusy(false); }
                   }}>
-                  <RotateCcw size={16} /> {regenBusy ? 'Neue Frage wird generiert…' : `Frage taugt nicht — andere Frage (noch ${left}×)`}
+                  {regenBusy ? <span className="ww-spinner" /> : <RotateCcw size={16} />} {regenBusy ? 'Neue Frage wird gesucht…' : `Frage taugt nicht — andere Frage (noch ${left}×)`}
                 </button>
               );
             })()}
@@ -4372,8 +4422,65 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         );
       })()}
 
+      {undo && !fixTile && undoStillPossible(undo) && createPortal(
+        <div className="jq-undo" role="status">
+          <span>{undo.label}</span>
+          <button onClick={undoVerdict}><RotateCcw size={14} /> Rückgängig</button>
+        </div>,
+        document.body
+      )}
+
+      {fixTile && (() => {
+        const r = rounds[fixTile.ri]; const q = r?.questions?.[fixTile.qi];
+        if (!q || r.finishedAt || q.opened) return null;
+        const pts = levelPoints(q.level); const half = Math.floor(pts / 2);
+        const nm = (u) => u ? `${u.emoji || '🍺'} ${u.displayName || u.email}` : '?';
+        const ans = answererOf(q); const ansU = ans ? usersById[ans] : null;
+        const tried = (q.triedUsers || []).filter(u => u !== q.winnerUserId);
+        const verdict = q.winnerUserId
+          ? `✓ Richtig — ${nm(usersById[q.winnerUserId])} (+${pts})`
+          : tried.length ? `✗ Falsch — ${tried.map(u => nm(usersById[u])).join(', ')} (−${half})` : 'keine Wertung';
+        const order = ansU ? [ansU, ...participants.filter(p => p.id !== ans)] : participants;
+        const otherOpen = !!activeOpen;
+        return (
+          <ModuleSettingsDrawer title={`Wertung ändern · ${q.category} · ${pts}`} onClose={() => setFixTile(null)}>
+            <JeoPrompt q={q} />
+            <div className="ww-jeo-answer">💡 {q.a}</div>
+            <div className="jf-now">Bisher: <b>{verdict}</b></div>
+            <label className="ww-label" style={{ marginTop: 14 }}>RICHTIG BEANTWORTET VON</label>
+            <div className="jf-people">
+              {order.map(u => (
+                <button key={u.id} className={`jf-person ${q.winnerUserId === u.id ? 'on' : ''}`}
+                  onClick={() => fixVerdict(fixTile.ri, fixTile.qi, 'right', u.id)}>
+                  <span>{u.emoji || '🍺'}</span>
+                  <span className="jf-name">{u.displayName || u.email}{u.id === ans ? <em> · hat geantwortet</em> : null}</span>
+                  {q.winnerUserId === u.id ? <Check size={14} /> : <span className="jf-pts">+{pts}</span>}
+                </button>
+              ))}
+            </div>
+            {ans && (
+              <button className="ww-big-cta" style={{ marginTop: 12, background: 'var(--red)', boxShadow: 'none' }}
+                disabled={!q.winnerUserId && (q.triedUsers || []).includes(ans)}
+                onClick={() => fixVerdict(fixTile.ri, fixTile.qi, 'wrong', ans)}>
+                <X size={18} /><span>Falsch für {ansU?.displayName || 'Antwortenden'} (−{half})</span>
+              </button>
+            )}
+            <button className="ww-big-cta" style={{ marginTop: 10 }} disabled={otherOpen}
+              onClick={() => fixVerdict(fixTile.ri, fixTile.qi, 'again', ans || currentPickerId)}>
+              <RotateCcw size={18} /><span>{ansU ? `${ansU.displayName || 'Nochmal'} nochmal antworten lassen` : 'Nochmal beantworten lassen'}</span>
+            </button>
+            {otherOpen && <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>Geht erst, wenn die gerade offene Frage gewertet ist.</p>}
+            <button className="ww-mini-btn" style={{ marginTop: 12 }} onClick={() => fixVerdict(fixTile.ri, fixTile.qi, 'none')}>
+              Keine Wertung · niemand bekommt Punkte
+            </button>
+            <p className="ww-muted" style={{ fontSize: 11, marginTop: 10 }}>
+              Die Reihenfolge, wer dran ist, bleibt dabei unverändert.
+            </p>
+          </ModuleSettingsDrawer>
+        );
+      })()}
+
       {compliment && <ComplimentOverlay text={compliment} onClose={() => setCompliment(null)} />}
-      {regenBusy && <JeoGeneratingOverlay />}
     </>
   );
 }
@@ -4727,8 +4834,10 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
         <Play size={20} /><span>{busy ? 'Starte…' : 'Neue Runde starten'}</span>
       </button>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
-        Wird im Hintergrund generiert (ca. 15–40 Sek) — du kannst das Handy
-        weglegen, die Runde erscheint von selbst, sobald sie fertig ist.
+        Kategorien, die ihr schon gespielt habt, starten sofort aus dem
+        Fragen-Katalog (nur Fragen, die noch keiner von euch hatte). Neue
+        Kategorien werden im Hintergrund generiert (meist unter einer Minute) —
+        die App bleibt benutzbar, die Runde erscheint von selbst.
       </p>
       <p className="ww-muted" style={{ fontSize: 11, marginTop: 6 }}>
         💡 Einzelne Runden löschst du jetzt direkt unter „Vergangene Runden".
@@ -4737,19 +4846,66 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
   );
 }
 
-// Full-screen blocking spinner while the board is being generated, so nobody
-// taps something else mid-generation.
-function JeoGeneratingOverlay() {
-  return createPortal(
-    <div className="ww-jeo-gen" role="alertdialog" aria-modal="true" aria-label="Fragen werden generiert">
-      <div className="ww-jeo-gen-inner">
-        <div className="ww-jeo-gen-spinner" />
-        <div className="ww-jeo-gen-emoji">🎤</div>
-        <div className="ww-jeo-gen-title">Fragen werden generiert…</div>
-        <div className="ww-jeo-gen-sub">Claude tüftelt gerade dein Brett aus. Kurz Geduld — nicht wegtippen 😉</div>
+// Background generation of the next round (jeopardy.gen, via realtime) —
+// shown to everyone, so nobody wonders whether something is happening. The
+// app stays usable; the round appears by itself.
+const JEO_GEN_STALE_MS = 6 * 60 * 1000;
+function JeoGenCard({ gen, admin, onCancel, onRetry }) {
+  const [now, setNow] = useState(Date.now());
+  const running = gen?.status === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  if (!gen) return null;
+  const started = Date.parse(gen.startedAt || '') || now;
+  const secs = Math.max(0, Math.round((now - started) / 1000));
+  const stale = running && now - started > JEO_GEN_STALE_MS;
+  const cats = gen.categories || [];
+  const ready = (c) => !!(gen.parts || {})[c];
+  const done = cats.filter(ready).length;
+
+  if (gen.status === 'error' || stale) {
+    return (
+      <div className="jg-card error">
+        <div className="jg-head">
+          <span className="jg-icon">⚠️</span>
+          <div className="jg-titles">
+            <b>{stale ? 'Die Generierung hängt' : 'Generierung fehlgeschlagen'}</b>
+            <span>{stale ? 'Seit über 6 Minuten keine Antwort — vermutlich wurde der Server neu gestartet.' : 'Die Fragen konnten nicht erstellt werden.'}</span>
+          </div>
+        </div>
+        {gen.error && <div className="jg-error">{String(gen.error).slice(0, 160)}</div>}
+        {admin ? (
+          <div className="jg-actions">
+            <button className="ww-big-cta green" style={{ marginTop: 0 }} onClick={onRetry}><RotateCcw size={18} /><span>Nochmal versuchen</span></button>
+            <button className="ww-mini-btn" onClick={onCancel}>Verwerfen</button>
+          </div>
+        ) : <div className="ww-muted" style={{ fontSize: 12 }}>Der Host kann es nochmal versuchen.</div>}
       </div>
-    </div>,
-    document.body
+    );
+  }
+
+  return (
+    <div className="jg-card">
+      <div className="jg-head">
+        <span className="ww-spinner jg-spin" />
+        <div className="jg-titles">
+          <b>Neue Runde wird vorbereitet…</b>
+          <span>{done}/{cats.length} Kategorien fertig · {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
+        </div>
+      </div>
+      <div className="jg-cats">
+        {cats.map(c => (
+          <span key={c} className={`jg-cat ${ready(c) ? 'ok' : ''}`}>
+            {ready(c) ? <Check size={12} /> : <span className="ww-spinner" style={{ width: 10, height: 10, borderWidth: 1.5 }} />} {c}
+          </span>
+        ))}
+      </div>
+      <div className="jg-note">Läuft auf dem Server weiter — ihr könnt die App normal benutzen oder das Handy weglegen. Die Runde erscheint von selbst{admin ? ', du bekommst eine Push' : ''}.</div>
+      {admin && <button className="ww-mini-btn" style={{ alignSelf: 'flex-start' }} onClick={onCancel}>Abbrechen</button>}
+    </div>
   );
 }
 

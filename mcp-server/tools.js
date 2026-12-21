@@ -334,7 +334,7 @@ export function registerTools(server, ctx) {
   // ---------- Jeopardy ----------
   server.registerTool('jeopardy_start_round', {
     title: 'Jeopardy-Runde starten',
-    description: 'Startet eine neue Jeopardy-Runde. Entweder mit eigenen Kategorien oder surprise=true (KI denkt sich welche aus). Die Fragen werden serverseitig generiert — das dauert bis zu ~2 Minuten.',
+    description: 'Startet eine neue Jeopardy-Runde. Entweder mit eigenen Kategorien oder surprise=true (Server wählt bunt gemischte Kategorien). Kategorien mit genug ungesehenen Fragen im Katalog starten sofort, neue werden parallel generiert (meist unter einer Minute).',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
       categories: z.array(z.string()).optional().describe('1–5 Kategorien, z.B. ["90er Musik","Kassel","Bier"]'),
@@ -372,6 +372,9 @@ export function registerTools(server, ctx) {
       }
       throw e;
     }
+    if (started?.pending) {
+      return ok('⏳ Die Fragen werden noch generiert — die Runde taucht gleich von selbst in der App auf.');
+    }
     // Be explicit about who was actually reachable — people without push
     // notifications enabled get nothing, and silence there looks like a bug.
     const info = started?.push || {};
@@ -385,7 +388,7 @@ export function registerTools(server, ctx) {
 
     return ok(
       `🎤 Jeopardy-Runde in "${ev.name}" gestartet!\n` +
-      `Kategorien: ${surprise ? '🎲 Überraschung (KI-gewählt)' : cats.join(', ')}\n` +
+      `Kategorien: ${surprise ? '🎲 Überraschung' : cats.join(', ')}${started?.instant ? ' (⚡ direkt aus dem Fragen-Katalog)' : ''}\n` +
       `Mitspieler (${partIds.length}): ${partIds.map(id => nameOf(members, id)).join(', ')}\n` +
       pushLine
     );
