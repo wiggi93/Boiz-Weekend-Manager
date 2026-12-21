@@ -3013,8 +3013,26 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 12px;
   background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
 }
-.gg-setup-person.out { opacity: 0.55; }
-.gg-setup-team { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.gg-setup-person.picked { background: rgba(var(--accent-rgb), 0.25); box-shadow: 0 0 0 2px var(--amber); }
+.gg-seg { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); }
+.gg-seg button {
+  flex: 1; padding: 9px 4px; border-radius: 9px; border: none; background: none; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+}
+.gg-seg button.on { background: var(--amber); color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.gg-setup-team-box {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 14px;
+  border: 1.5px solid var(--border); border-left-width: 5px; background: rgba(255, 255, 255, 0.02); transition: background 0.15s;
+}
+.gg-setup-team-box.out { border-left-color: var(--border-2); opacity: 0.85; }
+.gg-setup-team-box.target { cursor: pointer; background: rgba(var(--accent-rgb), 0.12); border-style: dashed; }
+.gg-setup-team-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+.gg-setup-team-head small { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: none; letter-spacing: 0; }
+.gg-setup-people { display: flex; flex-wrap: wrap; gap: 6px; }
+.gg-setup-people .gg-setup-person { flex-direction: row; padding: 7px 10px; font-size: 14px; }
+.gg-setup-problem { color: #fbbf24; font-weight: 600; }
+.gg-card .ww-big-cta:disabled { opacity: 0.4; cursor: not-allowed; }
+.gg-setup-empty { font-size: 12px; color: var(--muted-2); padding: 6px 2px; }
 
 /* ============ Stichwort ============ */
 .gg-sb-team.sw-active { box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.25); background: var(--card-2); }
