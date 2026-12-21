@@ -4707,17 +4707,26 @@ const DEFAULT_JEO_CATS = [
 // pre-fills 5 random ones into the inputs (re-rollable) — the host can then
 // tweak or re-roll before actually generating the round.
 const JEO_CATEGORY_POOL = [
-  'Geographie', 'Hauptstädte', 'Flaggen', 'Deutsche Geschichte', 'Weltgeschichte',
-  'Berühmte Persönlichkeiten', 'Wissenschaft & Natur', 'Tierwelt', 'Der menschliche Körper',
-  'Mathe & Logik', 'Physik', 'Chemie', 'Weltall & Astronomie', 'Erfindungen',
-  'Filme & Kino', 'Serien & Streaming', 'Disney & Pixar', 'Harry Potter', 'Marvel & DC',
-  'Musik allgemein', 'Songtexte 2000er', 'Deutscher Rap', '90er Hits', 'Eurovision',
-  'Sport allgemein', 'Fußball', 'Olympische Spiele', 'Formel 1', 'Tennis',
-  'Essen & Trinken', 'Biersorten', 'Cocktails', 'Internationale Küche', 'Süßigkeiten',
-  'Videospiele', 'Twitch & Youtube Deutschland', 'Memes & Internet', 'Brettspiele',
-  'Kunst & Malerei', 'Literatur & Bücher', 'Mythologie', 'Sprichwörter & Redewendungen',
-  'Autos & Technik', 'Marken & Logos', 'Mode', 'Reality TV Deutschland', 'Zurück in die Schule',
-  'Deutschland', 'Europa', 'Die 80er', 'Reisen & Sehenswürdigkeiten',
+  // Welt & Reisen
+  'Geographie', 'Hauptstädte', 'Flaggen', 'Deutschland', 'Europa', 'Städte der Welt', 'Inseln', 'Flüsse, Berge & Meere', 'Reisen & Sehenswürdigkeiten', 'Sprachen der Welt', 'Länder & Kulturen',
+  // Geschichte
+  'Weltgeschichte', 'Deutsche Geschichte', 'Antike', 'Mittelalter', 'Das 20. Jahrhundert', 'Berühmte Persönlichkeiten', 'Könige & Königinnen', 'Erfindungen', 'Raumfahrt',
+  // Wissenschaft & Natur
+  'Wissenschaft & Natur', 'Physik', 'Chemie', 'Biologie', 'Mathe & Logik', 'Der menschliche Körper', 'Medizin & Gesundheit', 'Weltall & Astronomie', 'Wetter & Klima', 'Tierwelt', 'Meerestiere', 'Hunde & Katzen', 'Dinosaurier', 'Pflanzen & Garten',
+  // Film & TV
+  'Filme & Kino', 'Filmzitate', 'Deutsche Filme', 'Horrorfilme', 'Oscars', 'Serien & Streaming', 'Sitcoms', 'Krimis & Tatort', 'Kinderserien der 90er', 'Zeichentrick & Cartoons', 'Disney & Pixar', 'Harry Potter', 'Marvel & DC', 'Star Wars', 'Herr der Ringe', 'James Bond', 'Reality TV Deutschland',
+  // Musik
+  'Musik allgemein', '80er Hits', '90er Hits', 'Songtexte 2000er', 'One-Hit-Wonder', 'Deutscher Rap', 'Schlager', 'Rock & Metal', 'Pop-Stars', 'Boybands & Girlgroups', 'Eurovision', 'Festivals', 'Musikvideos', 'Klassische Musik', 'Musikinstrumente',
+  // Sport
+  'Sport allgemein', 'Fußball', 'Bundesliga', 'Fußball-WM & EM', 'Olympische Spiele', 'Formel 1', 'Tennis', 'Basketball & NBA', 'Wintersport', 'Kampfsport', 'Radsport', 'Sportrekorde',
+  // Essen & Trinken
+  'Essen & Trinken', 'Deutsche Küche', 'Internationale Küche', 'Fastfood', 'Süßigkeiten', 'Obst & Gemüse', 'Gewürze', 'Käse', 'Frühstück', 'Kaffee & Tee', 'Biersorten', 'Wein', 'Cocktails',
+  // Spiele & Internet
+  'Videospiele', 'Nintendo', 'Pokémon', 'Brettspiele', 'Kartenspiele', 'Spielzeug der Kindheit', 'Memes & Internet', 'Social Media', 'Apps & Smartphones', 'Emojis', 'Twitch & Youtube Deutschland',
+  // Kultur & Sprache
+  'Kunst & Malerei', 'Architektur', 'Literatur & Bücher', 'Comics', 'Märchen & Sagen', 'Mythologie', 'Religionen & Feiertage', 'Weihnachten', 'Sprichwörter & Redewendungen', 'Jugendsprache', 'Dialekte', 'Abkürzungen',
+  // Alltag & Zeitgeist
+  'Die 80er', 'Die 90er', 'Die 2000er', 'Zurück in die Schule', 'Berufe', 'Geld & Währungen', 'Bahn & Verkehr', 'Autos & Technik', 'Marken & Logos', 'Werbung & Slogans', 'Mode', 'Promis & Klatsch', 'Politik in Deutschland', 'Haushalt & Heimwerken', 'Camping & Outdoor', 'Partys & Trinkspiele',
 ];
 
 function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {

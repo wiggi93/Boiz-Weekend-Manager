@@ -201,11 +201,16 @@ const EFFORT = () => $os.getenv("JEOPARDY_EFFORT") || "medium";
 
 // Categories for "Überraschung" rounds (the server picks them).
 const SURPRISE_CATS = [
-  "Geographie", "Weltgeschichte", "Deutsche Geschichte", "Wissenschaft & Natur", "Tierwelt",
-  "Der menschliche Körper", "Weltall & Astronomie", "Erfindungen", "Filme & Kino", "Serien & Streaming",
-  "Musik allgemein", "90er Hits", "Sport allgemein", "Fußball", "Essen & Trinken", "Cocktails",
-  "Videospiele", "Memes & Internet", "Kunst & Malerei", "Literatur & Bücher", "Mythologie",
-  "Sprichwörter & Redewendungen", "Marken & Logos", "Europa", "Reisen & Sehenswürdigkeiten",
+  "Geographie", "Hauptstädte", "Deutschland", "Europa", "Städte der Welt", "Reisen & Sehenswürdigkeiten",
+  "Weltgeschichte", "Deutsche Geschichte", "Antike", "Das 20. Jahrhundert", "Berühmte Persönlichkeiten", "Erfindungen",
+  "Raumfahrt", "Wissenschaft & Natur", "Der menschliche Körper", "Weltall & Astronomie", "Wetter & Klima", "Tierwelt",
+  "Dinosaurier", "Filme & Kino", "Filmzitate", "Serien & Streaming", "Disney & Pixar", "Zeichentrick & Cartoons",
+  "Musik allgemein", "80er Hits", "90er Hits", "One-Hit-Wonder", "Eurovision", "Musikinstrumente",
+  "Sport allgemein", "Fußball", "Olympische Spiele", "Sportrekorde", "Essen & Trinken", "Deutsche Küche",
+  "Internationale Küche", "Süßigkeiten", "Obst & Gemüse", "Cocktails", "Videospiele", "Brettspiele",
+  "Spielzeug der Kindheit", "Memes & Internet", "Social Media", "Kunst & Malerei", "Literatur & Bücher", "Märchen & Sagen",
+  "Mythologie", "Sprichwörter & Redewendungen", "Jugendsprache", "Die 90er", "Die 2000er", "Berufe",
+  "Geld & Währungen", "Autos & Technik", "Marken & Logos", "Werbung & Slogans", "Mode",
 ];
 
 // Everyone whose screen shows the board: participants, team members, the host.
