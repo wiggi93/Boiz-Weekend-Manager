@@ -33,6 +33,11 @@ function parseArr(record, field) {
 // candidate lands in the jeo_questions catalog, so the unused ones serve the
 // next round instantly.
 
+// Prompt calibration of catalog questions. Only rows of the current one are
+// reused; bump it when the difficulty scale of the prompt changes.
+const JEO_CALIB = 2;
+const isCurrent = (row) => row.getInt("calib") >= JEO_CALIB;
+
 const JEO_MODELS = ["claude-opus-5-5", "claude-opus-5", "claude-opus-4-8"];
 
 // Phrases that make a clue read like a generated encyclopedia teaser instead
@@ -70,12 +75,15 @@ const JEO_STYLE = `So klingt eine gute Frage
 - Antworten kurz (höchstens 6 Wörter), ohne „Was ist …"-Formulierung.
 
 Beispiele
-Schwach: „Dieser legendäre Physiker gilt als Vater der Relativitätstheorie und ist bekannt für die Formel E=mc²." (Floskeln, drei Hinweise, viel zu leicht)
-Besser: „Sein Nobelpreis von 1921 war nicht für die Relativitätstheorie, sondern für den photoelektrischen Effekt." → Albert Einstein
-Schwach: „Welches ikonische Bauwerk ist das Wahrzeichen von Paris?" (Floskel, trivial)
-Besser: „Zur Weltausstellung 1889 als Provisorium gebaut, sollte es nach 20 Jahren wieder abgerissen werden." → Eiffelturm
+Schwach: „Welches ikonische Tier ziert das legendäre Logo der Sportwagenmarke Ferrari?" (Floskeln)
+Besser, Stufe 1: „Welches Tier springt auf dem Ferrari-Logo?" → Pferd
 Schwach: „Dieser Fluss ist der längste Fluss Deutschlands, der durch Deutschland fließt." (Antwort-Kategorie wiederholt, schwammig)
-Besser: „An seinem Ufer liegt die Loreley." → Rhein`;
+Besser, Stufe 2: „An seinem Ufer liegt die Loreley." → Rhein
+Schwach: „Welches ikonische Bauwerk ist das Wahrzeichen von Paris?" (Floskel)
+Besser, Stufe 3: „Zur Weltausstellung 1889 gebaut, sollte es nach 20 Jahren wieder abgerissen werden." → Eiffelturm
+Schwach: „Dieser legendäre Physiker gilt als Vater der Relativitätstheorie und ist bekannt für die Formel E=mc²." (Floskeln, drei Hinweise auf einmal)
+Besser, Stufe 5: „Sein Nobelpreis von 1921 war nicht für die Relativitätstheorie, sondern für den photoelektrischen Effekt." → Albert Einstein
+Die Beispiele zeigen den Stil. Wie schwer eine Frage ist, bestimmt allein ihre Stufe.`;
 
 function jeoCall(model, auth, prompt, schema, effort) {
   const headers = { "anthropic-version": "2023-06-01", "content-type": "application/json" };
@@ -252,7 +260,7 @@ function pickFromPool(app, cat, people, taken, rows) {
   rows = rows || catalogRows(app, cat);
   const byLevel = {};
   for (const row of shuffle(rows)) {
-    if (row.getBool("flagged")) continue;
+    if (row.getBool("flagged") || !isCurrent(row)) continue;
     const lvl = row.getInt("level");
     if (lvl < 1 || lvl > 5 || byLevel[lvl]) continue;
     const k = row.getString("aKey");
@@ -271,7 +279,7 @@ function avoidFor(app, cat, people, rows) {
   const answers = [], subtopics = [], blocked = {};
   for (const row of rows) {
     const k = row.getString("aKey");
-    if (k) blocked[k] = true; // never put the same answer into the catalog twice
+    if (k && isCurrent(row)) blocked[k] = true; // never put the same answer into the (current) catalog twice
     if (!seenByAny(row, people) && !row.getBool("flagged")) continue;
     if (answers.length < 150) answers.push(row.getString("a"));
     const st = row.getString("subtopic");
@@ -295,6 +303,7 @@ function saveCandidate(app, cat, c, model) {
   rec.set("flagged", !!c.lint);
   rec.set("note", c.lint ? String(c.lint).slice(0, 200) : "");
   rec.set("model", String(model || "").slice(0, 60));
+  rec.set("calib", JEO_CALIB);
   app.save(rec);
   return rec.id;
 }
@@ -379,14 +388,15 @@ Schritt 2, Fragen: Schreib genau 10 Fragen, zwei pro Stufe, und nimm dafür gena
 ${plan}
 Trag bei jeder Frage das Unterthema wortgleich in "subtopic" ein.
 
-Stufen:
-1 (100): Fast alle am Tisch wissen es.
-2 (200): Die Mehrheit kommt drauf.
-3 (300): Etwa die Hälfte, braucht ein konkretes Detail.
-4 (400): Nur wenige, aber mit Nachdenken lösbar.
-5 (500): Schwer, aber fair: Wer es weiß, freut sich, wer es nicht weiß, sagt „ach, stimmt ja". Kein obskures Spezialwissen.
+Stufen (die Spanne von leicht bis schwer ist das Wichtigste):
+1 (100): Leicht. Allgemeinwissen, das fast jeder am Tisch sofort weiß, auch nach ein paar Bier. Bekannte Fakten sind hier genau richtig.
+2 (200): Noch leicht. Die meisten kommen nach kurzem Überlegen drauf.
+3 (300): Mittel. Etwa die Hälfte weiß es.
+4 (400): Schwer. Nur wenige wissen es, mit Nachdenken lösbar.
+5 (500): Richtig schwer, aber fair: Wer es weiß, ist stolz, wer es nicht weiß, sagt „ach, stimmt ja". Kein obskures Spezialwissen.
+100 und 200 müssen wirklich leicht sein. Wenn du bei einer Frage für Stufe 1 oder 2 zögerst, ob die meisten sie wissen, ist sie zu schwer: Nimm einen bekannteren Fakt. Schwer wird es erst ab Stufe 4.
 
-Nicht abgedroschen: Lass die Standardfragen weg, die in jedem Quiz zu dieser Kategorie drankommen (bei „Der menschliche Körper" etwa der kleinste Knochen, das größte Organ oder die Zahl der Knochen; bei „Essen & Trinken" der Wasabi aus Meerrettich). Auch Stufe 1 darf leicht sein, aber nicht ausgelutscht. Nimm den zweiten oder dritten Fakt, der dir einfällt, nicht den ersten.
+Nicht abgedroschen: Ab Stufe 3 lass die Standardfragen weg, die in jedem Quiz zu dieser Kategorie drankommen (bei „Der menschliche Körper" etwa der kleinste Knochen oder das größte Organ; bei „Essen & Trinken" der Wasabi aus Meerrettich), und nimm lieber den zweiten oder dritten Fakt, der dir einfällt. Bei Stufe 1 und 2 darf es der bekannte Fakt sein, nur nicht wortgleich die ausgelutschteste Quizfrage zum Thema.
 
 Jede Angabe muss stimmen. Die Spieler googeln nach, und eine falsche Jahreszahl oder ein falsch zitierter Songtext ruiniert die Runde. Wenn du dir bei einem Detail (Jahr, Zahl, Wortlaut, Staffel, Rekord) nicht sicher bist, nimm einen anderen Fakt, statt zu raten. Songtexte nur zitieren, wenn du den Wortlaut sicher kennst.
 
@@ -435,7 +445,7 @@ function produceCategory(app, cat, people, taken) {
     const atLvl = shuffle(g.cands.filter(c => c.level === lvl));
     let pick = atLvl.find(c => !c.lint && !used[ansKey(c.a)]);
     if (!pick) {
-      const fromPool = shuffle(rows).find(r => r.getInt("level") === lvl && !r.getBool("flagged")
+      const fromPool = shuffle(rows).find(r => r.getInt("level") === lvl && !r.getBool("flagged") && isCurrent(r)
         && !used[r.getString("aKey")] && !seenByAny(r, people));
       if (fromPool) pick = rowToQ(fromPool, cat);
     }
@@ -725,7 +735,7 @@ function replaceQuestion(app, o) {
   for (const x of o.exclude) taken[ansKey(x)] = true;
   if (o.replaceCid) flagQuestion(app, o.replaceCid, "als „taugt nicht“ ersetzt");
   const rows = catalogRows(app, o.category);
-  const fromPool = shuffle(rows).find(r => r.getInt("level") === o.level && !r.getBool("flagged")
+  const fromPool = shuffle(rows).find(r => r.getInt("level") === o.level && !r.getBool("flagged") && isCurrent(r)
     && !taken[r.getString("aKey")] && !seenByAny(r, people));
   let q;
   if (fromPool) q = rowToQ(fromPool, o.category);
