@@ -396,8 +396,6 @@ Stufen (die Spanne von leicht bis schwer ist das Wichtigste):
 5 (500): Richtig schwer, aber fair: Wer es weiß, ist stolz, wer es nicht weiß, sagt „ach, stimmt ja". Kein obskures Spezialwissen.
 100 und 200 müssen wirklich leicht sein. Wenn du bei einer Frage für Stufe 1 oder 2 zögerst, ob die meisten sie wissen, ist sie zu schwer: Nimm einen bekannteren Fakt. Schwer wird es erst ab Stufe 4.
 
-Nicht abgedroschen: Ab Stufe 3 lass die Standardfragen weg, die in jedem Quiz zu dieser Kategorie drankommen (bei „Der menschliche Körper" etwa der kleinste Knochen oder das größte Organ; bei „Essen & Trinken" der Wasabi aus Meerrettich), und nimm lieber den zweiten oder dritten Fakt, der dir einfällt. Bei Stufe 1 und 2 darf es der bekannte Fakt sein, nur nicht wortgleich die ausgelutschteste Quizfrage zum Thema.
-
 Jede Angabe muss stimmen. Die Spieler googeln nach, und eine falsche Jahreszahl oder ein falsch zitierter Songtext ruiniert die Runde. Wenn du dir bei einem Detail (Jahr, Zahl, Wortlaut, Staffel, Rekord) nicht sicher bist, nimm einen anderen Fakt, statt zu raten. Songtexte nur zitieren, wenn du den Wortlaut sicher kennst.
 
 ${JEO_STYLE}${avoidBlock ? "\n\n" + avoidBlock : ""}
