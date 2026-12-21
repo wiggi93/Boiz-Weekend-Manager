@@ -301,7 +301,7 @@ function action(app, eventId, auth, a) {
     try {
       require(`${__hooks}/push_lib.js`).notify(app, {
         users: pushTo, event: eventId, category: "game", actor: auth.id,
-        title: "🎪 Wortzirkus startet", body: "Erklären, zeichnen, vormachen: schnapp dir dein Handy.",
+        title: "🎪 BoizTivity startet", body: "Erklären, zeichnen, vormachen: schnapp dir dein Handy.",
         url: `/?event=${eventId}&goto=wortzirkus`, tag: `wz-${eventId}`,
       });
     } catch (err) { console.log("[wz] push:", err); }

@@ -97,7 +97,7 @@ function nextTeam(game, afterTeamId) {
 function startTurn(game, team, now, pushes) {
   const turn = { id: String(Date.now()) + $security.randomString(5), team: team.id, tipper: team.tipper, startedAt: now, clue: null, guesses: [], endedAt: null };
   game.turns.push(turn);
-  if (!game.local) pushes.push({ users: [team.tipper], title: "🗝️ Stichwort: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
+  if (!game.local) pushes.push({ users: [team.tipper], title: "🗝️ BoizNames: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
 }
 
 // Places: winner 1st, then fewest words left; teams out via the trap last.
