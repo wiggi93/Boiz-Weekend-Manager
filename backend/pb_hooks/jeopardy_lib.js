@@ -226,9 +226,9 @@ function catalogRows(app, cat, limit) {
   } catch (_) { return []; }
 }
 
-// seenBy = { userId: msTimestamp }. A mark expires after a year: by then the
+// seenBy = { userId: msTimestamp }. A mark expires after six months: by then the
 // question may come back. (Early rows stored a plain id array — read as "now".)
-const SEEN_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+const SEEN_TTL_MS = 182 * 24 * 60 * 60 * 1000;
 function seenMap(row) {
   let v = null;
   try { v = JSON.parse(row.getString("seenBy") || "null"); } catch (_) {}
