@@ -226,9 +226,19 @@ function catalogRows(app, cat, limit) {
   } catch (_) { return []; }
 }
 
+// seenBy = { userId: msTimestamp }. A mark expires after a year: by then the
+// question may come back. (Early rows stored a plain id array — read as "now".)
+const SEEN_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+function seenMap(row) {
+  let v = null;
+  try { v = JSON.parse(row.getString("seenBy") || "null"); } catch (_) {}
+  if (Array.isArray(v)) { const m = {}; for (const id of v) if (typeof id === "string") m[id] = Date.now(); return m; }
+  return v && typeof v === "object" ? v : {};
+}
 const seenByAny = (row, people) => {
-  const seen = parseArr(row, "seenBy");
-  for (const p of people) if (seen.indexOf(p) !== -1) return true;
+  const m = seenMap(row);
+  const cutoff = Date.now() - SEEN_TTL_MS;
+  for (const p of people) if (Number(m[p]) > cutoff) return true;
   return false;
 };
 
@@ -280,7 +290,7 @@ function saveCandidate(app, cat, c, model) {
   rec.set("q", String(c.q).slice(0, 800));
   rec.set("a", String(c.a).slice(0, 200));
   rec.set("aKey", ansKey(c.a));
-  rec.set("seenBy", []);
+  rec.set("seenBy", {});
   rec.set("uses", 0);
   rec.set("flagged", !!c.lint);
   rec.set("note", c.lint ? String(c.lint).slice(0, 200) : "");
@@ -294,9 +304,11 @@ function markSeen(app, cids, people) {
     if (!id) continue;
     try {
       const row = app.findRecordById("jeo_questions", id);
-      const seen = parseArr(row, "seenBy");
-      for (const p of people) if (seen.indexOf(p) === -1) seen.push(p);
-      row.set("seenBy", seen);
+      const m = seenMap(row);
+      const now = Date.now();
+      for (const k in m) if (!(Number(m[k]) > now - SEEN_TTL_MS)) delete m[k]; // drop expired marks
+      for (const p of people) m[p] = now;
+      row.set("seenBy", m);
       row.set("uses", row.getInt("uses") + 1);
       app.save(row);
     } catch (err) { console.log("[jeopardy] markSeen", id, err); }
@@ -696,7 +708,11 @@ function waitForJob(app, jrecId, jobId, maxMs) {
       continue;
     }
     const round = parseArr(j, "rounds").find(r => r && r.jobId === jobId);
-    if (round) return { roundId: round.id, push: app.store().get("jeoPush:" + jobId) || null };
+    if (round) {
+      const push = app.store().get("jeoPush:" + jobId) || null;
+      try { app.store().remove("jeoPush:" + jobId); } catch (_) {}
+      return { roundId: round.id, push };
+    }
     return { error: "Generierung abgebrochen" };
   }
   return { pending: true };
