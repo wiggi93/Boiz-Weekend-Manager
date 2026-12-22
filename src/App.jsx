@@ -7379,7 +7379,7 @@ function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloH
         return (
           <div key={t.id} className={`gg-setup-team-box ${target ? 'target' : ''}`} style={{ borderColor: color }} onClick={() => target && moveTo(i)}>
             <div className="gg-setup-team-head" style={{ color }}>
-              <span>{t.name}</span>
+              <span>{teams.length === 1 ? 'Spielen mit' : t.name}</span>
               <small>{target ? '↓ hierher' : `${t.members.length} ${t.members.length === 1 ? 'Person' : 'Leute'}`}</small>
             </div>
             <div className="gg-setup-people">
@@ -7578,7 +7578,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy} maxTeams={4}
-              soloHint={`Zusammen: Einer gibt die Hinweise, die anderen raten. 9 Wörter, 2 Fallen, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
+              soloHint={`Zusammen: Einer gibt die Hinweise, ${members.length === 2 ? 'der andere rät' : 'die anderen raten'}. 9 Wörter finden, 2 Fallen meiden, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
               onStart={(teams) => {
                 if (teams.length > 4) { toast('Höchstens 4 Teams'); return; }
                 act('startGame', { teams, turnsPerTeam: limit, local }, 'Partie gestartet 🗝️');
@@ -7595,7 +7595,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
               </div>
             </div>
             <div className="gg-card">
-              <div className="gg-card-head"><b>Zuglimit im Ein-Team-Modus</b></div>
+              <div className="gg-card-head"><b>Zuglimit, wenn ihr zusammen spielt</b></div>
               <div className="gg-team-btns">
                 {[5, 6, 7, 8, 10, 12].map(n => (
                   <button key={n} className={`ww-mini-btn ${limit === n ? 'green' : ''}`} onClick={() => setLimit(n)}>{n} Züge</button>
@@ -7668,22 +7668,27 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
   const canGuess = game.local ? !!turn && ((inGame && !isTipperAny) || admin) : iGuess && !!turn?.clue;
   const maxN = Math.min(9, Math.max(1, left));
   const ownerLabel = (o) => o === 'neutral' ? 'neutral' : o === 'trap' ? 'Falle' : teamName(game, o);
+  // Wording: zu zweit there is one guesser ("du"), otherwise "ihr". In co-op
+  // the team has no real name ("Wir"), so no "Wir ist dran".
+  const soloGuess = !!team && (team.members || []).length === 2;
+  const tipsLeft = turn?.clue ? turn.clue.n + 1 - turn.guesses.length : 0;
+  const stopMsg = coop ? 'Nächster Zug' : 'Nächstes Team ist dran';
 
   return (
     <div className="gg">
       <div className="gg-scoreboard">
         {(game.teams || []).map(t => (
           <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''} ${(game.out || []).includes(t.id) ? 'sw-out' : ''}`} style={{ borderColor: teamColor(t.id) }}>
-            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{t.name}{turn?.team === t.id ? ' · am Zug' : ''}</span>
-            <span className="gg-sb-pts">{(game.out || []).includes(t.id) ? '💥' : swRemaining(game, t.id)}<small> {coop ? `übrig · Zug ${turns.length}/${game.turnLimit}` : 'übrig'}</small></span>
-            <span className="sw-tipper">🗝️ {nm(t.tipper)}</span>
+            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{coop ? `👥 Zusammen · Zug ${turns.length} von ${game.turnLimit}` : `${t.name}${turn?.team === t.id ? ' · am Zug' : ''}`}</span>
+            <span className="gg-sb-pts">{(game.out || []).includes(t.id) ? '💥' : swRemaining(game, t.id)}<small> {coop ? 'Wörter noch zu finden' : 'übrig'}</small></span>
+            <span className="sw-tipper">🗝️ {nm(t.tipper)}{coop ? ' gibt die Hinweise' : ''}</span>
           </div>
         ))}
       </div>
 
       {lastEnded && (
         <div className="sw-last">
-          <span className="sw-last-head">Letzter Zug · {teamName(game, lastEnded.team)}</span>
+          <span className="sw-last-head">Letzter Zug{coop ? '' : ` · ${teamName(game, lastEnded.team)}`}</span>
           <span>
             {lastEnded.clue ? <>„{lastEnded.clue.word}" · {lastEnded.clue.n}</> : game.local ? (lastEnded.guesses || []).length ? '' : 'ausgesetzt' : 'übersprungen'}
             {lastEnded.clue && (lastEnded.guesses || []).length > 0 && ' → '}
@@ -7696,27 +7701,28 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
 
       {turn && (
         <div className="gg-card gg-live">
-          <div className="gg-round-no">{team?.name} · Hinweis von {em(turn.tipper)} {nm(turn.tipper)}</div>
+          <div className="gg-round-no">{coop ? '' : `${team?.name} · `}Hinweis von {em(turn.tipper)} {nm(turn.tipper)}</div>
           {game.local ? (
             <>
-              <div className="gg-category" style={{ fontSize: 22 }}>{team?.name} ist dran</div>
+              <div className="gg-category" style={{ fontSize: 22 }}>
+                {turn.tipper === me.id ? 'Du gibst den Hinweis'
+                  : coop ? (canGuess ? (soloGuess ? 'Du rätst' : 'Ihr ratet') : `${nm(turn.tipper)} gibt den Hinweis`)
+                  : myTeam?.id === turn.team ? 'Ihr seid dran' : `${team?.name} ist dran`}
+              </div>
               <div className="gg-hint">
-                {iAmTipper && turn.tipper === me.id
+                {turn.tipper === me.id
                   ? `Sag deinen Hinweis laut: ein Wort und eine Zahl. Noch ${left} zu finden.`
                   : iAmTipper ? 'Das andere Team ist dran. Pokerface 😶'
-                  : canGuess ? `${nm(turn.tipper)} sagt den Hinweis laut. Tippt die Wörter an, die ${team?.name} nennt (bis Zahl+1).`
+                  : canGuess ? (coop
+                    ? `${nm(turn.tipper)} sagt den Hinweis laut. ${soloGuess ? 'Deck die Wörter auf, die du meinst' : 'Deckt die Wörter auf, die ihr meint'} (bis Zahl+1).`
+                    : `${nm(turn.tipper)} sagt den Hinweis laut. Deckt die Wörter auf, die ${myTeam?.id === turn.team ? 'ihr nennt' : `${team?.name} nennt`} (bis Zahl+1).`)
                   : `${nm(turn.tipper)} sagt den Hinweis laut.`}
               </div>
-              {canGuess && (
-                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id }, 'Nächstes Team ist dran')}>
-                  {turn.guesses.length ? 'Zug beenden' : 'Zug beenden ohne Tipp'}
-                </button>
-              )}
             </>
           ) : !turn.clue ? (
             iTip ? (
               <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: Math.min(num, maxN) }); }}>
-                <div className="gg-hint">Deine Wörter sind farbig umrandet, rot ist die Falle. Noch {left} zu finden.</div>
+                <div className="gg-hint">{coop ? 'Eure' : 'Deine'} Wörter sind farbig umrandet, rot ist {coop ? 'eine' : 'die'} Falle. Noch {left} zu finden.</div>
                 <input className="ww-input" value={clue} onChange={e => setClue(e.target.value.replace(/\s/g, ''))} maxLength={30}
                   placeholder="Ein Wort als Hinweis" autoCapitalize="sentences" autoComplete="off" />
                 <div className="sw-num">
@@ -7732,12 +7738,10 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
             <>
               <div className="gg-category">„{turn.clue.word}" · {turn.clue.n}</div>
               <div className="gg-hint">
-                {turn.guesses.length}/{turn.clue.n + 1} getippt
-                {iGuess ? ' · Wort antippen, dann bestätigen.' : iTip ? ' · Dein Team rät, du darfst nichts sagen 🤐' : ` · ${team?.name} rät.`}
+                {iGuess ? `Noch ${tipsLeft} ${tipsLeft === 1 ? 'Wort' : 'Wörter'} aufdecken möglich. Wort antippen, dann bestätigen.`
+                  : iTip ? (coop && soloGuess ? `${nm((team.members || []).find(u => u !== me.id))} rät, du darfst nichts sagen 🤐` : 'Dein Team rät, du darfst nichts sagen 🤐')
+                  : `${coop ? (team.members || []).filter(u => u !== turn.tipper).map(nm).join(' & ') : team?.name} ${coop && !soloGuess ? 'raten' : 'rät'} · ${turn.guesses.length} von bis zu ${turn.clue.n + 1} aufgedeckt.`}
               </div>
-              {iGuess && turn.guesses.length > 0 && (
-                <button className="gg-link" disabled={busy} onClick={() => act('stop', { turnId: turn.id })}>Zug beenden</button>
-              )}
             </>
           )}
         </div>
@@ -7750,13 +7754,23 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           <button className="ww-big-cta" disabled={busy} onClick={async () => {
             const r = await act('guess', { word: sel, turnId: turn.id });
             if (!r?.res) return;
-            if (r.res === team.id) toast(game.local ? `✅ Gehört ${team.name}!` : '✅ Treffer!');
+            if (r.res === team.id) toast(game.local && !coop ? `✅ Gehört ${team.name}!` : '✅ Treffer!');
             else if (r.res === 'trap') toast('💥 Falle!');
-            else if (r.res === 'neutral') toast('😐 Neutral, Zug vorbei');
+            else if (r.res === 'neutral') toast(coop ? '😐 Neutral, nächster Zug' : '😐 Neutral, Zug vorbei');
             else toast(`❌ Gehört ${teamName(game, r.res)}, Zug vorbei`);
-          }}><span>„{sel}" tippen</span></button>
+          }}><span>„{sel}" aufdecken</span></button>
           <button className="gg-link" onClick={() => setSel(null)}>Abbrechen</button>
         </div>
+      )}
+      {/* Done guessing: always in the same place under the board. Übers Handy
+          the rules want at least one word first. */}
+      {canGuess && !sel && (game.local || turn.guesses.length > 0) && (
+        <button className="ww-big-cta wz-fail sw-done" disabled={busy} onClick={() => act('stop', { turnId: turn.id }, stopMsg)}>
+          <span>✋ Fertig mit Raten</span>
+        </button>
+      )}
+      {canGuess && !sel && !game.local && !turn.guesses.length && (
+        <div className="gg-hint" style={{ textAlign: 'center' }}>Deck mindestens ein Wort auf, danach kannst du jederzeit aufhören.</div>
       )}
 
       {admin && (
@@ -7772,7 +7786,7 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
           {showTurns && ended.slice().reverse().map(t => (
             <div key={t.id} className="gg-past sw-past">
               <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{turns.indexOf(t) + 1}</span>
-              <span className="gg-past-cat">{t.clue ? `„${t.clue.word}" · ${t.clue.n}` : game.local ? (game.teams || []).find(x => x.id === t.team)?.name : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === t.team ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
+              <span className="gg-past-cat">{t.clue ? `„${t.clue.word}" · ${t.clue.n}` : game.local ? (coop ? `${(t.guesses || []).filter(g => g.res === t.team).length} gefunden` : (game.teams || []).find(x => x.id === t.team)?.name) : 'übersprungen'}<small>{(t.guesses || []).map(g => `${g.res === t.team ? '✓' : g.res === 'trap' ? '💥' : '✗'} ${g.w}`).join('  ')}</small></span>
               <span className="gg-past-pts">{(t.guesses || []).filter(g => g.res === t.team).length}</span>
             </div>
           ))}
@@ -7791,11 +7805,30 @@ function StichwortView({ me, sw, members, admin, event, toast, onRefresh }) {
 // ============================================================
 
 const WZ_MODE = {
-  explain: { icon: '🗣️', label: 'Erklären', you: 'Du erklärst', rule: 'Erklär den Begriff, ohne ihn oder eines der Tabuwörter zu sagen. Die anderen Teams passen auf.' },
+  explain: { icon: '🗣️', label: 'Erklären', you: 'Du erklärst', rule: 'Erklär die Begriffe, ohne sie oder eines der Tabuwörter zu sagen. Die anderen Teams passen auf.', coopRule: 'Erklär die Begriffe, ohne sie oder eines der Tabuwörter zu sagen. Rutscht dir eins raus: überspringen.' },
   draw: { icon: '✏️', label: 'Zeichnen', you: 'Du zeichnest', rule: 'Zeichne auf deinem Handy, alle sehen live mit. Keine Buchstaben oder Zahlen, nicht sprechen.' },
   mime: { icon: '🎭', label: 'Pantomime', you: 'Du machst es vor', rule: 'Nur Gesten und Bewegung: kein Wort, kein Geräusch, nicht auf Dinge zeigen.' },
 };
 const WZ_LVL = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer' };
+const WZ_SKIPS = 3; // skips per turn, see wz_lib.js
+const wzPts = (n) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
+// Key of the current term (cards + drawing), see wz_lib.js.
+const wzCardKey = (turn) => (turn?.n ? `${turn.id}.${turn.n}` : turn?.id || '');
+
+// The terms of one turn: ✓ guessed, ✗ skipped / not made, 🚨 Tabu.
+function WzTally({ cards, game, open }) {
+  if (!cards?.length) return null;
+  return (
+    <div className="wz-tally">
+      {cards.map((c, i) => (
+        <i key={i} className={`sw-res ${c.res === 'ok' ? 'ok' : c.res === 'tabu' ? 'trap' : 'bad'}`}>
+          {c.res === 'ok' ? '✓' : c.res === 'tabu' ? '🚨' : '✗'} {c.w}
+          {c.res === 'ok' && open && c.team ? ` (${((game?.teams || []).find(t => t.id === c.team) || {}).name || ''})` : ''}
+        </i>
+      ))}
+    </div>
+  );
+}
 const WZ_COLORS = ['#1f2937', '#ef4444', '#3b82f6', '#22c55e', '#eab308', '#f97316', '#a855f7', '#8b5a2b'];
 const WZ_WIDTHS = [4, 9, 20];
 const WZ_RATIO = 1; // canvas height = width × ratio; coordinates in 1/1000 of the width
@@ -8060,16 +8093,18 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
     } finally { setBusy(false); }
   };
 
-  // The term (only arrives for whoever may see it).
-  const [card, setCard] = useState(null);
-  const cardKey = turn && (turn.phase === 'ready' || turn.phase === 'run') ? `${turn.id}:${turn.swaps || 0}` : '';
+  // The current term (only arrives for whoever may see it). The performer
+  // gets the next one straight from the action's answer, no extra fetch.
+  const [cardState, setCardState] = useState({ key: '', card: null });
+  const cardKey = turn?.phase === 'run' ? wzCardKey(turn) : '';
   useEffect(() => {
-    setCard(null);
-    if (!cardKey) return;
+    if (!cardKey || cardState.key === cardKey) return;
     let alive = true;
-    getMyWzCard(turn.id).then(r => { if (alive) setCard(r); });
+    getMyWzCard(cardKey).then(r => { if (alive && r) setCardState({ key: cardKey, card: r }); });
     return () => { alive = false; };
-  }, [cardKey]);
+  }, [cardKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const card = cardKey && cardState.key === cardKey ? cardState.card : null;
+  const takeCard = (r) => { if (r?.card?.key) setCardState({ key: r.card.key, card: r.card }); return r; };
 
   const left = useWzClock(turn, game?.seconds || 60);
   const iPerform = !!turn && turn.performer === me.id;
@@ -8084,7 +8119,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
   // setup state
   const [modes, setModes] = useState(['explain', 'draw', 'mime']);
   const [seconds, setSeconds] = useState(60);
-  const [target, setTarget] = useState(15);
+  const [target, setTarget] = useState(30);
   const [open, setOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showTurns, setShowTurns] = useState(false);
@@ -8097,7 +8132,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
       <div className="gg">
         <div className="gg-rules">
           <b>So geht's</b>
-          <span>Reihum ist einer dran und bringt seinem Team einen Begriff rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: 1, 2 oder 3 Punkte. In der Zeit erraten heißt Punkte fürs Team. Wer zuerst das Ziel erreicht, gewinnt.</span>
+          <span>Reihum ist einer dran und bringt seinem Team in der Zeit so viele Begriffe wie möglich rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: jeder erratene Begriff bringt 1, 2 oder 3 Punkte. Zu schwer? 3× pro Zug darf er überspringen, das kostet nichts. Wer zuerst das Ziel erreicht, gewinnt.</span>
         </div>
         {admin ? (
           <>
@@ -8122,7 +8157,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
               </div>
               <div className="gg-card-head"><b>Gewonnen bei</b></div>
               <div className="gg-team-btns">
-                {[10, 15, 20, 30, 0].map(n => <button key={n} className={`ww-mini-btn ${target === n ? 'green' : ''}`} onClick={() => setTarget(n)}>{n ? `${n} Punkten` : 'offen'}</button>)}
+                {[20, 30, 50, 80, 0].map(n => <button key={n} className={`ww-mini-btn ${target === n ? 'green' : ''}`} onClick={() => setTarget(n)}>{n ? `${n} Punkten` : 'offen'}</button>)}
               </div>
               <button className={`wz-switch ${open ? 'on' : ''}`} onClick={() => setOpen(v => !v)}>
                 <i />
@@ -8172,22 +8207,36 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
   const ended = turns.filter(t => t.endedAt);
   const lastEnded = ended[ended.length - 1];
   const mode = turn ? WZ_MODE[turn.mode] : null;
-  const resultText = (t) => t.result === 'ok' ? `✓ +${t.pts}${t.open && t.winner ? ` für ${teamName(game, t.winner)}` : ''}`
+  const coop = (game.teams || []).length === 1;
+  const rule = mode ? (coop && mode.coopRule) || mode.rule : '';
+  const guessers = team ? (team.members || []).filter(u => u !== turn.performer).length : 0;
+  const okOf = (t) => (t.cards || []).filter(c => c.res === 'ok').length;
+  // Turns from before multi-term play have one word + result.
+  const resultText = (t) => t.cards ? `${okOf(t)} erraten${t.pts ? ` · +${t.pts}` : ''}`
+    : t.result === 'ok' ? `✓ +${t.pts}${t.open && t.winner ? ` für ${teamName(game, t.winner)}` : ''}`
     : t.result === 'tabu' ? '🚨 Tabu' : t.result === 'skip' ? 'übersprungen' : '✗ nicht erraten';
-  const resolveButtons = (asHost) => turn.open ? (
+  const skipsLeft = turn ? WZ_SKIPS - (turn.cards || []).filter(c => c.res === 'skip').length : 0;
+  const skipLabel = skipsLeft > 0 ? `Überspringen (${skipsLeft})` : 'Kein Überspringen mehr';
+  const resolve = (args) => act('card', { turnId: turn.id, n: turn.n, last: timeUp, ...args }).then(takeCard);
+  // Guessed / skipped → next term. When the time is up: did the last term
+  // still make it? Either answer ends the turn.
+  const cardButtons = () => turn.open ? (
     <div className="wz-open-pick">
-      <span>Wer hat's erraten?</span>
+      <span>{timeUp ? 'Zeit um! Hat noch jemand den letzten Begriff erraten?' : 'Wer hat\'s erraten?'}</span>
       {(game.teams || []).map(t => (
         <button key={t.id} className="ww-big-cta" style={{ background: teamColor(t.id) }} disabled={busy}
-          onClick={() => act('result', { ok: true, team: t.id, turnId: turn.id }, `+${turn.lvl} für ${t.name}`)}><span>{t.name}</span></button>
+          onClick={() => resolve({ ok: true, team: t.id })}><span>{t.name} +{turn.lvl}</span></button>
       ))}
-      <button className="gg-link" disabled={busy} onClick={() => act('result', { ok: false, turnId: turn.id }, 'Keiner, weiter geht\'s')}>Keiner</button>
+      <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? 'Keiner, Zug beenden' : skipLabel}</span></button>
     </div>
   ) : (
-    <div className="wz-resolve">
-      <button className="ww-big-cta wz-ok" disabled={busy} onClick={() => act('result', { ok: true, turnId: turn.id }, `✅ +${turn.lvl} für ${team?.name}`)}><span>✓ Erraten{asHost ? '' : ` +${turn.lvl}`}</span></button>
-      <button className="ww-big-cta wz-fail" disabled={busy} onClick={() => act('result', { ok: false, turnId: turn.id }, 'Nicht geschafft')}><span>✗ Nicht geschafft</span></button>
-    </div>
+    <>
+      {timeUp && <div className="gg-hint" style={{ textAlign: 'center' }}>Hat's beim letzten Begriff noch geklappt?</div>}
+      <div className="wz-resolve">
+        <button className="ww-big-cta wz-ok" disabled={busy} onClick={() => resolve({ ok: true })}><span>✓ {timeUp ? 'Ja' : 'Erraten'} +{turn.lvl}</span></button>
+        <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? '✗ Nein' : skipLabel}</span></button>
+      </div>
+    </>
   );
 
   // While drawing, the drawing player gets the whole screen for the canvas.
@@ -8198,7 +8247,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
       {!focus && <div className="gg-scoreboard">
         {(game.teams || []).map(t => (
           <div key={t.id} className={`gg-sb-team ${turn?.team === t.id ? 'sw-active' : ''}`} style={{ borderColor: teamColor(t.id) }}>
-            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{t.name}{turn?.team === t.id ? ' · dran' : ''}</span>
+            <span className="gg-sb-name" style={{ color: teamColor(t.id) }}>{coop ? '👥 Zusammen' : `${t.name}${turn?.team === t.id ? ' · dran' : ''}`}</span>
             <span className="gg-sb-pts">{(game.scores || {})[t.id] || 0}<small>{game.target ? ` / ${game.target}` : ' Punkte'}</small></span>
             <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
           </div>
@@ -8207,27 +8256,27 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
 
       {lastEnded && !focus && (
         <div className="sw-last">
-          <span className="sw-last-head">Letzter Zug · {teamName(game, lastEnded.team)} · {WZ_MODE[lastEnded.mode]?.icon} {nm(lastEnded.performer)}</span>
-          <span><b>„{lastEnded.word || '?'}"</b> · {resultText(lastEnded)}</span>
-          {lastEnded.mode === 'draw' && lastEnded.result !== 'skip' && (showLastDrawing
-            ? <WzDrawBoard eventId={event.id} turnId={lastEnded.id} editable={false} />
-            : <button className="gg-link" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setShowLastDrawing(true)}>Zeichnung ansehen</button>)}
+          <span className="sw-last-head">Letzter Zug · {coop ? '' : `${teamName(game, lastEnded.team)} · `}{WZ_MODE[lastEnded.mode]?.icon} {nm(lastEnded.performer)} · {resultText(lastEnded)}</span>
+          {lastEnded.cards ? <WzTally cards={lastEnded.cards} game={game} open={lastEnded.open} /> : <span><b>„{lastEnded.word || '?'}"</b></span>}
+          {lastEnded.mode === 'draw' && (lastEnded.cards ? !!lastEnded.drawKey : lastEnded.result !== 'skip') && (showLastDrawing
+            ? <WzDrawBoard eventId={event.id} turnId={lastEnded.drawKey || lastEnded.id} editable={false} />
+            : <button className="gg-link" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setShowLastDrawing(true)}>{lastEnded.cards ? 'Letzte Zeichnung ansehen' : 'Zeichnung ansehen'}</button>)}
         </div>
       )}
 
       {turn && (
         <div className="gg-card gg-live">
-          <div className="gg-round-no">{mode.icon} {mode.label} · {team?.name} · {em(turn.performer)} {nm(turn.performer)}{turn.lvl ? ` · ${turn.lvl} ${turn.lvl === 1 ? 'Punkt' : 'Punkte'}` : ''}</div>
+          <div className="gg-round-no">{mode.icon} {mode.label} · {coop ? '' : `${team?.name} · `}{em(turn.performer)} {nm(turn.performer)}{turn.lvl ? ` · ${wzPts(turn.lvl)} je Begriff` : ''}</div>
           {turn.open && <div className="wz-open">⚡ Offene Runde: alle Teams raten mit!</div>}
 
           {turn.phase === 'pick' && (iPerform ? (
             <>
               <div className="gg-category" style={{ fontSize: 22 }}>{mode.you}!</div>
-              <div className="gg-hint">{mode.rule}</div>
+              <div className="gg-hint">{rule} Wie schwer sollen deine Begriffe sein?</div>
               <div className="wz-lvls">
                 {[1, 2, 3].map(l => (
                   <button key={l} disabled={busy} onClick={() => act('pick', { lvl: l, turnId: turn.id })}>
-                    <b>{WZ_LVL[l]}</b><span>{l} {l === 1 ? 'Punkt' : 'Punkte'}</span>
+                    <b>{WZ_LVL[l]}</b><span>{wzPts(l)} je Begriff</span>
                   </button>
                 ))}
               </div>
@@ -8238,16 +8287,18 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
 
           {turn.phase === 'ready' && (iPerform ? (
             <>
-              <WzCard card={card} mode={turn.mode} />
-              <div className="gg-hint">{mode.rule}</div>
-              <button className="ww-big-cta" disabled={busy || !card} onClick={() => act('go', { turnId: turn.id })}><span>Los! ⏱ {game.seconds} s</span></button>
-              {(turn.swaps || 0) < 2 && <button className="gg-link" disabled={busy} onClick={() => act('swap', { turnId: turn.id })}>Anderer Begriff (noch {2 - (turn.swaps || 0)})</button>}
+              <div className="gg-category" style={{ fontSize: 22 }}>{WZ_LVL[turn.lvl]}: {wzPts(turn.lvl)} je Begriff</div>
+              <div className="gg-hint">Sobald du startest, läuft die Uhr und der erste Begriff kommt. Erraten: tippen, dann kommt der nächste. Zu schwer: bis zu 3× überspringen, kostet nichts.</div>
+              <button className="ww-big-cta" disabled={busy} onClick={() => act('go', { turnId: turn.id }).then(takeCard)}><span>Los! ⏱ {game.seconds} s</span></button>
+              <div className="wz-relvl">
+                <span>Doch lieber</span>
+                {[1, 2, 3].filter(l => l !== turn.lvl).map(l => (
+                  <button key={l} className="gg-link" disabled={busy} onClick={() => act('pick', { lvl: l, turnId: turn.id })}>{WZ_LVL[l]}</button>
+                ))}
+              </div>
             </>
           ) : (
-            <>
-              <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.performer)} schaut sich den Begriff an …</div>
-              {card && opponent && <><div className="gg-hint">Ihr passt auf, dass diese Wörter nicht fallen:</div><WzCard card={card} mode={turn.mode} compact /></>}
-            </>
+            <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.performer)} macht sich bereit …</div>
           ))}
 
           {turn.phase === 'run' && (
@@ -8260,27 +8311,32 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
               ) : (
                 <div className={`wz-clock ${left <= 10 ? 'hurry' : ''} ${timeUp ? 'up' : ''}`}>{timeUp ? 'Zeit um!' : `${left}`}</div>
               )}
+              <div className="wz-count">{okOf(turn)} erraten{okOf(turn) ? ` · +${okOf(turn) * turn.lvl}` : ''}</div>
               {iPerform ? (
                 <>
                   {turn.mode !== 'draw' && <WzCard card={card} mode={turn.mode} />}
-                  {turn.mode === 'draw' && <WzDrawBoard eventId={event.id} turnId={turn.id} editable toast={toast} />}
-                  {resolveButtons(false)}
+                  {turn.mode === 'draw' && <WzDrawBoard key={cardKey} eventId={event.id} turnId={cardKey} editable toast={toast} />}
+                  {cardButtons()}
                 </>
               ) : (
                 <>
                   <div className="gg-hint" style={{ textAlign: 'center' }}>
-                    {turn.open ? 'Alle raten laut mit!' : myTeam?.id === turn.team ? 'Ratet laut!' : `${team?.name} rät.`}
+                    {timeUp ? `${nm(turn.performer)} wertet den letzten Begriff …`
+                      : turn.open ? 'Alle raten laut mit!'
+                      : myTeam?.id === turn.team ? (guessers === 1 ? 'Rate laut!' : 'Ratet laut!')
+                      : `${team?.name} rät.`}
                   </div>
-                  {turn.mode === 'draw' && <WzDrawBoard eventId={event.id} turnId={turn.id} editable={false} />}
+                  {turn.mode === 'draw' && <WzDrawBoard key={cardKey} eventId={event.id} turnId={cardKey} editable={false} />}
                   {card && opponent && turn.mode === 'explain' && (
                     <>
                       <WzCard card={card} mode={turn.mode} compact />
-                      <button className="ww-big-cta wz-tabu" disabled={busy} onClick={() => { if (confirm('Tabuwort gefallen? Der Zug ist dann vorbei.')) act('tabu', { turnId: turn.id }, '🚨 Tabu!'); }}><span>🚨 Tabu!</span></button>
+                      {!timeUp && <button className="ww-big-cta wz-tabu" disabled={busy} onClick={() => { if (confirm('Tabuwort gefallen? Der Begriff zählt nicht.')) act('tabu', { turnId: turn.id, n: turn.n }, '🚨 Tabu!'); }}><span>🚨 Tabu!</span></button>}
                     </>
                   )}
-                  {admin && <details className="wz-host-resolve"><summary>Als Host werten</summary>{resolveButtons(true)}</details>}
+                  {admin && <details className="wz-host-resolve"><summary>Als Host werten</summary>{cardButtons()}</details>}
                 </>
               )}
+              <WzTally cards={turn.cards} game={game} open={turn.open} />
             </>
           )}
         </div>
@@ -8288,7 +8344,9 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
 
       {admin && (
         <div className="gg-host-row">
-          {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
+          {turn && (turn.phase === 'run'
+            ? <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Zug jetzt beenden? Erratene Begriffe zählen.')) act('skip', {}, 'Zug beendet'); }}>Zug beenden</button>
+            : <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>)}
           <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm((game.teams || []).length > 1 ? 'Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.' : 'Partie beenden?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
@@ -8299,7 +8357,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
           {showTurns && ended.slice().reverse().map(t => (
             <div key={t.id} className="gg-past sw-past">
               <span className="gg-past-no" style={{ color: teamColor(t.team) }}>{WZ_MODE[t.mode]?.icon}</span>
-              <span className="gg-past-cat">„{t.word || '?'}"<small>{teamName(game, t.team)} · {nm(t.performer)} · {resultText(t)}</small></span>
+              <span className="gg-past-cat">{t.cards ? `${nm(t.performer)}: ${resultText(t)}` : `„${t.word || '?'}"`}<small>{coop ? '' : `${teamName(game, t.team)} · `}{t.cards ? (t.cards.map(c => `${c.res === 'ok' ? '✓' : c.res === 'tabu' ? '🚨' : '✗'} ${c.w}`).join('  ') || 'keine Begriffe') : `${nm(t.performer)} · ${resultText(t)}`}</small></span>
               <span className="gg-past-pts">{t.pts || 0}</span>
             </div>
           ))}

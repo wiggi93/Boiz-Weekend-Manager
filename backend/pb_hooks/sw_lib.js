@@ -97,7 +97,13 @@ function nextTeam(game, afterTeamId) {
 function startTurn(game, team, now, pushes) {
   const turn = { id: String(Date.now()) + $security.randomString(5), team: team.id, tipper: team.tipper, startedAt: now, clue: null, guesses: [], endedAt: null };
   game.turns.push(turn);
-  if (!game.local) pushes.push({ users: [team.tipper], title: "🗝️ BoizNames: Dein Team ist dran", body: "Gib deinem Team den nächsten Hinweis.", tag: `sw-${turn.id}` });
+  const coop = (game.teams || []).length === 1;
+  if (!game.local) pushes.push({
+    users: [team.tipper],
+    title: coop ? "🗝️ BoizNames: Nächster Hinweis" : "🗝️ BoizNames: Dein Team ist dran",
+    body: coop ? `Zug ${game.turns.length} von ${game.turnLimit}: gib den nächsten Hinweis.` : "Gib deinem Team den nächsten Hinweis.",
+    tag: `sw-${turn.id}`,
+  });
 }
 
 // Places: winner 1st, then fewest words left; teams out via the trap last.
@@ -276,7 +282,8 @@ function action(app, eventId, auth, a) {
       const n = Math.max(1, Math.min(Math.max(1, left), Math.round(Number(a.n) || 1)));
       turn.clue = { word: String(a.word).trim().slice(0, 40), n, at: now };
       const guessers = (team.members || []).filter(u => u !== turn.tipper);
-      pushes.push({ users: guessers, title: `🗝️ Hinweis für euch: „${turn.clue.word}" · ${n}`, body: "Tippt die passenden Wörter auf dem Brett an.", tag: `sw-${turn.id}` });
+      const solo = guessers.length === 1;
+      pushes.push({ users: guessers, title: `🗝️ Hinweis für ${solo ? "dich" : "euch"}: „${turn.clue.word}" · ${n}`, body: solo ? "Deck die passenden Wörter auf dem Brett auf." : "Deckt die passenden Wörter auf dem Brett auf.", tag: `sw-${turn.id}` });
       return { ok: true };
     }
 
