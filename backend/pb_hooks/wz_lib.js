@@ -11,7 +11,7 @@
 //     Partie, so everybody gets a mix.
 //   - The performer picks the difficulty (1/2/3 points per term), then starts
 //     the clock. Until the time is up: guessed → points, next term; skipped →
-//     next term, no points (free). Forbidden word said in an explain turn: the
+//     next term, no points (at most SKIPS per turn). Forbidden word said in an explain turn: the
 //     other teams call "Tabu!", the term doesn't count, next term.
 //   - Time up: the performer says whether the last term still made it, then
 //     the turn is over.
@@ -24,6 +24,7 @@
 //     places by points). One team = co-op, just for fun.
 
 const MODES = ["explain", "draw", "mime"];
+const SKIPS = 3; // skips per turn
 const GRACE_MS = 1500; // taps that left the phone right at the buzzer still count
 
 // Key of the current term (cards + strokes). Turns from before multi-term
@@ -308,6 +309,7 @@ function action(app, eventId, auth, a) {
         team = turn.open && a.team ? a.team : turn.team;
         if (!teamById(game, team)) return { error: "Team nicht gefunden." };
       }
+      if (!a.ok && !a.last && (turn.cards || []).filter(c => c.res === "skip").length >= SKIPS) return { error: `Nur ${SKIPS}× überspringen pro Zug.` };
       const entry = a.ok ? { res: "ok", team } : { res: a.last ? "miss" : "skip" };
       const next = resolveCard(tx, eventId, games, game, turn, now, entry, !!a.last);
       return { ok: true, card: performer ? next : null };

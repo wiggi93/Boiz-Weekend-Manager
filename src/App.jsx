@@ -7810,6 +7810,7 @@ const WZ_MODE = {
   mime: { icon: '🎭', label: 'Pantomime', you: 'Du machst es vor', rule: 'Nur Gesten und Bewegung: kein Wort, kein Geräusch, nicht auf Dinge zeigen.' },
 };
 const WZ_LVL = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer' };
+const WZ_SKIPS = 3; // skips per turn, see wz_lib.js
 const wzPts = (n) => `${n} ${n === 1 ? 'Punkt' : 'Punkte'}`;
 // Key of the current term (cards + drawing), see wz_lib.js.
 const wzCardKey = (turn) => (turn?.n ? `${turn.id}.${turn.n}` : turn?.id || '');
@@ -8131,7 +8132,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
       <div className="gg">
         <div className="gg-rules">
           <b>So geht's</b>
-          <span>Reihum ist einer dran und bringt seinem Team in der Zeit so viele Begriffe wie möglich rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: jeder erratene Begriff bringt 1, 2 oder 3 Punkte. Zu schwer? Überspringen kostet nichts. Wer zuerst das Ziel erreicht, gewinnt.</span>
+          <span>Reihum ist einer dran und bringt seinem Team in der Zeit so viele Begriffe wie möglich rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: jeder erratene Begriff bringt 1, 2 oder 3 Punkte. Zu schwer? 3× pro Zug darf er überspringen, das kostet nichts. Wer zuerst das Ziel erreicht, gewinnt.</span>
         </div>
         {admin ? (
           <>
@@ -8214,6 +8215,8 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
   const resultText = (t) => t.cards ? `${okOf(t)} erraten${t.pts ? ` · +${t.pts}` : ''}`
     : t.result === 'ok' ? `✓ +${t.pts}${t.open && t.winner ? ` für ${teamName(game, t.winner)}` : ''}`
     : t.result === 'tabu' ? '🚨 Tabu' : t.result === 'skip' ? 'übersprungen' : '✗ nicht erraten';
+  const skipsLeft = turn ? WZ_SKIPS - (turn.cards || []).filter(c => c.res === 'skip').length : 0;
+  const skipLabel = skipsLeft > 0 ? `Überspringen (${skipsLeft})` : 'Kein Überspringen mehr';
   const resolve = (args) => act('card', { turnId: turn.id, n: turn.n, last: timeUp, ...args }).then(takeCard);
   // Guessed / skipped → next term. When the time is up: did the last term
   // still make it? Either answer ends the turn.
@@ -8224,14 +8227,14 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
         <button key={t.id} className="ww-big-cta" style={{ background: teamColor(t.id) }} disabled={busy}
           onClick={() => resolve({ ok: true, team: t.id })}><span>{t.name} +{turn.lvl}</span></button>
       ))}
-      <button className="ww-big-cta wz-fail" disabled={busy} onClick={() => resolve({ ok: false })}><span>{timeUp ? 'Keiner, Zug beenden' : 'Überspringen'}</span></button>
+      <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? 'Keiner, Zug beenden' : skipLabel}</span></button>
     </div>
   ) : (
     <>
       {timeUp && <div className="gg-hint" style={{ textAlign: 'center' }}>Hat's beim letzten Begriff noch geklappt?</div>}
       <div className="wz-resolve">
         <button className="ww-big-cta wz-ok" disabled={busy} onClick={() => resolve({ ok: true })}><span>✓ {timeUp ? 'Ja' : 'Erraten'} +{turn.lvl}</span></button>
-        <button className="ww-big-cta wz-fail" disabled={busy} onClick={() => resolve({ ok: false })}><span>{timeUp ? '✗ Nein' : 'Überspringen'}</span></button>
+        <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? '✗ Nein' : skipLabel}</span></button>
       </div>
     </>
   );
@@ -8285,7 +8288,7 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
           {turn.phase === 'ready' && (iPerform ? (
             <>
               <div className="gg-category" style={{ fontSize: 22 }}>{WZ_LVL[turn.lvl]}: {wzPts(turn.lvl)} je Begriff</div>
-              <div className="gg-hint">Sobald du startest, läuft die Uhr und der erste Begriff kommt. Erraten: tippen, dann kommt der nächste. Zu schwer: überspringen, kostet nichts.</div>
+              <div className="gg-hint">Sobald du startest, läuft die Uhr und der erste Begriff kommt. Erraten: tippen, dann kommt der nächste. Zu schwer: bis zu 3× überspringen, kostet nichts.</div>
               <button className="ww-big-cta" disabled={busy} onClick={() => act('go', { turnId: turn.id }).then(takeCard)}><span>Los! ⏱ {game.seconds} s</span></button>
               <div className="wz-relvl">
                 <span>Doch lieber</span>
