@@ -3176,3 +3176,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .wz-drawhead .wz-card { flex: 1; min-width: 0; justify-content: center; }
 .wz-clock.small { font-size: 30px; min-width: 64px; display: flex; align-items: center; justify-content: center; border-radius: 14px; background: var(--card-2); }
 .wz-clock.small.up { font-size: 30px; }
+.wz-tally { display: flex; flex-wrap: wrap; gap: 2px 0; font-size: 13px; }
+.wz-count { text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: -4px; }
+.ww-big-cta.sw-done { margin: 0; }
+.wz-relvl { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }

@@ -9,17 +9,27 @@
 //   - Every turn has a mode: explain (5 forbidden words), draw (live on the
 //     phone) or mime. Modes rotate per team over the modes chosen for the
 //     Partie, so everybody gets a mix.
-//   - The performer picks the difficulty (1/2/3 points), sees the term (may
-//     swap it twice before the clock starts), then starts the clock.
-//   - Guessed in time: the team gets the points. Forbidden word said in an
-//     explain turn: the other teams call "Tabu!" and the turn is lost.
+//   - The performer picks the difficulty (1/2/3 points per term), then starts
+//     the clock. Until the time is up: guessed → points, next term; skipped →
+//     next term, no points (free). Forbidden word said in an explain turn: the
+//     other teams call "Tabu!", the term doesn't count, next term.
+//   - Time up: the performer says whether the last term still made it, then
+//     the turn is over.
 //   - Open rounds (optional, 2+ teams, about every 5th turn): everybody
-//     guesses, the team that gets it first takes the points.
+//     guesses, the team that gets a term first takes its points.
+//   - The current term lives in wz_cards under the card key `turnId.n`
+//     (n = 1, 2, …); drawings in wz_strokes use the same key, so the board is
+//     empty for every new term.
 //   - First team to reach the target wins (or the host ends the Partie;
 //     places by points). One team = co-op, just for fun.
 
 const MODES = ["explain", "draw", "mime"];
-const SWAPS = 2;
+const GRACE_MS = 1500; // taps that left the phone right at the buzzer still count
+
+// Key of the current term (cards + strokes). Turns from before multi-term
+// play (no n) used the bare turn id.
+const cardKey = (turn) => (turn.n ? `${turn.id}.${turn.n}` : turn.id);
+const expired = (game, turn) => !!turn.goAt && Date.now() > Date.parse(turn.goAt) + (game.seconds || 60) * 1000 + GRACE_MS;
 
 function parseJson(record, field, fallback) {
   try {
@@ -75,18 +85,23 @@ function startTurn(game, afterTeamId, now) {
   const open = !!game.open && teams.length > 1 && game.turns.length >= 2 && !(prev && prev.open) && Math.random() < 0.2;
   game.turns.push({
     id: String(Date.now()) + $security.randomString(5), team: team.id, performer, mode, open,
-    phase: "pick", lvl: 0, swaps: 0, startedAt: now, goAt: null, endedAt: null,
+    phase: "pick", lvl: 0, n: 0, cards: [], startedAt: now, goAt: null, endedAt: null,
   });
 }
 
-// Draw a term for the turn and hand it to everybody allowed to see it.
-function dealCard(tx, eventId, games, game, turn, exclude) {
+// Draw the next term for the turn and hand it to everybody allowed to see it.
+// Returns { word, tabu }.
+function dealCard(tx, eventId, games, game, turn) {
   const all = require(`${__hooks}/wz_words.js`).WZ_WORDS.filter(c => c[1] === turn.lvl);
   const used = {};
-  for (const g of games) for (const t of (g.turns || [])) if (t.word) used[t.word] = true;
-  for (const w of (exclude || [])) used[w] = true;
+  for (const g of games) for (const t of (g.turns || [])) {
+    if (t.word) used[t.word] = true;
+    for (const c of (t.cards || [])) used[c.w] = true;
+  }
+  const mine = {};
+  for (const c of (turn.cards || [])) mine[c.w] = true;
   let pool = all.filter(c => !used[c[0]]);
-  if (!pool.length) pool = all.filter(c => (exclude || []).indexOf(c[0]) === -1);
+  if (!pool.length) pool = all.filter(c => !mine[c[0]]); // catalog used up: repeats, but not within the turn
   if (!pool.length) pool = all;
   const card = pool[Math.floor(Math.random() * pool.length)];
   clearCards(tx, eventId);
@@ -98,12 +113,18 @@ function dealCard(tx, eventId, games, game, turn, exclude) {
   for (const u of viewers) {
     const r = new Record(col);
     r.set("event", eventId);
-    r.set("turn", turn.id);
+    r.set("turn", cardKey(turn));
     r.set("user", u);
     r.set("word", card[0]);
     r.set("tabu", card[2] || []);
     tx.save(r);
   }
+  return { key: cardKey(turn), word: card[0], tabu: card[2] || [] };
+}
+
+function currentWord(tx, turn) {
+  try { return tx.findFirstRecordByFilter("wz_cards", "turn = {:t} && user = {:u}", { t: cardKey(turn), u: turn.performer }).getString("word"); }
+  catch (_) { return ""; }
 }
 
 function placesOf(game) {
@@ -128,21 +149,32 @@ function finish(tx, eventId, game, now, reason) {
   clearStrokes(tx, eventId, "");
 }
 
-// Close the turn: publish the term, book points, maybe finish, else next.
-function endTurn(tx, eventId, game, turn, now, outcome) {
-  let card = null;
-  try { card = tx.findFirstRecordByFilter("wz_cards", "turn = {:t} && user = {:u}", { t: turn.id, u: turn.performer }); } catch (_) {}
-  if (card) { turn.word = card.getString("word"); turn.tabu = parseJson(card, "tabu", []); }
+// Close the turn (points are booked per term already), maybe finish, else
+// next turn. The drawing of the last term stays for "Zeichnung ansehen".
+function endTurn(tx, eventId, game, turn, now, reason) {
   turn.endedAt = now;
   turn.phase = "done";
-  turn.result = outcome.result; // ok | fail | tabu | skip
-  turn.winner = outcome.winner || null;
-  turn.pts = outcome.winner ? turn.lvl : 0;
-  if (outcome.winner) game.scores[outcome.winner] = (game.scores[outcome.winner] || 0) + turn.lvl;
+  turn.result = reason; // time | skip | target
+  turn.pts = (turn.cards || []).filter(c => c.res === "ok").length * turn.lvl;
+  if (turn.mode === "draw" && turn.n) turn.drawKey = cardKey(turn);
   clearCards(tx, eventId);
-  clearStrokes(tx, eventId, turn.mode === "draw" ? turn.id : "");
-  if (game.target > 0 && outcome.winner && game.scores[outcome.winner] >= game.target) { finish(tx, eventId, game, now, "target"); return; }
+  clearStrokes(tx, eventId, turn.mode === "draw" ? cardKey(turn) : "");
+  if (reason === "target") { finish(tx, eventId, game, now, "target"); return; }
   startTurn(game, turn.team, now);
+}
+
+// Record the current term, then next term — or end the turn when the time
+// is up (or the performer says it's the last one).
+function resolveCard(tx, eventId, games, game, turn, now, entry, last) {
+  entry.w = currentWord(tx, turn) || "?";
+  turn.cards = (turn.cards || []).concat([entry]);
+  if (entry.res === "ok") {
+    game.scores[entry.team] = (game.scores[entry.team] || 0) + turn.lvl;
+    if (game.target > 0 && game.scores[entry.team] >= game.target) { endTurn(tx, eventId, game, turn, now, "target"); return null; }
+  }
+  if (last || expired(game, turn)) { endTurn(tx, eventId, game, turn, now, "time"); return null; }
+  turn.n = (turn.n || 0) + 1;
+  return dealCard(tx, eventId, games, game, turn);
 }
 
 function mutate(app, eventId, fn) {
@@ -201,7 +233,7 @@ function action(app, eventId, auth, a) {
         id: String(Date.now()), startedAt: now, finishedAt: null, by: auth.id,
         teams, modes,
         seconds: Math.max(20, Math.min(180, Math.round(Number(a.seconds) || 60))),
-        target: Math.max(0, Math.min(100, Math.round(Number(a.target) || 0))),
+        target: Math.max(0, Math.min(300, Math.round(Number(a.target) || 0))),
         open: !!a.open && teams.length > 1,
         scores, turns: [],
       };
@@ -236,31 +268,19 @@ function action(app, eventId, auth, a) {
     if (a.turnId && a.turnId !== turn.id) return { error: "Der Zug ist schon vorbei." };
     const performer = auth.id === turn.performer;
 
+    // Host: end the turn now. Terms already guessed keep their points.
     if (a.action === "skip") {
-      endTurn(tx, eventId, game, turn, now, { result: "skip" });
+      endTurn(tx, eventId, game, turn, now, "skip");
       return { ok: true };
     }
 
     if (a.action === "pick") {
       if (!performer) return { error: "Du bist nicht dran.", status: 403 };
-      if (turn.phase !== "pick") return { error: "Schwierigkeit steht schon." };
+      if (turn.phase !== "pick" && turn.phase !== "ready") return { error: "Die Zeit läuft schon." };
       const lvl = Math.round(Number(a.lvl));
       if ([1, 2, 3].indexOf(lvl) === -1) return { error: "Schwierigkeit 1, 2 oder 3." };
       turn.lvl = lvl;
       turn.phase = "ready";
-      dealCard(tx, eventId, games, game, turn, []);
-      return { ok: true };
-    }
-
-    if (a.action === "swap") {
-      if (!performer) return { error: "Du bist nicht dran.", status: 403 };
-      if (turn.phase !== "ready") return { error: "Nur bevor die Zeit läuft." };
-      if ((turn.swaps || 0) >= SWAPS) return { error: "Keine Tauschkarten mehr." };
-      let cur = "";
-      try { cur = tx.findFirstRecordByFilter("wz_cards", "turn = {:t} && user = {:u}", { t: turn.id, u: turn.performer }).getString("word"); } catch (_) {}
-      turn.swaps = (turn.swaps || 0) + 1;
-      turn.skipped = (turn.skipped || []).concat(cur ? [cur] : []);
-      dealCard(tx, eventId, games, game, turn, turn.skipped);
       return { ok: true };
     }
 
@@ -269,28 +289,35 @@ function action(app, eventId, auth, a) {
       if (turn.phase !== "ready") return { error: "Erst die Schwierigkeit wählen." };
       turn.phase = "run";
       turn.goAt = now;
-      return { ok: true };
+      turn.n = 1;
+      turn.cards = [];
+      return { ok: true, card: dealCard(tx, eventId, games, game, turn) };
+    }
+
+    // The term on the table belongs to card n; a tap meant for an earlier
+    // term (two phones at once) is dropped.
+    if (["card", "tabu"].indexOf(a.action) !== -1) {
+      if (turn.phase !== "run") return { error: "Die Zeit läuft noch nicht." };
+      if (a.n && turn.n && Number(a.n) !== turn.n) return { error: "Schon beim nächsten Begriff." };
+    }
+
+    if (a.action === "card") {
+      if (!performer && !host) return { error: "Nur wer dran ist (oder der Host) wertet.", status: 403 };
+      let team = null;
+      if (a.ok) {
+        team = turn.open && a.team ? a.team : turn.team;
+        if (!teamById(game, team)) return { error: "Team nicht gefunden." };
+      }
+      const entry = a.ok ? { res: "ok", team } : { res: a.last ? "miss" : "skip" };
+      const next = resolveCard(tx, eventId, games, game, turn, now, entry, !!a.last);
+      return { ok: true, card: performer ? next : null };
     }
 
     if (a.action === "tabu") {
       if (turn.mode !== "explain" || turn.open) return { error: "Tabu gibt's nur beim Erklären." };
-      if (turn.phase !== "run") return { error: "Die Zeit läuft noch nicht." };
       const opponent = (game.teams || []).some(t => t.id !== turn.team && (t.members || []).indexOf(auth.id) !== -1);
       if (!opponent && !host) return { error: "Tabu rufen nur die anderen Teams.", status: 403 };
-      turn.tabuBy = auth.id;
-      endTurn(tx, eventId, game, turn, now, { result: "tabu" });
-      return { ok: true };
-    }
-
-    if (a.action === "result") {
-      if (!performer && !host) return { error: "Nur wer dran ist (oder der Host) wertet.", status: 403 };
-      if (turn.phase !== "run") return { error: "Die Zeit läuft noch nicht." };
-      let winner = null;
-      if (a.ok) {
-        winner = turn.open && a.team ? a.team : turn.team;
-        if (!teamById(game, winner)) return { error: "Team nicht gefunden." };
-      }
-      endTurn(tx, eventId, game, turn, now, { result: a.ok ? "ok" : "fail", winner });
+      resolveCard(tx, eventId, games, game, turn, now, { res: "tabu", by: auth.id }, false);
       return { ok: true };
     }
 
@@ -316,7 +343,7 @@ function checkStroke(app, auth, record) {
   try { row = app.findFirstRecordByFilter("wz_games", "event = {:ev}", { ev: record.getString("event") }); }
   catch (_) { return "Keine Partie."; }
   const turn = currentTurn(runningGame(parseJson(row, "games", [])));
-  if (!turn || turn.id !== record.getString("turn")) return "Der Zug ist vorbei.";
+  if (!turn || cardKey(turn) !== record.getString("turn")) return "Der Zug ist vorbei.";
   if (turn.mode !== "draw" || turn.phase !== "run") return "Gerade wird nicht gezeichnet.";
   if (turn.performer !== auth.id) return "Du zeichnest gerade nicht.";
   return "";
