@@ -7,7 +7,7 @@ import {
   Mail, Lock, UserPlus, Shield, KeyRound, Play, Pause,
   Hourglass, Eye, EyeOff, Dice5, Trash2, Flag, Crown,
   ChevronRight, ChevronDown, ChevronLeft, Bell, BellOff, Target, Send, Pencil,
-  Gamepad2, LayoutGrid, Ellipsis, MessageCircle, CheckCheck,
+  Gamepad2, LayoutGrid, Ellipsis, MessageCircle, CheckCheck, Sparkles,
 } from 'lucide-react';
 import {
   pb, isSiteAdmin, isHost, isEventAdmin, isEventCreator, isEventHost,
@@ -3954,9 +3954,10 @@ function JeoColorResult({ q, teams, usersById, me }) {
 }
 
 // Open colour tile: everybody guesses on their own phone.
-function JeoColorRound({ q, round, qi, eventId, me, admin, players, onClose }) {
+function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams, usersById, onClose }) {
   const qkey = `${round.id}:${qi}`;
   const done = q.colorDone || [];
+  const shown = q.color?.shown || null; // step 2: everybody's colour, no scores yet
   const iPlay = players.some(p => p.id === me.id);
   const iDone = done.includes(me.id);
   const [val, setVal] = useState(() => ({ h: Math.floor(Math.random() * 360), s: 60, b: 80 }));
@@ -3965,34 +3966,56 @@ function JeoColorRound({ q, round, qi, eventId, me, admin, players, onClose }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   useEffect(() => {
-    if (!iDone) return;
+    if (!iDone || shown) return;
     let alive = true;
     getMyJeoColorGuess(qkey).then(r => { if (alive && r?.color) { setMine(r.color); setVal({ h: r.color.h, s: r.color.s, b: r.color.b }); } });
     return () => { alive = false; };
-  }, [qkey, iDone]);
+  }, [qkey, iDone, shown]);
   const submit = async () => {
     setBusy(true); setErr('');
     try { await jeoColorGuess(eventId, round.id, qi, val); setMine({ ...val, hex: hsbToHex(val.h, val.s, val.b) }); setEditing(false); }
     catch (e) { setErr(e.message || 'Fehler'); }
     finally { setBusy(false); }
   };
-  const reveal = async () => {
-    if (done.length < players.length && !await appConfirm(`Erst ${done.length} von ${players.length} haben abgegeben. Trotzdem auflösen?`, { title: 'Auflösen?', okLabel: 'Auflösen' })) return;
+  const step = async (which) => {
+    if (which === 'show' && done.length < players.length && !await appConfirm(`Erst ${done.length} von ${players.length} haben abgegeben. Trotzdem die Tipps zeigen? Danach kann niemand mehr abgeben.`, { title: 'Tipps zeigen?', okLabel: 'Zeigen' })) return;
     setBusy(true); setErr('');
-    try { await jeoColorReveal(eventId, round.id, qi); } catch (e) { setErr(e.message || 'Fehler'); } finally { setBusy(false); }
+    try { await jeoColorReveal(eventId, round.id, qi, which); } catch (e) { setErr(e.message || 'Fehler'); } finally { setBusy(false); }
   };
-  const guessing = iPlay && (!iDone || editing);
+  const guessing = !shown && iPlay && (!iDone || editing);
   const hex = hsbToHex(val.h, val.s, val.b);
   const name = q.color?.name || q.a;
+  const nm = (u) => usersById[u]?.displayName || usersById[u]?.email?.split('@')[0] || '?';
+  const teamOf = (u) => teams.find(t => (t.members || []).includes(u));
+  const shownSorted = shown ? [...shown].sort((a, b) => {
+    const ta = teams.indexOf(teamOf(a.u)), tb = teams.indexOf(teamOf(b.u));
+    return ta - tb || nm(a.u).localeCompare(nm(b.u));
+  }) : [];
   return (
     <ModuleSettingsDrawer title={`🎨 Farbgedächtnis · ${qPoints(q)} Pkt`} onClose={onClose}>
       <div className="jc-head">
         <div className="jc-kind">{q.color?.kind === 'flag' ? 'Flagge' : 'Logo'}</div>
         <div className="jc-name">{name}</div>
-        <div className="jc-sub">Welche Farbe fehlt? Stell sie aus dem Gedächtnis ein. Alle spielen mit, das Team mit dem besten Schnitt bekommt die Punkte.</div>
+        <div className="jc-sub">{shown
+          ? 'Das haben alle eingestellt. Gleich kommt das Original.'
+          : 'Welche Farbe fehlt? Stell sie aus dem Gedächtnis ein. Alle spielen mit, das Team mit dem besten Schnitt bekommt die Punkte.'}</div>
       </div>
-      <JeoColorArt color={q.color} fill={guessing ? hex : (iDone && mine ? mine.hex : null)} />
-      {guessing ? (
+      {shown ? (
+        shownSorted.length ? (
+          <div className="jc-shown">
+            {shownSorted.map(g => (
+              <div key={g.u} className={`jc-shown-cell ${g.u === me.id ? 'me' : ''}`}>
+                <JeoColorArt color={q.color} fill={g.hex} small />
+                <div className="jc-shown-name">{usersById[g.u]?.emoji || '🍺'} {nm(g.u)}</div>
+                {teams.length > 0 && teamOf(g.u) && <div className="jc-shown-team">{teamOf(g.u).name}</div>}
+              </div>
+            ))}
+          </div>
+        ) : <div className="ww-muted" style={{ fontSize: 13, textAlign: 'center', margin: '10px 0' }}>Keiner hat abgegeben.</div>
+      ) : (
+        <JeoColorArt color={q.color} fill={guessing ? hex : (iDone && mine ? mine.hex : null)} />
+      )}
+      {shown ? null : guessing ? (
         <>
           <JeoColorSliders value={val} onChange={setVal} />
           <button className="ww-big-cta green" disabled={busy} onClick={submit}>
@@ -4010,16 +4033,23 @@ function JeoColorRound({ q, round, qi, eventId, me, admin, players, onClose }) {
         <div className="ww-muted" style={{ fontSize: 13, textAlign: 'center', margin: '10px 0' }}>Du spielst in dieser Runde nicht mit, schau einfach zu.</div>
       )}
       {err && <div className="gg-setup-problem" style={{ textAlign: 'center', fontSize: 13 }}>⚠️ {err}</div>}
-      <div className="jc-progress">
-        <span>{done.length} von {players.length} abgegeben</span>
-        <div>{players.map(p => <span key={p.id} className={done.includes(p.id) ? 'on' : ''} title={p.displayName}>{p.emoji || '🍺'}</span>)}</div>
-      </div>
-      {admin && (
-        <button className={`ww-big-cta ${done.length >= players.length ? 'green' : ''}`} disabled={busy} onClick={reveal}>
-          <Eye size={20} /><span>Auflösen</span>
+      {!shown && (
+        <div className="jc-progress">
+          <span>{done.length} von {players.length} abgegeben</span>
+          <div>{players.map(p => <span key={p.id} className={done.includes(p.id) ? 'on' : ''} title={p.displayName}>{p.emoji || '🍺'}</span>)}</div>
+        </div>
+      )}
+      {admin && !shown && (
+        <button className="ww-big-cta" disabled={busy} onClick={() => step('show')}>
+          <Eye size={20} /><span>Tipps zeigen</span>
         </button>
       )}
-      {!admin && <p className="ww-muted jc-note">Wenn alle abgegeben haben, wird automatisch aufgelöst.</p>}
+      {admin && shown && (
+        <button className="ww-big-cta green" disabled={busy} onClick={() => step('reveal')}>
+          <Sparkles size={20} /><span>Auflösen</span>
+        </button>
+      )}
+      {!admin && <p className="ww-muted jc-note">{shown ? 'Der Host löst gleich auf.' : 'Wenn alle abgegeben haben, sehen alle die Tipps.'}</p>}
     </ModuleSettingsDrawer>
   );
 }
@@ -4556,7 +4586,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         if (q.type === 'color') {
           return (
             <JeoColorRound key={`${r.id}:${activeOpen.qi}`} q={q} round={r} qi={activeOpen.qi} eventId={jeopardy.event} me={me} admin={admin}
-              players={colorPlayers}
+              players={colorPlayers} teams={jeoRoundTeams(r, jeopardy)} usersById={usersById}
               onClose={admin ? async () => {
                 if (await appConfirm('Feld ohne Wertung schließen? Niemand bekommt Punkte.', { title: 'Feld schließen?', okLabel: 'Schließen', destructive: true })) closeQuestion(activeOpen.ri, activeOpen.qi);
               } : (() => {})} />

@@ -382,7 +382,7 @@ async function jeoPost(path, body) {
   return res.json();
 }
 export const jeoColorGuess = (eventId, roundId, qi, c) => jeoPost('/api/jeopardy/color', { eventId, roundId, qi, h: c.h, s: c.s, b: c.b });
-export const jeoColorReveal = (eventId, roundId, qi) => jeoPost('/api/jeopardy/color-reveal', { eventId, roundId, qi });
+export const jeoColorReveal = (eventId, roundId, qi, step = 'reveal') => jeoPost('/api/jeopardy/color-reveal', { eventId, roundId, qi, step });
 export async function getMyJeoColorGuess(qkey) {
   try {
     return await pb.collection('jeo_color_guesses').getFirstListItem(pb.filter('qkey = {:k}', { k: qkey }), { requestKey: null });

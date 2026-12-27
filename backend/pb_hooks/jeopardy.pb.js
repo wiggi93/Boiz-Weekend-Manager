@@ -102,7 +102,7 @@ routerAdd("GET", "/api/jeopardy/categories", (e) => {
 
 // Farbgedächtnis: a player's secret colour guess for an open colour tile
 // { eventId, roundId, qi, h, s, b } (HSB). Once everybody has guessed, the
-// tile reveals by itself.
+// guesses are shown to everybody by themselves.
 routerAdd("POST", "/api/jeopardy/color", (e) => {
   if (!e.auth) return e.unauthorizedError("auth required", null);
   const lib = require(`${__hooks}/jeopardy_lib.js`);
@@ -116,17 +116,19 @@ routerAdd("POST", "/api/jeopardy/color", (e) => {
   return e.json(200, { ok: true, revealed: !!r.all });
 });
 
-// Farbgedächtnis: the host reveals an open colour tile { eventId, roundId, qi }.
+// Farbgedächtnis, host only: step "show" uncovers everybody's guess (before
+// all have guessed), step "reveal" scores them and books the points.
 routerAdd("POST", "/api/jeopardy/color-reveal", (e) => {
   const lib = require(`${__hooks}/jeopardy_lib.js`);
-  const data = new DynamicModel({ eventId: "", roundId: "", qi: -1 });
+  const data = new DynamicModel({ eventId: "", roundId: "", qi: -1, step: "reveal" });
   e.bindBody(data);
   const gate = lib.jeoAuthOk(e, data.eventId);
   if (gate.err) return gate.err;
   let jrec;
   try { jrec = e.app.findFirstRecordByFilter("jeopardy", "event = {:ev}", { ev: data.eventId }); }
   catch (_) { return e.notFoundError("jeopardy state not found", null); }
-  const r = lib.colorReveal(e.app, { jrec, roundId: data.roundId, qi: Number(data.qi) });
+  const o = { jrec, roundId: data.roundId, qi: Number(data.qi) };
+  const r = data.step === "show" ? lib.colorShow(e.app, o) : lib.colorReveal(e.app, o);
   if (r.error) return e.json(r.status || 400, { status: r.status || 400, message: r.error, data: {} });
   return e.json(200, { ok: true });
 });
