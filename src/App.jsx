@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, Fragment } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, Fragment } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
   Beer, Trophy, Users, Settings, Plus, Check, X,
@@ -18,6 +18,7 @@ import {
   loadEventStats, setStatsBonus, resetEventStats,
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers,
   getJeopardy, getJeopardyCategories, updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound,
+  jeoColorGuess, jeoColorReveal, getMyJeoColorGuess,
   listCompetitions, createCompetition, updateCompetition, deleteCompetition,
   listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
@@ -122,17 +123,21 @@ const levelPoints = (level) => {
 };
 
 // 2-board games: everything on board 2 counts double (200 … 1000).
-const qPoints = (q) => levelPoints(q?.level) * (q?.board === 2 ? 2 : 1);
+// Farbgedächtnis tiles are always worth 300 (board 2: 600).
+const JEO_COLOR_PTS = 300;
+const qPoints = (q) => (q?.type === 'color' ? JEO_COLOR_PTS : levelPoints(q?.level)) * (q?.board === 2 ? 2 : 1);
 
 const jeopardyTeams = (jeopardy) => (Array.isArray(jeopardy?.teams) ? jeopardy.teams : []);
 const jeopardyTeamOf = (teams, uid) => { for (const t of (teams || [])) if ((t?.members || []).includes(uid)) return t.id; return null; };
 
-// Per-tile raw scores: winner +pts, everyone else who tried −half.
+// Per-tile raw scores: winner +pts, everyone else who tried −half. Colour
+// tiles can have several winners (a tie; in team mode one per winning team).
 const jeopardyRawScores = (round) => {
   const map = {};
   for (const q of round?.questions || []) {
     const pts = qPoints(q);
-    if (q.winnerUserId) map[q.winnerUserId] = (map[q.winnerUserId] || 0) + pts;
+    const winners = Array.isArray(q.winners) ? q.winners : (q.winnerUserId ? [q.winnerUserId] : []);
+    for (const w of winners) map[w] = (map[w] || 0) + pts;
     const penalty = Math.floor(pts / 2);
     for (const u of q.triedUsers || []) {
       if (!u || u === q.winnerUserId) continue;
@@ -1292,7 +1297,7 @@ export default function App() {
     let aiCategories = [];
     if (!surprise) {
       const flagCats = categories.filter(isFlagsCategory);
-      aiCategories = categories.filter(c => !isFlagsCategory(c));
+      aiCategories = categories.filter(c => !isFlagsCategory(c) && !isJeoColorCat(c));
       for (const cat of flagCats) {
         for (const f of pickFlagRound(usedFlagCodes)) {
           usedFlagCodes.push(f.code);
@@ -3765,6 +3770,7 @@ function JeoBoardReadonly({ round, usersById }) {
           {(byCat[c] || []).map((q, i) => {
             const w = q.winnerUserId ? usersById[q.winnerUserId] : null;
             const isFlag = q.type === 'flag' && q.flagCode;
+            const isColor = q.type === 'color' && q.color;
             return (
               <div key={i} className="ww-jeo-recap-row">
                 <span className="ww-jeo-recap-pts">{qPoints(q)}</span>
@@ -3772,9 +3778,11 @@ function JeoBoardReadonly({ round, usersById }) {
                   <div className="ww-jeo-recap-q">
                     {isFlag ? <>{flagEmoji(q.flagCode)} Welches Land?</> : q.q}
                   </div>
-                  <div className="ww-jeo-recap-a">→ {q.a}</div>
+                  <div className="ww-jeo-recap-a">{isColor
+                    ? <><i className="jc-dot" style={{ background: `#${q.color.hex}` }} /> {q.color.result?.guesses?.length ? `bester Tipp ${q.color.result.guesses[0].score} %` : 'nicht gespielt'}</>
+                    : <>→ {q.a}</>}</div>
                 </div>
-                <span className="ww-jeo-recap-w">{w ? (w.emoji || '🍺') : '—'}</span>
+                <span className="ww-jeo-recap-w">{isColor && (q.winners || []).length ? q.winners.map(u => usersById[u]?.emoji || '🍺').join('') : w ? (w.emoji || '🍺') : '—'}</span>
               </div>
             );
           })}
@@ -3858,6 +3866,164 @@ function JeoCountdown({ startedAt, seconds }) {
   );
 }
 
+// ---------- Farbgedächtnis ----------
+// Colour tiles: a logo or flag with one striking colour left out (marked {C}
+// in its SVG). Everybody dials that colour in secret, the host reveals, the
+// best team gets the points (see colorGuess / colorReveal in jeopardy_lib.js).
+
+const isJeoColorCat = (c) => String(c || '').toLowerCase().replace(/ä/g, 'ae') === 'farbgedaechtnis';
+
+const hsbToHex = (h, s, b) => {
+  s /= 100; b /= 100;
+  const f = (n) => { const k = (n + h / 60) % 6; return b - b * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+};
+
+// The logo / flag. fill: a hex (guess or original) or null = hatched "missing".
+function JeoColorArt({ color, fill, small }) {
+  const pid = useId().replace(/:/g, '');
+  const html = useMemo(() => {
+    const svg = String(color?.svg || '');
+    const vb = (svg.match(/viewBox="[\d.\s-]*?([\d.]+)\s+[\d.]+"/) || [])[1];
+    const w = (Number(vb) || 24) / 10;
+    const defs = `<defs><pattern id="jc${pid}" patternUnits="userSpaceOnUse" width="${w}" height="${w}" patternTransform="rotate(45)"><rect width="${w}" height="${w}" fill="#a1a1aa"/><rect width="${w / 2}" height="${w}" fill="#52525b"/></pattern></defs>`;
+    const paint = fill ? `#${String(fill).replace('#', '')}` : `url(#jc${pid})`;
+    return svg.replace(/\{C\}/g, paint).replace(/^(<svg[^>]*>)/, `$1${defs}`);
+  }, [color?.svg, fill, pid]);
+  return <div className={`jc-art ${color?.kind === 'flag' ? 'flag' : 'logo'} ${small ? 'small' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function JeoColorSliders({ value, onChange }) {
+  const { h, s, b } = value;
+  const full = `#${hsbToHex(h, 100, 100)}`;
+  const rows = [
+    { k: 'h', label: 'Farbton', max: 360, bg: 'linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)' },
+    { k: 's', label: 'Sättigung', max: 100, bg: `linear-gradient(90deg,#${hsbToHex(h, 0, b)},#${hsbToHex(h, 100, b)})` },
+    { k: 'b', label: 'Helligkeit', max: 100, bg: `linear-gradient(90deg,#000,#${hsbToHex(h, s, 100)})` },
+  ];
+  return (
+    <div className="jc-sliders" style={{ '--jc-full': full }}>
+      {rows.map(r => (
+        <label key={r.k} className="jc-slider-row">
+          <span>{r.label}</span>
+          <input type="range" min={0} max={r.max} step={1} value={value[r.k]} className="jc-slider" style={{ background: r.bg }}
+            onChange={e => onChange({ ...value, [r.k]: Number(e.target.value) })} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+// Result: the original next to every guess, best first; team averages.
+function JeoColorResult({ q, teams, usersById, me }) {
+  const res = q?.color?.result;
+  if (!res) return null;
+  const nm = (u) => usersById[u]?.displayName || usersById[u]?.email?.split('@')[0] || '?';
+  const em = (u) => usersById[u]?.emoji || '🍺';
+  const teamOf = (u) => teams.find(t => (t.members || []).includes(u));
+  const winTeams = res.winTeams || [];
+  const pts = qPoints(q);
+  const winnerLine = teams.length
+    ? (winTeams.length ? `🏆 ${winTeams.map(id => teams.find(t => t.id === id)?.name || '?').join(' & ')} +${pts}` : 'Keiner hat abgegeben')
+    : ((q.winners || []).length ? `🏆 ${(q.winners || []).map(u => `${em(u)} ${nm(u)}`).join(' & ')} +${pts}` : 'Keiner hat abgegeben');
+  return (
+    <div className="jc-result">
+      <div className="jc-result-art">
+        <JeoColorArt color={q.color} fill={q.color.hex} />
+        <div className="jc-target"><i style={{ background: `#${q.color.hex}` }} /> Original</div>
+      </div>
+      <div className="jc-winner">{winnerLine}</div>
+      {teams.length > 0 && res.teamAvg && (
+        <div className="jc-teams">
+          {teams.filter(t => res.teamAvg[t.id] != null).sort((a, b) => res.teamAvg[b.id] - res.teamAvg[a.id]).map(t => (
+            <span key={t.id} className={winTeams.includes(t.id) ? 'win' : ''}>{t.name}: Ø {Number(res.teamAvg[t.id]).toLocaleString('de-DE')} %</span>
+          ))}
+        </div>
+      )}
+      <div className="jc-guesses">
+        {(res.guesses || []).map(g => (
+          <div key={g.u} className={`jc-guess ${g.u === me.id ? 'me' : ''}`}>
+            <i style={{ background: `#${g.hex}` }} />
+            <span className="jc-guess-name">{em(g.u)} {nm(g.u)}{teams.length && teamOf(g.u) ? <small> · {teamOf(g.u).name}</small> : null}</span>
+            <b>{g.score} %</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Open colour tile: everybody guesses on their own phone.
+function JeoColorRound({ q, round, qi, eventId, me, admin, players, onClose }) {
+  const qkey = `${round.id}:${qi}`;
+  const done = q.colorDone || [];
+  const iPlay = players.some(p => p.id === me.id);
+  const iDone = done.includes(me.id);
+  const [val, setVal] = useState(() => ({ h: Math.floor(Math.random() * 360), s: 60, b: 80 }));
+  const [editing, setEditing] = useState(false);
+  const [mine, setMine] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    if (!iDone) return;
+    let alive = true;
+    getMyJeoColorGuess(qkey).then(r => { if (alive && r?.color) { setMine(r.color); setVal({ h: r.color.h, s: r.color.s, b: r.color.b }); } });
+    return () => { alive = false; };
+  }, [qkey, iDone]);
+  const submit = async () => {
+    setBusy(true); setErr('');
+    try { await jeoColorGuess(eventId, round.id, qi, val); setMine({ ...val, hex: hsbToHex(val.h, val.s, val.b) }); setEditing(false); }
+    catch (e) { setErr(e.message || 'Fehler'); }
+    finally { setBusy(false); }
+  };
+  const reveal = async () => {
+    if (done.length < players.length && !await appConfirm(`Erst ${done.length} von ${players.length} haben abgegeben. Trotzdem auflösen?`, { title: 'Auflösen?', okLabel: 'Auflösen' })) return;
+    setBusy(true); setErr('');
+    try { await jeoColorReveal(eventId, round.id, qi); } catch (e) { setErr(e.message || 'Fehler'); } finally { setBusy(false); }
+  };
+  const guessing = iPlay && (!iDone || editing);
+  const hex = hsbToHex(val.h, val.s, val.b);
+  const name = q.color?.name || q.a;
+  return (
+    <ModuleSettingsDrawer title={`🎨 Farbgedächtnis · ${qPoints(q)} Pkt`} onClose={onClose}>
+      <div className="jc-head">
+        <div className="jc-kind">{q.color?.kind === 'flag' ? 'Flagge' : 'Logo'}</div>
+        <div className="jc-name">{name}</div>
+        <div className="jc-sub">Welche Farbe fehlt? Stell sie aus dem Gedächtnis ein. Alle spielen mit, das Team mit dem besten Schnitt bekommt die Punkte.</div>
+      </div>
+      <JeoColorArt color={q.color} fill={guessing ? hex : (iDone && mine ? mine.hex : null)} />
+      {guessing ? (
+        <>
+          <JeoColorSliders value={val} onChange={setVal} />
+          <button className="ww-big-cta green" disabled={busy} onClick={submit}>
+            <Check size={20} /><span>{iDone ? 'Änderung abgeben' : 'Farbe abgeben'}</span>
+          </button>
+          <p className="ww-muted jc-note">Night Shift oder True Tone verfälschen die Farben. Am besten kurz ausschalten.</p>
+        </>
+      ) : iDone ? (
+        <div className="jc-done">
+          {mine && <i style={{ background: `#${mine.hex}` }} />}
+          <span>✓ Abgegeben. Warte auf die anderen …</span>
+          <button className="gg-link" onClick={() => setEditing(true)}>Ändern</button>
+        </div>
+      ) : (
+        <div className="ww-muted" style={{ fontSize: 13, textAlign: 'center', margin: '10px 0' }}>Du spielst in dieser Runde nicht mit, schau einfach zu.</div>
+      )}
+      {err && <div className="gg-setup-problem" style={{ textAlign: 'center', fontSize: 13 }}>⚠️ {err}</div>}
+      <div className="jc-progress">
+        <span>{done.length} von {players.length} abgegeben</span>
+        <div>{players.map(p => <span key={p.id} className={done.includes(p.id) ? 'on' : ''} title={p.displayName}>{p.emoji || '🍺'}</span>)}</div>
+      </div>
+      {admin && (
+        <button className={`ww-big-cta ${done.length >= players.length ? 'green' : ''}`} disabled={busy} onClick={reveal}>
+          <Eye size={20} /><span>Auflösen</span>
+        </button>
+      )}
+      {!admin && <p className="ww-muted jc-note">Wenn alle abgegeben haben, wird automatisch aufgelöst.</p>}
+    </ModuleSettingsDrawer>
+  );
+}
+
 function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSettings, onJeopardyRegenerate, onStartRound }) {
   const [expandedRound, setExpandedRound] = useState(null); // round id whose board is expanded in history
   const [compliment, setCompliment] = useState(null); // spicy-mode popup text
@@ -3866,6 +4032,9 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   const [undo, setUndo] = useState(null);
   // Host correction sheet for an already judged tile: { ri, qi }.
   const [fixTile, setFixTile] = useState(null);
+  // Farbgedächtnis: result sheet of a revealed colour tile { ri, qi }.
+  const [colorView, setColorView] = useState(null);
+  const colorSeenRef = useRef(null);
   useEffect(() => {
     if (!undo) return;
     const t = setTimeout(() => setUndo(u => (u === undo ? null : u)), 10000);
@@ -3941,6 +4110,22 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
   const boardDone = !!currentRound && (currentRound.questions || []).filter(onBoard).every(tileDone);
 
   const scoresByUser = useMemo(() => currentRound ? jeopardyRoundScores(currentRound, jeopardy) : {}, [currentRound, jeopardy]);
+
+  // Colour tiles are played by everybody: participants plus team members.
+  const colorPlayers = useMemo(() => {
+    const ids = new Set(jeopardy?.participants || []);
+    for (const t of teams) for (const u of (t.members || [])) ids.add(u);
+    return [...ids].map(id => usersById[id]).filter(Boolean);
+  }, [jeopardy?.participants, teams, usersById]);
+  // A colour tile was just revealed → show everybody the result once.
+  useEffect(() => {
+    const keys = [];
+    (currentRound?.questions || []).forEach((q, qi) => { if (q.type === 'color' && q.color?.result) keys.push(`${currentRound.id}:${qi}`); });
+    if (colorSeenRef.current === null) { colorSeenRef.current = new Set(keys); return; }
+    const fresh = keys.find(k => !colorSeenRef.current.has(k));
+    colorSeenRef.current = new Set(keys);
+    if (fresh) setColorView({ ri: currentRoundIdx, qi: Number(fresh.split(':').pop()) });
+  }, [currentRound, currentRoundIdx]);
   const ranking = useMemo(() => Object.entries(scoresByUser).sort((a, b) => b[1] - a[1]), [scoresByUser]);
 
   const myRoundScore = scoresByUser[me.id] || 0;
@@ -4210,7 +4395,8 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
               // one used to reset it and break the picker rotation.
               const done = !!q.winnerUserId || !!q.resolved || !!q.revealed ||
                 (Array.isArray(q.triedUsers) && q.triedUsers.length > 0);
-              const pts = levelPoints(lvl) * board;
+              const pts = qPoints(q);
+              const isColor = q.type === 'color';
               const cls = q.winnerUserId
                 ? 'won'
                 : triedWithoutWinner
@@ -4224,6 +4410,7 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
                     if (currentRound.finishedAt || q.opened) return;
                     // A resolved tile: admins may tap it to correct a wrong
                     // judgement (resets it); everyone else can't re-open it.
+                    if (done && isColor) { setColorView({ ri: currentRoundIdx, qi: q._qi }); return; }
                     if (done) { if (admin) setFixTile({ ri: currentRoundIdx, qi: q._qi }); return; }
                     // Turn-based (both modes): only the current picker (or the
                     // host as failsafe when there's no rotation yet) opens a
@@ -4235,13 +4422,17 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
                   }}
                   disabled={
                     !!currentRound.finishedAt || q.opened ||
-                    (done && !admin) ||
+                    (done && !admin && !isColor) ||
                     (!done && !(iAmPicker || (admin && !currentPickerId)))
                   }
-                  title={done && admin ? 'Tippen zum Korrigieren' : `${c} · Level ${lvl}`}
+                  title={done && isColor ? 'Auflösung ansehen' : done && admin ? 'Tippen zum Korrigieren' : `${c} · Level ${lvl}`}
                 >
                   {winner ? (
-                    <span className="ww-jeo-winner">{winner.emoji || '🍺'} · {pts}</span>
+                    <span className="ww-jeo-winner">{isColor ? (q.winners || [q.winnerUserId]).map(u => usersById[u]?.emoji || '🍺').join('') : (winner.emoji || '🍺')} · {pts}</span>
+                  ) : isColor && done ? (
+                    <span className="ww-jeo-failed">🎨 —</span>
+                  ) : isColor ? (
+                    <span className="ww-jeo-level">🎨 {pts}</span>
                   ) : triedWithoutWinner ? (
                     <span className="ww-jeo-failed">💀 −{Math.floor(pts / 2)}</span>
                   ) : (
@@ -4362,6 +4553,15 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         const r = rounds[activeOpen.ri];
         const q = r?.questions?.[activeOpen.qi];
         if (!q) return null;
+        if (q.type === 'color') {
+          return (
+            <JeoColorRound key={`${r.id}:${activeOpen.qi}`} q={q} round={r} qi={activeOpen.qi} eventId={jeopardy.event} me={me} admin={admin}
+              players={colorPlayers}
+              onClose={admin ? async () => {
+                if (await appConfirm('Feld ohne Wertung schließen? Niemand bekommt Punkte.', { title: 'Feld schließen?', okLabel: 'Schließen', destructive: true })) closeQuestion(activeOpen.ri, activeOpen.qi);
+              } : (() => {})} />
+          );
+        }
         const winner = q.winnerUserId ? usersById[q.winnerUserId] : null;
         const dran = q.currentlyAnswering ? usersById[q.currentlyAnswering] : null;
         const iAmDran = !!q.currentlyAnswering && q.currentlyAnswering === me.id;
@@ -4635,6 +4835,17 @@ function JeopardyView({ me, jeopardy, members, admin, active, onPatch, onOpenSet
         );
       })()}
 
+      {colorView && (() => {
+        const r = rounds[colorView.ri]; const q = r?.questions?.[colorView.qi];
+        if (!q?.color?.result) return null;
+        return (
+          <ModuleSettingsDrawer title={`🎨 ${q.color.name} · Auflösung`} onClose={() => setColorView(null)}>
+            <JeoColorResult q={q} teams={jeoRoundTeams(r, jeopardy)} usersById={usersById} me={me} />
+            <button className="ww-big-cta" style={{ marginTop: 12 }} onClick={() => setColorView(null)}><span>Weiter</span></button>
+          </ModuleSettingsDrawer>
+        );
+      })()}
+
       {compliment && <ComplimentOverlay text={compliment} onClose={() => setCompliment(null)} />}
     </>
   );
@@ -4851,7 +5062,7 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
             </div>
           </div>
         ))}
-        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt.</div>
+        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt. „Farbgedächtnis": Logos und Flaggen, denen eine Farbe fehlt. Alle stellen sie aus dem Gedächtnis ein, jedes Feld bringt {qPoints({ type: 'color' })} Punkte fürs beste Team.</div>
       </div>
 
       <JeoPlayersCard jeopardy={jeopardy} memberIds={memberIds} usersById={usersById} onPatch={onPatch} />

@@ -415,8 +415,9 @@ export function registerTools(server, ctx) {
     const done = qs.filter(q => q.winnerUserId || (q.triedUsers || []).length).length;
     const scores = {};
     for (const q of qs) {
-      const pts = ((Number(q.level) || 0) >= 10 ? Number(q.level) : (Number(q.level) || 0) * 100) * (q.board === 2 ? 2 : 1);
-      if (q.winnerUserId) scores[q.winnerUserId] = (scores[q.winnerUserId] || 0) + pts;
+      const base = q.type === 'color' ? 300 : ((Number(q.level) || 0) >= 10 ? Number(q.level) : (Number(q.level) || 0) * 100);
+      const pts = base * (q.board === 2 ? 2 : 1);
+      for (const w of (Array.isArray(q.winners) ? q.winners : (q.winnerUserId ? [q.winnerUserId] : []))) scores[w] = (scores[w] || 0) + pts;
       for (const u of (q.triedUsers || [])) if (u !== q.winnerUserId) scores[u] = (scores[u] || 0) - Math.floor(pts / 2);
     }
     const board = Object.entries(scores).sort((a, b) => b[1] - a[1])

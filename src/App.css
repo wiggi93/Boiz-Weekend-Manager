@@ -3180,3 +3180,42 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .wz-count { text-align: center; font-size: 13px; font-weight: 700; color: var(--muted); margin-top: -4px; }
 .ww-big-cta.sw-done { margin: 0; }
 .wz-relvl { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+
+/* ---------- Jeopardy: Farbgedächtnis ---------- */
+.jc-head { text-align: center; margin-bottom: 10px; }
+.jc-kind { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.jc-name { font-size: 26px; font-weight: 900; line-height: 1.15; margin: 2px 0 4px; }
+.jc-sub { font-size: 13px; color: var(--muted); }
+.jc-art { display: flex; align-items: center; justify-content: center; margin: 6px auto 12px; }
+.jc-art svg { width: 100%; height: 100%; display: block; }
+.jc-art.logo { width: 150px; height: 150px; padding: 18px; border-radius: 22px; background: #e4e4e7; box-sizing: border-box; }
+.jc-art.flag { width: 220px; height: 165px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.15), 0 4px 14px rgba(0,0,0,.25); }
+.jc-art.small.logo { width: 90px; height: 90px; padding: 10px; border-radius: 14px; }
+.jc-art.small.flag { width: 120px; height: 90px; }
+.jc-sliders { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 6px; }
+.jc-slider-row { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.jc-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; border-radius: 15px; margin: 0; outline: none; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); touch-action: pan-y; }
+.jc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 3px solid rgba(0,0,0,.45); box-shadow: 0 2px 6px rgba(0,0,0,.45); cursor: pointer; }
+.jc-slider::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid rgba(0,0,0,.45); box-shadow: 0 2px 6px rgba(0,0,0,.45); cursor: pointer; }
+.jc-note { font-size: 11px; text-align: center; margin: 8px 0 0; }
+.jc-done { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 14px; margin: 6px 0; flex-wrap: wrap; }
+.jc-done i, .jc-target i, .jc-guess i, .jc-dot { display: inline-block; width: 26px; height: 26px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); flex-shrink: 0; }
+.jc-dot { width: 12px; height: 12px; border-radius: 4px; vertical-align: -1px; }
+.jc-progress { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: 12px; color: var(--muted); }
+.jc-progress > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.jc-progress > div span { font-size: 20px; opacity: .3; filter: grayscale(1); transition: opacity .2s; }
+.jc-progress > div span.on { opacity: 1; filter: none; }
+.jc-result { display: flex; flex-direction: column; gap: 10px; }
+.jc-result-art { display: flex; flex-direction: column; align-items: center; }
+.jc-result-art .jc-art { margin-bottom: 6px; }
+.jc-target { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+.jc-winner { text-align: center; font-size: 17px; font-weight: 900; }
+.jc-teams { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.jc-teams span { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--card-2); color: var(--muted); }
+.jc-teams span.win { background: var(--green); color: #fff; }
+.jc-guesses { display: flex; flex-direction: column; gap: 6px; }
+.jc-guess { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--card-2); }
+.jc-guess.me { box-shadow: inset 0 0 0 1.5px var(--accent, #8b5cf6); }
+.jc-guess-name { flex: 1; font-size: 14px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-guess-name small { font-weight: 500; color: var(--muted); }
+.jc-guess b { font-size: 15px; }
