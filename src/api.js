@@ -366,6 +366,31 @@ export async function replaceJeopardyQuestion(eventId, { category, level, exclud
   return res.json();
 }
 
+// Farbgedächtnis: my secret colour guess (HSB) for an open colour tile, and
+// the host's reveal. The guess row is only readable by me.
+async function jeoPost(path, body) {
+  const res = await fetch(`${PB_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
+  }
+  return res.json();
+}
+export const jeoColorGuess = (eventId, roundId, qi, c) => jeoPost('/api/jeopardy/color', { eventId, roundId, qi, h: c.h, s: c.s, b: c.b });
+export const jeoColorReveal = (eventId, roundId, qi) => jeoPost('/api/jeopardy/color-reveal', { eventId, roundId, qi });
+export async function getMyJeoColorGuess(qkey) {
+  try {
+    return await pb.collection('jeo_color_guesses').getFirstListItem(pb.filter('qkey = {:k}', { k: qkey }), { requestKey: null });
+  } catch {
+    return null;
+  }
+}
+
 // Start a round. Returns right away: { instant: true } when every category
 // came from the question catalog (the round is already saved), otherwise
 // { pending: true } — the server generates in the background and the

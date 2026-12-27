@@ -203,7 +203,8 @@ const EFFORT = () => $os.getenv("JEOPARDY_EFFORT") || "medium";
 // The one category catalog. The app's 🎲 rolls from all of them (via
 // GET /api/jeopardy/categories); a * marks the broad ones that
 // "Überraschung" (server picks the categories) also draws from. „Flaggen"
-// is built offline by the app, never part of the surprise mix.
+// is built offline by the app, "Farbgedächtnis" by the server from a fixed
+// catalog (jeo_colors.js); neither is part of the surprise mix.
 const JEO_CATEGORIES = [
   ["Welt & Reisen",
     "Geographie*", "Hauptstädte*", "Flaggen", "Deutschland*", "Europa*", "Städte der Welt*", "Inseln",
@@ -247,7 +248,7 @@ const JEO_CATEGORIES = [
   ],
   ["Alltag & Zeitgeist",
     "Die 80er", "Die 90er*", "Die 2000er*", "Zurück in die Schule", "Berufe*", "Geld & Währungen*",
-    "Bahn & Verkehr", "Autos & Technik*", "Marken & Logos*", "Werbung & Slogans*", "Mode*",
+    "Bahn & Verkehr", "Autos & Technik*", "Marken & Logos*", "Farbgedächtnis", "Werbung & Slogans*", "Mode*",
     "Promis & Klatsch", "Politik in Deutschland", "Haushalt & Heimwerken", "Camping & Outdoor",
     "Partys & Trinkspiele",
   ],
@@ -270,7 +271,7 @@ function peopleOf(jrec, actor) {
 function eventAnswerKeys(jrec) {
   const keys = {};
   for (const r of parseArr(jrec, "rounds")) {
-    for (const q of ((r && r.questions) || [])) if (q && q.type !== "flag" && q.a) keys[ansKey(q.a)] = true;
+    for (const q of ((r && r.questions) || [])) if (q && q.type !== "flag" && q.type !== "color" && q.a) keys[ansKey(q.a)] = true;
   }
   return keys;
 }
@@ -553,11 +554,191 @@ function fireInternal(app, body) {
 
 const GEN_STALE_MS = 6 * 60 * 1000;
 
+// ---- Farbgedächtnis ---------------------------------------------------------------
+//
+// A category whose 5 tiles are colour rounds: a logo or flag with one striking
+// colour left out. Everybody dials that colour in secret (hue / saturation /
+// brightness), the host reveals, the team with the best average gets the
+// points (always 300, on board 2 600). Built from jeo_colors.js, no AI.
+
+const COLOR_CAT = "Farbgedächtnis";
+const isColorCat = (c) => catKey(c) === catKey(COLOR_CAT);
+
+// 5 items for one column: 3 logos + 2 flags, nothing this event had before.
+function colorQuestions(jrec, cat, takenIds) {
+  const items = require(`${__hooks}/jeo_colors.js`).JEO_COLOR_ITEMS;
+  const used = {};
+  for (const r of parseArr(jrec, "rounds")) for (const q of ((r && r.questions) || [])) if (q && q.color) used[q.color.id] = true;
+  for (const id in takenIds) used[id] = true;
+  const pick = (kind, n) => {
+    let pool = items.filter(i => i.kind === kind && !used[i.id]);
+    if (pool.length < n) pool = items.filter(i => i.kind === kind && !takenIds[i.id]); // catalog used up: repeats
+    return shuffle(pool.slice()).slice(0, n);
+  };
+  const chosen = shuffle(pick("logo", 3).concat(pick("flag", 2)));
+  return chosen.map((it, i) => {
+    takenIds[it.id] = true;
+    return {
+      category: cat, level: i + 1, type: "color", a: it.name,
+      q: it.kind === "flag" ? `Flagge: ${it.name}` : `Logo: ${it.name}`,
+      color: { id: it.id, kind: it.kind, name: it.name, hex: it.hex, svg: it.svg },
+    };
+  });
+}
+
+// HSB (0-360, 0-100, 0-100) → [r, g, b] 0-255.
+function hsbToRgb(h, s, b) {
+  h = ((Number(h) % 360) + 360) % 360; s = Math.max(0, Math.min(100, Number(s))) / 100; b = Math.max(0, Math.min(100, Number(b))) / 100;
+  const f = (n) => { const k = (n + h / 60) % 6; return b - b * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255));
+}
+const hexToRgb = (hex) => [0, 2, 4].map(i => parseInt(String(hex).replace("#", "").slice(i, i + 2), 16) || 0);
+const rgbToHex = (rgb) => rgb.map(x => ("0" + x.toString(16)).slice(-2)).join("").toUpperCase();
+
+function rgbToLab(rgb) {
+  const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const [r, g, b] = rgb.map(lin);
+  const x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047;
+  const y = (r * 0.2126 + g * 0.7152 + b * 0.0722);
+  const z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  return [116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z))];
+}
+
+// CIEDE2000 colour difference (perceptual: ~2 is barely visible, 50+ far off).
+function deltaE2000(l1, l2) {
+  const [L1, a1, b1] = l1, [L2, a2, b2] = l2;
+  const rad = Math.PI / 180, deg = 180 / Math.PI;
+  const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cm = (C1 + C2) / 2;
+  const G = 0.5 * (1 - Math.sqrt(Math.pow(Cm, 7) / (Math.pow(Cm, 7) + Math.pow(25, 7))));
+  const a1p = (1 + G) * a1, a2p = (1 + G) * a2;
+  const C1p = Math.hypot(a1p, b1), C2p = Math.hypot(a2p, b2);
+  const hp = (b, a) => { if (!a && !b) return 0; const h = Math.atan2(b, a) * deg; return h < 0 ? h + 360 : h; };
+  const h1p = hp(b1, a1p), h2p = hp(b2, a2p);
+  const dLp = L2 - L1, dCp = C2p - C1p;
+  let dhp = 0;
+  if (C1p * C2p) { dhp = h2p - h1p; if (dhp > 180) dhp -= 360; else if (dhp < -180) dhp += 360; }
+  const dHp = 2 * Math.sqrt(C1p * C2p) * Math.sin(dhp * rad / 2);
+  const Lpm = (L1 + L2) / 2, Cpm = (C1p + C2p) / 2;
+  let hpm = h1p + h2p;
+  if (C1p * C2p) { hpm = Math.abs(h1p - h2p) > 180 ? (h1p + h2p + (h1p + h2p < 360 ? 360 : -360)) / 2 : (h1p + h2p) / 2; }
+  const T = 1 - 0.17 * Math.cos((hpm - 30) * rad) + 0.24 * Math.cos(2 * hpm * rad) + 0.32 * Math.cos((3 * hpm + 6) * rad) - 0.2 * Math.cos((4 * hpm - 63) * rad);
+  const dTheta = 30 * Math.exp(-Math.pow((hpm - 275) / 25, 2));
+  const Rc = 2 * Math.sqrt(Math.pow(Cpm, 7) / (Math.pow(Cpm, 7) + Math.pow(25, 7)));
+  const Sl = 1 + (0.015 * Math.pow(Lpm - 50, 2)) / Math.sqrt(20 + Math.pow(Lpm - 50, 2));
+  const Sc = 1 + 0.045 * Cpm, Sh = 1 + 0.015 * Cpm * T;
+  const Rt = -Math.sin(2 * dTheta * rad) * Rc;
+  return Math.sqrt(Math.pow(dLp / Sl, 2) + Math.pow(dCp / Sc, 2) + Math.pow(dHp / Sh, 2) + Rt * (dCp / Sc) * (dHp / Sh));
+}
+
+// 0-100 points: spot on 100, ΔE 10 ≈ 67, ΔE 25 ≈ 37, ΔE 50 ≈ 14.
+const colorScore = (de) => Math.round(100 * Math.exp(-de / 25));
+
+// Who plays colour rounds: participants plus the round's team members.
+function colorPlayers(jrec, round) {
+  const out = {};
+  for (const id of parseArr(jrec, "participants")) if (typeof id === "string" && id) out[id] = true;
+  for (const t of ((round && round.teams) || [])) for (const id of ((t && t.members) || [])) if (id) out[id] = true;
+  return Object.keys(out);
+}
+
+function colorTile(j, roundId, qi) {
+  const rounds = parseArr(j, "rounds");
+  const ri = rounds.findIndex(r => r && r.id === roundId);
+  const round = ri >= 0 ? rounds[ri] : null;
+  const q = round && !round.finishedAt ? (round.questions || [])[qi] : null;
+  if (!q || q.type !== "color" || !q.color) return { error: "Kein Farbfeld." };
+  if (!q.opened || q.resolved) return { error: "Das Feld ist nicht offen." };
+  return { rounds, ri, round, q };
+}
+
+// Save (or change) my guess; reveals right away once everybody has guessed.
+function colorGuess(app, o) {
+  let res = null;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", o.jrec.id);
+    const t = colorTile(j, o.roundId, o.qi);
+    if (t.error) { res = { error: t.error, status: 400 }; return; }
+    const players = colorPlayers(j, t.round);
+    if (players.indexOf(o.actor) === -1) { res = { error: "Du spielst in dieser Runde nicht mit.", status: 403 }; return; }
+    const rgb = hsbToRgb(o.h, o.s, o.b);
+    const qkey = `${o.roundId}:${o.qi}`;
+    let row;
+    try { row = tx.findFirstRecordByFilter("jeo_color_guesses", "qkey = {:k} && user = {:u}", { k: qkey, u: o.actor }); }
+    catch (_) {
+      row = new Record(tx.findCollectionByNameOrId("jeo_color_guesses"));
+      row.set("event", j.getString("event"));
+      row.set("qkey", qkey);
+      row.set("user", o.actor);
+    }
+    row.set("color", { h: Math.round(Number(o.h) || 0), s: Math.round(Number(o.s) || 0), b: Math.round(Number(o.b) || 0), hex: rgbToHex(rgb) });
+    tx.save(row);
+    const done = (t.q.colorDone || []).filter(u => u !== o.actor).concat([o.actor]);
+    t.q.colorDone = done;
+    j.set("rounds", t.rounds);
+    tx.save(j);
+    res = { ok: true, all: players.every(u => done.indexOf(u) !== -1) };
+  });
+  if (res && res.all) colorReveal(app, o);
+  return res;
+}
+
+// Score every guess, find the best team (or player), book the points.
+function colorReveal(app, o) {
+  let res = null;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", o.jrec.id);
+    const t = colorTile(j, o.roundId, o.qi);
+    if (t.error) { res = { error: t.error, status: 400 }; return; }
+    const qkey = `${o.roundId}:${o.qi}`;
+    let rows = [];
+    try { rows = tx.findRecordsByFilter("jeo_color_guesses", "qkey = {:k}", "", 200, 0, { k: qkey }); } catch (_) {}
+    const target = rgbToLab(hexToRgb(t.q.color.hex));
+    const guesses = rows.map(r => {
+      const c = parseObj(r, "color") || {};
+      const de = deltaE2000(target, rgbToLab(hexToRgb(c.hex || "000000")));
+      return { u: r.getString("user"), hex: c.hex || "000000", de: Math.round(de * 10) / 10, score: colorScore(de) };
+    }).sort((a, b) => b.score - a.score || a.de - b.de);
+    const teams = ((t.round.teams || []).filter(x => x && x.id && (x.members || []).length));
+    let winners = [], teamAvg = null, winTeams = [];
+    if (teams.length) {
+      teamAvg = {};
+      for (const tm of teams) {
+        const mine = guesses.filter(g => tm.members.indexOf(g.u) !== -1);
+        if (mine.length) teamAvg[tm.id] = Math.round(mine.reduce((n, g) => n + g.score, 0) / mine.length * 10) / 10;
+      }
+      const best = Math.max.apply(null, Object.values(teamAvg).concat([-1]));
+      winTeams = best >= 0 ? Object.keys(teamAvg).filter(id => teamAvg[id] === best) : [];
+      // One member per winning team carries the points (team scores are sums).
+      winners = winTeams.map(id => guesses.find(g => teams.find(x => x.id === id).members.indexOf(g.u) !== -1).u);
+    } else if (guesses.length) {
+      winners = guesses.filter(g => g.score === guesses[0].score).map(g => g.u);
+    }
+    const q = t.q;
+    q.color.result = { guesses, teamAvg, winTeams, at: new Date().toISOString() };
+    q.winners = winners;
+    q.winnerUserId = winners[0] || null;
+    q.opened = false; q.resolved = true; q.revealed = true; q.currentlyAnswering = null;
+    const len = (t.round.pickerOrder || []).length;
+    if (!q.reopened && len) t.round.pickerIdx = ((t.round.pickerIdx || 0) + 1) % len;
+    q.reopened = false;
+    j.set("rounds", t.rounds);
+    tx.save(j);
+    for (const r of rows) tx.delete(r);
+    res = { ok: true };
+  });
+  return res;
+}
+
 // Start a round. Returns { error, status } | { done: true, ... } (served from
 // the pool, assembled right away) | { jobId } (generation running).
 function startRound(app, o) {
   const people = peopleOf(o.jrec, o.actor);
   const taken = eventAnswerKeys(o.jrec);
+  // Secret colour guesses of tiles that were closed without a reveal.
+  try {
+    for (const r of app.findRecordsByFilter("jeo_color_guesses", "event = {:ev}", "", 500, 0, { ev: o.jrec.getString("event") })) app.delete(r);
+  } catch (_) {}
 
   let categories = o.categories.slice();
   let aiCats = o.aiCategories.slice();
@@ -584,6 +765,9 @@ function startRound(app, o) {
     if (!parts[f.category]) parts[f.category] = [];
     parts[f.category].push(f);
   }
+  const colorIds = {};
+  for (const c of categories) if (isColorCat(c)) parts[c] = colorQuestions(o.jrec, c, colorIds);
+  aiCats = aiCats.filter(c => !isColorCat(c));
   const pending = [], poolServed = [];
   for (const cat of aiCats) {
     const fromPool = pickFromPool(app, cat, people, taken);
@@ -672,6 +856,7 @@ function assemble(app, jrecId, jobId) {
         const base = { category: cat, level: Number(q.level) || 1, q: String(q.q || ""), a: String(q.a || ""), winnerUserId: null, revealed: false };
         if (twoBoards) base.board = ci < gen.split ? 1 : 2;
         if (q.type === "flag") { base.type = "flag"; base.flagCode = String(q.flagCode || ""); }
+        if (q.type === "color" && q.color) { base.type = "color"; base.color = q.color; }
         if (q.cid) base.cid = q.cid;
         questions.push(base);
       }
@@ -852,5 +1037,5 @@ function jeoAuthOk(e, eventId) {
 
 module.exports = {
   parseArr, parseObj, jeoLint, jeoAuthOk, catKey, ansKey,
-  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups,
+  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups, colorGuess, colorReveal,
 };
