@@ -3219,3 +3219,11 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jc-guess-name { flex: 1; font-size: 14px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jc-guess-name small { font-weight: 500; color: var(--muted); }
 .jc-guess b { font-size: 15px; }
+.jc-shown { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin: 4px 0 12px; }
+.jc-shown-cell { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px; border-radius: 14px; background: var(--card-2); min-width: 0; }
+.jc-shown-cell.me { box-shadow: inset 0 0 0 1.5px var(--accent, #8b5cf6); }
+.jc-shown-cell .jc-art { margin: 0 auto 2px; }
+.jc-shown-cell .jc-art.small.logo { width: 76px; height: 76px; padding: 8px; }
+.jc-shown-cell .jc-art.small.flag { width: 84px; height: 63px; border-radius: 6px; }
+.jc-shown-name { font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jc-shown-team { font-size: 10px; color: var(--muted); }

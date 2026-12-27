@@ -564,20 +564,23 @@ const GEN_STALE_MS = 6 * 60 * 1000;
 const COLOR_CAT = "Farbgedächtnis";
 const isColorCat = (c) => catKey(c) === catKey(COLOR_CAT);
 
-// 5 items for one column: 3 logos + 2 flags, nothing this event had before.
+// 5 items for one column: 3 logos (at least one multi-colour) + 2 flags,
+// nothing this event had before.
 function colorQuestions(jrec, cat, takenIds) {
   const items = require(`${__hooks}/jeo_colors.js`).JEO_COLOR_ITEMS;
   const used = {};
   for (const r of parseArr(jrec, "rounds")) for (const q of ((r && r.questions) || [])) if (q && q.color) used[q.color.id] = true;
   for (const id in takenIds) used[id] = true;
-  const pick = (kind, n) => {
-    let pool = items.filter(i => i.kind === kind && !used[i.id]);
-    if (pool.length < n) pool = items.filter(i => i.kind === kind && !takenIds[i.id]); // catalog used up: repeats
-    return shuffle(pool.slice()).slice(0, n);
+  const pick = (ok, n) => {
+    let pool = items.filter(i => ok(i) && !used[i.id] && !takenIds[i.id]);
+    if (pool.length < n) pool = items.filter(i => ok(i) && !takenIds[i.id]); // catalog used up: repeats
+    const got = shuffle(pool.slice()).slice(0, n);
+    for (const i of got) takenIds[i.id] = true;
+    return got;
   };
-  const chosen = shuffle(pick("logo", 3).concat(pick("flag", 2)));
+  const multi = pick(i => i.kind === "logo" && i.multi, 1);
+  const chosen = shuffle(multi.concat(pick(i => i.kind === "logo", 3 - multi.length), pick(i => i.kind === "flag", 2)));
   return chosen.map((it, i) => {
-    takenIds[it.id] = true;
     return {
       category: cat, level: i + 1, type: "color", a: it.name,
       q: it.kind === "flag" ? `Flagge: ${it.name}` : `Logo: ${it.name}`,
@@ -652,6 +655,14 @@ function colorTile(j, roundId, qi) {
   return { rounds, ri, round, q };
 }
 
+// The guesses of a tile: from the public list once shown, else the secret rows.
+function colorGuesses(tx, q, qkey) {
+  if (q.color.shown) return { list: q.color.shown, rows: [] };
+  let rows = [];
+  try { rows = tx.findRecordsByFilter("jeo_color_guesses", "qkey = {:k}", "", 200, 0, { k: qkey }); } catch (_) {}
+  return { list: rows.map(r => { const c = parseObj(r, "color") || {}; return { u: r.getString("user"), hex: c.hex || "000000" }; }), rows };
+}
+
 // Save (or change) my guess; reveals right away once everybody has guessed.
 function colorGuess(app, o) {
   let res = null;
@@ -661,6 +672,7 @@ function colorGuess(app, o) {
     if (t.error) { res = { error: t.error, status: 400 }; return; }
     const players = colorPlayers(j, t.round);
     if (players.indexOf(o.actor) === -1) { res = { error: "Du spielst in dieser Runde nicht mit.", status: 403 }; return; }
+    if (t.q.color.shown) { res = { error: "Die Tipps sind schon aufgedeckt.", status: 400 }; return; }
     const rgb = hsbToRgb(o.h, o.s, o.b);
     const qkey = `${o.roundId}:${o.qi}`;
     let row;
@@ -679,25 +691,42 @@ function colorGuess(app, o) {
     tx.save(j);
     res = { ok: true, all: players.every(u => done.indexOf(u) !== -1) };
   });
-  if (res && res.all) colorReveal(app, o);
+  if (res && res.all) colorShow(app, o);
   return res;
 }
 
-// Score every guess, find the best team (or player), book the points.
+// Step 1 after guessing: everybody sees everybody's colour (no original, no
+// scores yet). Happens by itself once all have guessed, or by the host.
+function colorShow(app, o) {
+  let res = null;
+  app.runInTransaction((tx) => {
+    const j = tx.findRecordById("jeopardy", o.jrec.id);
+    const t = colorTile(j, o.roundId, o.qi);
+    if (t.error) { res = { error: t.error, status: 400 }; return; }
+    if (t.q.color.shown) { res = { ok: true }; return; }
+    const g = colorGuesses(tx, t.q, `${o.roundId}:${o.qi}`);
+    t.q.color.shown = g.list;
+    j.set("rounds", t.rounds);
+    tx.save(j);
+    for (const r of g.rows) tx.delete(r);
+    res = { ok: true };
+  });
+  return res;
+}
+
+// Step 2: score every guess, find the best team (or player), book the points.
 function colorReveal(app, o) {
   let res = null;
   app.runInTransaction((tx) => {
     const j = tx.findRecordById("jeopardy", o.jrec.id);
     const t = colorTile(j, o.roundId, o.qi);
     if (t.error) { res = { error: t.error, status: 400 }; return; }
-    const qkey = `${o.roundId}:${o.qi}`;
-    let rows = [];
-    try { rows = tx.findRecordsByFilter("jeo_color_guesses", "qkey = {:k}", "", 200, 0, { k: qkey }); } catch (_) {}
+    const g = colorGuesses(tx, t.q, `${o.roundId}:${o.qi}`);
+    const rows = g.rows;
     const target = rgbToLab(hexToRgb(t.q.color.hex));
-    const guesses = rows.map(r => {
-      const c = parseObj(r, "color") || {};
-      const de = deltaE2000(target, rgbToLab(hexToRgb(c.hex || "000000")));
-      return { u: r.getString("user"), hex: c.hex || "000000", de: Math.round(de * 10) / 10, score: colorScore(de) };
+    const guesses = g.list.map(x => {
+      const de = deltaE2000(target, rgbToLab(hexToRgb(x.hex)));
+      return { u: x.u, hex: x.hex, de: Math.round(de * 10) / 10, score: colorScore(de) };
     }).sort((a, b) => b.score - a.score || a.de - b.de);
     const teams = ((t.round.teams || []).filter(x => x && x.id && (x.members || []).length));
     let winners = [], teamAvg = null, winTeams = [];
@@ -716,6 +745,7 @@ function colorReveal(app, o) {
     }
     const q = t.q;
     q.color.result = { guesses, teamAvg, winTeams, at: new Date().toISOString() };
+    delete q.color.shown;
     q.winners = winners;
     q.winnerUserId = winners[0] || null;
     q.opened = false; q.resolved = true; q.revealed = true; q.currentlyAnswering = null;
@@ -1037,5 +1067,5 @@ function jeoAuthOk(e, eventId) {
 
 module.exports = {
   parseArr, parseObj, jeoLint, jeoAuthOk, catKey, ansKey,
-  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups, colorGuess, colorReveal,
+  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups, colorGuess, colorShow, colorReveal,
 };
