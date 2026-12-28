@@ -65,7 +65,7 @@ export function SkalaView({ me, row, members, admin, event, toast, onRefresh }) 
         <div className="gg-card">
           <div className="gg-card-head"><b>Runden pro Team</b></div>
           <div className="gg-team-btns">
-            {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${rounds === n ? 'green' : ''}`} onClick={() => setRounds(n)}>{n || 'offen'}</button>)}
+            {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${rounds === n ? 'active' : ''}`} onClick={() => setRounds(n)}>{n || 'offen'}</button>)}
           </div>
         </div>
         <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={games[games.length - 1]} busy={busy}

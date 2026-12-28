@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Bell, CalendarDays, Check, Crown, KeyRound, MessageCircle, Pause, Play, Plus, ShieldCheck, Trash2, User, Users } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, Crown, KeyRound, MessageCircle, Pause, Play, Plus, ShieldCheck, Trash2, Users } from 'lucide-react';
 import { isSiteAdmin, isHost } from '../api.js';
 import { formatEventDates, greeting, localISODay, statusLabel } from '../lib/format.js';
-import { CreateEventForm, JoinForm, NavStack, TabBar } from '../shell.jsx';
+import { CreateEventForm, JoinForm, NavStack, TabBar, TopActions } from '../shell.jsx';
 import { MirrorBall, ModuleSettingsDrawer, PageHeader } from '../ui.jsx';
 import { ChatView } from './Chat.jsx';
 import { FriendsView } from './Friends.jsx';
@@ -10,7 +10,7 @@ import { ProfileView } from './Profile.jsx';
 import { PushHint } from './PushHint.jsx';
 
 // ============================================================
-// Home, outside of any event: events, chat, friends, profile
+// Home, outside of any event: events, chat, friends (profile: top bar)
 // ============================================================
 
 export function Lobby({
@@ -22,13 +22,13 @@ export function Lobby({
 }) {
   const siteAdmin = isSiteAdmin(me);
   const [sheet, setSheet] = useState(null); // 'join' | 'create'
+  const [profileOpen, setProfileOpen] = useState(false); // on top of the current tab
   const tab = view === 'users' || view === 'admin' ? 'admin' : view;
   const unread = Object.values(unreadBy).reduce((a, b) => a + b, 0);
   const tabs = [
     { k: 'list', label: 'Events', icon: <CalendarDays size={23} />, badge: tab === 'list' ? 0 : invites.length },
     { k: 'chat', label: 'Chat', icon: <MessageCircle size={23} />, badge: tab === 'chat' && !thread ? 0 : unread },
     { k: 'friends', label: 'Freunde', icon: <Users size={23} />, badge: tab === 'friends' ? 0 : people.incoming.length },
-    { k: 'profile', label: 'Profil', icon: <User size={23} /> },
     ...(siteAdmin ? [{ k: 'admin', label: 'Verwaltung', icon: <ShieldCheck size={23} /> }] : []),
   ];
 
@@ -43,9 +43,6 @@ export function Lobby({
         <PageHeader title="Freunde" />
         <FriendsView me={me} people={people} onAct={onFriend} onChat={(id) => { setView('chat'); setThread(id); }} />
       </div>
-    );
-    if (tab === 'profile') return (
-      <div className="ab-page"><PageHeader title="Profil" /><ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSavePrefs} onLogout={onLogout} /></div>
     );
     if (tab === 'admin' && siteAdmin) return (
       <div className="ab-page">
@@ -68,17 +65,22 @@ export function Lobby({
 
   return (
     <>
-      <header className="ab-top">
-        <span className="lb-brand"><MirrorBall size={28} still /> Boiz</span>
+      <header className={`ab-top ${profileOpen ? 'nav' : ''}`}>
+        {profileOpen ? (
+          <>
+            <button className="ab-top-back" onClick={() => setProfileOpen(false)}><ChevronLeft size={28} strokeWidth={2.4} /><span className="ab-top-back-label">Zurück</span></button>
+            <span className="ab-top-title">Profil</span>
+          </>
+        ) : <span className="lb-brand"><MirrorBall size={28} still /> Boiz</span>}
         <div className="ab-top-right">
-          <button className="ab-iconbtn" onClick={onOpenNotifs} aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
-            <Bell size={21} />
-            {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
-          </button>
+          <TopActions me={me} notifUnread={notifUnread} onOpenNotifs={onOpenNotifs} onOpenProfile={profileOpen ? null : () => setProfileOpen(true)} />
         </div>
       </header>
-      <NavStack key={tab} pages={[{ key: 'root', title: '', node: body() }]} onPop={() => {}} scrollMemo={scrollMemo} memoPrefix={`lobby-${tab}:`} />
-      <TabBar view={tab} tabs={tabs} onSelect={(k) => { setThread(null); setView(k === 'admin' ? 'users' : k); }} />
+      <NavStack key={tab} onPop={() => setProfileOpen(false)} scrollMemo={scrollMemo} memoPrefix={`lobby-${tab}:`} pages={[
+        { key: 'root', title: '', node: body() },
+        ...(profileOpen ? [{ key: 'profile', title: 'Profil', node: <div className="ab-page pushed"><ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSavePrefs} onLogout={onLogout} /></div> }] : []),
+      ]} />
+      <TabBar view={tab} tabs={tabs} onSelect={(k) => { setProfileOpen(false); setThread(null); setView(k === 'admin' ? 'users' : k); }} />
       {sheet === 'join' && (
         <ModuleSettingsDrawer title="Event beitreten" onClose={() => setSheet(null)}><JoinForm onSubmit={onJoin} /></ModuleSettingsDrawer>
       )}

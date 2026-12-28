@@ -66,13 +66,13 @@ export function ImposterView({ me, row, members, admin, event, toast, onRefresh 
             <>
               <div className="gg-card-head"><b>Anzahl Imposter</b></div>
               <div className="gg-team-btns">
-                {Array.from({ length: maxImp }, (_, i) => i + 1).map(n => <button key={n} className={`ww-mini-btn ${imps === n ? 'green' : ''}`} onClick={() => setImposters(n)}>{n}</button>)}
+                {Array.from({ length: maxImp }, (_, i) => i + 1).map(n => <button key={n} className={`ww-mini-btn ${imps === n ? 'active' : ''}`} onClick={() => setImposters(n)}>{n}</button>)}
               </div>
             </>
           )}
           <div className="gg-card-head"><b>Runden</b></div>
           <div className="gg-team-btns">
-            {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${max === n ? 'green' : ''}`} onClick={() => setMax(n)}>{n || 'offen'}</button>)}
+            {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${max === n ? 'active' : ''}`} onClick={() => setMax(n)}>{n || 'offen'}</button>)}
           </div>
           <div className="gg-hint">{players.length < 3 ? <span className="gg-setup-problem">⚠️ Es braucht mindestens 3 Leute.</span> : players.length === 3 ? 'Zu dritt geht es, ab 4 Leuten macht es mehr Spaß.' : 'Am Ende gibt es Punkte für die Rangliste, je nach Platz.'}</div>
           <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || players.length < 3} onClick={() => act('startGame', { players, imposters: imps, rounds: max }, 'Partie gestartet 🕵️')}><span>Partie starten</span></button>

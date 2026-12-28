@@ -264,7 +264,7 @@ function LoginForm({ onSubmit }) {
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
         {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'Moment …' : 'Anmelden'}</span>
       </button>
-      <button className="ww-text-btn" onClick={() => { setResetMode(true); setErr(''); }} style={{ color: 'var(--muted)' }}>
+      <button className="ww-text-btn" onClick={() => { setResetMode(true); setErr(''); }}>
         Passwort vergessen?
       </button>
     </div>
