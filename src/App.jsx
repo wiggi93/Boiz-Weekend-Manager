@@ -19,6 +19,7 @@ import {
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers,
   getJeopardy, getJeopardyCategories, updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound,
   jeoColorGuess, jeoColorReveal, getMyJeoColorGuess,
+  listJeoColorImages, addJeoColorImage, deleteJeoColorImage, jeoColorImageUrls,
   listCompetitions, createCompetition, updateCompetition, deleteCompetition,
   listMatches, createMatch, updateMatch, deleteMatch,
   getKitty, updateKitty, ensureKitty,
@@ -37,6 +38,7 @@ import {
 } from './api.js';
 import { moduleById, GAME_MODULES } from './modules.js';
 import { flagEmoji, isFlagsCategory, pickFlagRound } from './flagsBank.js';
+import { hexToRgb, fillMasked, toLab, selectSimilar, brush, finishMask, dominantColor, isColorful } from './colorImage.js';
 import { pickCompliment } from './compliments.js';
 import { randomChallenge } from './challengeBank.js';
 import './App.css';
@@ -3868,7 +3870,7 @@ function JeoCountdown({ startedAt, seconds }) {
 
 // ---------- Farbgedächtnis ----------
 // Colour tiles: a logo or flag with one striking colour left out (marked {C}
-// in its SVG). Everybody dials that colour in secret, the host reveals, the
+// in its SVG), or a picture with a mask (see colorImage.js). Everybody dials that colour in secret, the host reveals, the
 // best team gets the points (see colorGuess / colorReveal in jeopardy_lib.js).
 
 const isJeoColorCat = (c) => String(c || '').toLowerCase().replace(/ä/g, 'ae') === 'farbgedaechtnis';
@@ -3879,8 +3881,76 @@ const hsbToHex = (h, s, b) => {
   return [f(5), f(3), f(1)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
 };
 
-// The logo / flag. fill: a hex (guess or original) or null = hatched "missing".
-function JeoColorArt({ color, fill, small }) {
+const JEO_COLOR_KIND = { flag: 'Flagge', logo: 'Logo', photo: 'Bild' };
+
+// Picture tiles: original + mask, decoded once per size. Built-in photos are
+// static files (public/jeo), uploads come from jeo_color_images.
+const jeoPicCache = new Map();
+function loadJeoPic(color, max) {
+  const key = `${color.id}@${max}`;
+  if (!jeoPicCache.has(key)) {
+    const p = (async () => {
+      const urls = color.rec ? await jeoColorImageUrls(color.rec, [color.image, color.mask])
+        : [`${color.src}.webp`, `${color.src}-mask.webp`].map(f => `${import.meta.env.BASE_URL}${f}`);
+      const [img, msk] = await Promise.all(urls.map(async (u) => {
+        const r = await fetch(u);
+        if (!r.ok) throw new Error(`Bild ${r.status}`);
+        return createImageBitmap(await r.blob());
+      }));
+      const f = Math.min(1, max / Math.max(img.width, img.height));
+      const w = Math.round(img.width * f), h = Math.round(img.height * f);
+      const px = (bmp) => {
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(bmp, 0, 0, w, h);
+        return x.getImageData(0, 0, w, h).data;
+      };
+      const m = px(msk), mask = new Uint8Array(w * h);
+      for (let i = 0; i < mask.length; i++) mask[i] = m[i * 4];
+      return { w, h, src: px(img), mask };
+    })();
+    p.catch(() => jeoPicCache.delete(key));
+    jeoPicCache.set(key, p);
+  }
+  return jeoPicCache.get(key);
+}
+
+function JeoColorPhoto({ color, fill, small, original }) {
+  const ref = useRef(null);
+  const [pic, setPic] = useState(null);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setErr(false);
+    loadJeoPic(color, small ? 240 : 640).then(p => { if (alive) setPic(p); }, () => { if (alive) setErr(true); });
+    return () => { alive = false; };
+  }, [color.id, small]);
+  useEffect(() => {
+    const c = ref.current;
+    if (!pic || !c) return undefined;
+    const raf = requestAnimationFrame(() => {
+      if (c.width !== pic.w || c.height !== pic.h) { c.width = pic.w; c.height = pic.h; }
+      const out = new ImageData(pic.w, pic.h);
+      if (original) out.data.set(pic.src);
+      else fillMasked(pic.src, pic.mask, pic.w, pic.h, color.hex, fill ? hexToRgb(fill) : null, out.data);
+      c.getContext('2d').putImageData(out, 0, 0);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [pic, fill, original, color.hex]);
+  return (
+    <div className={`jc-art photo ${small ? 'small' : ''}`}>
+      {pic ? <canvas ref={ref} width={pic.w} height={pic.h} /> : <span className="jc-photo-wait">{err ? 'Bild nicht verfügbar' : 'Bild lädt …'}</span>}
+    </div>
+  );
+}
+
+// fill: a hex (guess or original) or null = hatched "missing". original: show
+// the untouched picture (same as fill = the target colour for logos / flags).
+function JeoColorArt(props) {
+  return props.color?.kind === 'photo' ? <JeoColorPhoto {...props} /> : <JeoColorSvg {...props} />;
+}
+
+function JeoColorSvg({ color, fill, small }) {
   const pid = useId().replace(/:/g, '');
   const html = useMemo(() => {
     const svg = String(color?.svg || '');
@@ -3891,6 +3961,221 @@ function JeoColorArt({ color, fill, small }) {
     return svg.replace(/\{C\}/g, paint).replace(/^(<svg[^>]*>)/, `$1${defs}`);
   }, [color?.svg, fill, pid]);
   return <div className={`jc-art ${color?.kind === 'flag' ? 'flag' : 'logo'} ${small ? 'small' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+// Host: turn an own picture into a colour tile. Tap the colour that should be
+// missing, fix the edges with brush / eraser, name it, done.
+const JEO_PIC_MAX = 900;
+function JeoPicEditor({ eventId, file, onDone, onClose }) {
+  const canvasRef = useRef(null);
+  const st = useRef(null); // { w, h, src, lab, raw, undo: [masks], seed }
+  const drag = useRef(null);
+  const [ready, setReady] = useState(false);
+  const [mode, setMode] = useState('fill'); // fill | add | erase | pick
+  const [tol, setTol] = useState(30);
+  const [everywhere, setEverywhere] = useState(false);
+  const [size, setSize] = useState(4); // brush, % of the width
+  const [test, setTest] = useState(null); // preview colour, null = hatch
+  const [hex, setHex] = useState(null);
+  const [picked, setPicked] = useState(false); // hex chosen by hand
+  const [share, setShare] = useState(0);
+  const [undoN, setUndoN] = useState(0);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const testRef = useRef(null); testRef.current = test;
+  const hexRef = useRef(null); hexRef.current = hex;
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const bmp = await createImageBitmap(file);
+        const f = Math.min(1, JEO_PIC_MAX / Math.max(bmp.width, bmp.height));
+        const w = Math.max(1, Math.round(bmp.width * f)), h = Math.max(1, Math.round(bmp.height * f));
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.fillStyle = '#e4e4e7'; x.fillRect(0, 0, w, h); // transparent PNGs
+        x.drawImage(bmp, 0, 0, w, h);
+        const src = x.getImageData(0, 0, w, h).data;
+        if (!alive) return;
+        st.current = { w, h, src, lab: toLab(src), raw: new Uint8Array(w * h), undo: [], seed: null, canvas: c };
+        setReady(true);
+      } catch { if (alive) setErr('Das Bild lässt sich nicht öffnen. Nimm ein JPG, PNG oder WebP.'); }
+    })();
+    return () => { alive = false; };
+  }, [file]);
+
+  const paint = useCallback((quick) => {
+    const s = st.current, c = canvasRef.current;
+    if (!s || !c) return;
+    const out = new ImageData(s.w, s.h);
+    fillMasked(s.src, quick ? s.raw : finishMask(s.raw, s.w, s.h), s.w, s.h, hexRef.current || '808080', testRef.current ? hexToRgb(testRef.current) : null, out.data);
+    c.getContext('2d').putImageData(out, 0, 0);
+  }, []);
+  // After every change of the area: new target colour, share, repaint.
+  const settle = useCallback((keepHex) => {
+    const s = st.current;
+    const d = dominantColor(s.src, s.lab, s.raw);
+    if (!keepHex || !d.hex) { hexRef.current = d.hex; setHex(d.hex); setPicked(false); }
+    setShare(d.share); setUndoN(s.undo.length);
+    paint();
+  }, [paint]);
+  useEffect(() => { if (ready) paint(); }, [ready, test, hex, paint]);
+
+  const push = () => { const s = st.current; s.undo.push(s.raw.slice()); if (s.undo.length > 15) s.undo.shift(); };
+  const applySeed = (t, all) => {
+    const s = st.current;
+    if (!s?.seed) return;
+    s.raw = s.undo[s.undo.length - 1].slice();
+    selectSimilar(s.lab, s.w, s.h, s.seed.x, s.seed.y, t, all, s.raw);
+    settle();
+  };
+  const pos = (e) => {
+    const r = canvasRef.current.getBoundingClientRect(), s = st.current;
+    return { x: Math.max(0, Math.min(s.w - 1, Math.round((e.clientX - r.left) / r.width * s.w))), y: Math.max(0, Math.min(s.h - 1, Math.round((e.clientY - r.top) / r.height * s.h))) };
+  };
+  const down = (e) => {
+    const s = st.current;
+    if (!s || e.button > 0) return;
+    const p = pos(e);
+    setErr('');
+    if (mode === 'pick') {
+      const i = (p.y * s.w + p.x) * 4;
+      const h = [s.src[i], s.src[i + 1], s.src[i + 2]].map(v => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+      setHex(h); setPicked(true);
+      return;
+    }
+    push();
+    if (mode === 'fill') { s.seed = p; applySeed(tol, everywhere); return; }
+    s.seed = null;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drag.current = p;
+    brush(s.raw, s.w, s.h, p.x, p.y, size / 100 * s.w / 2, mode === 'add' ? 255 : 0);
+    paint(true);
+  };
+  const move = (e) => {
+    if (!drag.current) return;
+    const s = st.current, p = pos(e), a = drag.current, r = size / 100 * s.w / 2;
+    const n = Math.max(1, Math.ceil(Math.hypot(p.x - a.x, p.y - a.y) / Math.max(1, r / 2)));
+    for (let i = 1; i <= n; i++) brush(s.raw, s.w, s.h, a.x + (p.x - a.x) * i / n, a.y + (p.y - a.y) * i / n, r, mode === 'add' ? 255 : 0);
+    drag.current = p;
+    paint(true);
+  };
+  const up = () => { if (drag.current) { drag.current = null; settle(picked); } };
+  const undo = () => { const s = st.current; if (!s?.undo.length) return; s.raw = s.undo.pop(); s.seed = null; settle(); };
+
+  const problem = !share ? 'Tippe im Bild auf die Farbe, die fehlen soll.'
+    : share < 0.01 ? 'Die Fläche ist zu klein, man erkennt sie kaum.'
+    : !isColorful(hex) ? 'Schwarz, Weiß und Grau lassen sich schlecht erraten. Nimm eine kräftigere Farbe.'
+    : name.trim().length < 2 ? 'Gib dem Bild noch einen Namen.' : '';
+  const save = async () => {
+    const s = st.current;
+    setBusy(true); setErr('');
+    try {
+      const blob = (c, type, q) => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('Bild konnte nicht gespeichert werden'))), type, q));
+      const mask = finishMask(s.raw, s.w, s.h), id = new ImageData(s.w, s.h);
+      for (let i = 0; i < mask.length; i++) { id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = mask[i]; id.data[i * 4 + 3] = 255; }
+      const mc = document.createElement('canvas'); mc.width = s.w; mc.height = s.h; mc.getContext('2d').putImageData(id, 0, 0);
+      await addJeoColorImage(eventId, { name: name.trim(), hex, image: await blob(s.canvas, 'image/jpeg', 0.88), mask: await blob(mc, 'image/png') });
+      onDone();
+    } catch (e) { setErr(e?.status === 403 || e?.status === 400 ? 'Speichern nicht möglich. Bilder hochladen dürfen nur Hosts dieses Events.' : (e.message || 'Fehler beim Speichern')); setBusy(false); }
+  };
+
+  const modes = [['fill', '🪄', 'Fläche'], ['add', '🖌️', 'Pinsel'], ['erase', '🧽', 'Radierer'], ['pick', '💧', 'Pipette']];
+  const hint = { fill: 'Antippen wählt die zusammenhängende Fläche aus. Nochmal tippen nimmt weitere dazu.', add: 'Mal Stellen dazu, die noch fehlen. Übrige Farbreste verraten die Lösung.', erase: 'Nimm weg, was nicht dazugehört.', pick: 'Tippe auf den Farbton, den man genau treffen soll.' }[mode];
+  return (
+    <ModuleSettingsDrawer title="🎨 Neues Bild" onClose={onClose}>
+      <div className="jp-editor" data-noswipe>
+        <div className="jp-stage">{ready
+          ? <canvas ref={canvasRef} width={st.current.w} height={st.current.h} className={mode === 'add' || mode === 'erase' ? 'draw' : ''}
+              onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+          : <div className="jc-photo-wait" style={{ padding: 40 }}>{err ? '' : 'Bild lädt …'}</div>}</div>
+        <div className="jp-modes">
+          {modes.map(([k, ic, l]) => <button key={k} type="button" className={mode === k ? 'on' : ''} onClick={() => setMode(k)}><i>{ic}</i>{l}</button>)}
+        </div>
+        <div className="gg-hint">{hint}</div>
+        {mode === 'fill' && (
+          <>
+            <label className="jp-range"><span>Wie großzügig?</span>
+              <input type="range" min={6} max={80} value={tol} onChange={e => { const v = Number(e.target.value); setTol(v); applySeed(v, everywhere); }} />
+            </label>
+            <button type="button" className={`wz-switch ${everywhere ? 'on' : ''}`} onClick={() => { setEverywhere(!everywhere); applySeed(tol, !everywhere); }}>
+              <i /><span><b>Überall im Bild</b><small>Nimmt diese Farbe auch an anderen Stellen dazu.</small></span>
+            </button>
+          </>
+        )}
+        {(mode === 'add' || mode === 'erase') && (
+          <label className="jp-range"><span>Pinselgröße</span><input type="range" min={1} max={15} value={size} onChange={e => setSize(Number(e.target.value))} /></label>
+        )}
+        <div className="jp-actions">
+          <button type="button" className="gg-link" disabled={!undoN} onClick={undo}>↩︎ Rückgängig</button>
+          <button type="button" className="gg-link" disabled={!share} onClick={() => setTest(test ? null : hsbToHex(Math.floor(Math.random() * 360), 80, 85))}>{test ? 'Testfarbe aus' : '🎲 Testfarbe'}</button>
+          <span className="jp-target">{hex ? <><i style={{ background: `#${hex}` }} /> gesucht</> : null}</span>
+        </div>
+        <label className="ww-label" style={{ margin: 0 }}>WAS IST ZU SEHEN?</label>
+        <input className="ww-input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="z. B. Unser alter Bulli" />
+        {(err || problem) && <div className="gg-hint" style={{ textAlign: 'center' }}>{err ? <span className="gg-setup-problem">⚠️ {err}</span> : problem}</div>}
+        <button className="ww-big-cta green" disabled={busy || !!problem} onClick={save}><Check size={20} /><span>{busy ? 'Speichere …' : 'In den Katalog'}</span></button>
+        <p className="ww-muted jc-note">Das Bild sehen nur eingeloggte Mitglieder. Lade nur Bilder hoch, die du verwenden darfst.</p>
+      </div>
+    </ModuleSettingsDrawer>
+  );
+}
+
+// Settings card: own pictures for Farbgedächtnis. They land in the general
+// catalog; the event they were uploaded for draws them first.
+function JeoPicturesCard({ eventId }) {
+  const me = pb.authStore.record;
+  const [list, setList] = useState(null);
+  const [thumbs, setThumbs] = useState({});
+  const [file, setFile] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const l = await listJeoColorImages();
+      setList(l); setErr('');
+    } catch { setList([]); setErr('Bilder konnten nicht geladen werden.'); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!open || !list?.length) return undefined;
+    let alive = true;
+    const missing = list.filter(r => !thumbs[r.id]);
+    Promise.all(missing.map(async r => [r.id, (await jeoColorImageUrls(r.id, [r.image], '240x240f'))[0]])).then(x => { if (alive && x.length) setThumbs(t => ({ ...t, ...Object.fromEntries(x) })); }, () => {});
+    return () => { alive = false; };
+  }, [open, list]);
+  const del = async (r) => {
+    if (!await appConfirm(`„${r.name}" aus dem Katalog löschen? Das Bild ist dann für alle Events weg.`, { title: 'Bild löschen?', okLabel: 'Löschen', destructive: true })) return;
+    try { await deleteJeoColorImage(r.id); setList(l => l.filter(x => x.id !== r.id)); } catch { setErr('Löschen hat nicht geklappt.'); }
+  };
+  const mineN = (list || []).filter(r => r.event === eventId).length;
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head"><b>🎨 Bilder fürs Farbgedächtnis</b>{!!list?.length && <button className="gg-link" onClick={() => setOpen(!open)}>{open ? 'Zuklappen' : `Alle ansehen (${list.length})`}</button>}</div>
+      <div className="gg-hint">Lade eigene Bilder hoch und such dir aus, welche Farbe fehlt. In diesem Event kommen sie zuerst dran{mineN ? ` (bisher ${mineN})` : ''}, danach bleiben sie für alle Events im Katalog.</div>
+      <label className="jp-upload">
+        <Plus size={18} /> Bild hinzufügen
+        {/* Explicit types: iOS then hands over HEIC photos as JPEG. */}
+        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setFile(f); }} />
+      </label>
+      {err && <div className="gg-hint"><span className="gg-setup-problem">⚠️ {err}</span></div>}
+      {open && !!list?.length && (
+        <div className="jp-grid">
+          {list.map(r => (
+            <div key={r.id} className="jp-cell">
+              {thumbs[r.id] ? <img src={thumbs[r.id]} alt="" loading="lazy" /> : <div className="jp-ph" />}
+              <div className="jp-cell-name"><i style={{ background: `#${r.hex}` }} />{r.name}</div>
+              <small>{r.event === eventId ? 'dieses Event' : (r.expand?.by?.displayName || '')}</small>
+              {(r.by === me?.id || me?.role === 'admin') && <button type="button" onClick={() => del(r)} aria-label="Löschen"><Trash2 size={14} /></button>}
+            </div>
+          ))}
+        </div>
+      )}
+      {file && <JeoPicEditor eventId={eventId} file={file} onClose={() => setFile(null)} onDone={() => { setFile(null); setOpen(true); load(); }} />}
+    </div>
+  );
 }
 
 function JeoColorSliders({ value, onChange }) {
@@ -3929,7 +4214,7 @@ function JeoColorResult({ q, teams, usersById, me }) {
   return (
     <div className="jc-result">
       <div className="jc-result-art">
-        <JeoColorArt color={q.color} fill={q.color.hex} />
+        <JeoColorArt color={q.color} fill={q.color.hex} original />
         <div className="jc-target"><i style={{ background: `#${q.color.hex}` }} /> Original</div>
       </div>
       <div className="jc-winner">{winnerLine}</div>
@@ -3994,7 +4279,7 @@ function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams, users
   return (
     <ModuleSettingsDrawer title={`🎨 Farbgedächtnis · ${qPoints(q)} Pkt`} onClose={onClose}>
       <div className="jc-head">
-        <div className="jc-kind">{q.color?.kind === 'flag' ? 'Flagge' : 'Logo'}</div>
+        <div className="jc-kind">{JEO_COLOR_KIND[q.color?.kind] || 'Logo'}</div>
         <div className="jc-name">{name}</div>
         <div className="jc-sub">{shown
           ? 'Das haben alle eingestellt. Gleich kommt das Original.'
@@ -5092,8 +5377,10 @@ function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
             </div>
           </div>
         ))}
-        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt. „Farbgedächtnis": Logos und Flaggen, denen eine Farbe fehlt. Alle stellen sie aus dem Gedächtnis ein, jedes Feld bringt {qPoints({ type: 'color' })} Punkte fürs beste Team.</div>
+        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt. „Farbgedächtnis": Logos, Flaggen und Bilder, denen eine Farbe fehlt. Alle stellen sie aus dem Gedächtnis ein, jedes Feld bringt {qPoints({ type: 'color' })} Punkte fürs beste Team.</div>
       </div>
+
+      {jeopardy?.event && <JeoPicturesCard eventId={jeopardy.event} />}
 
       <JeoPlayersCard jeopardy={jeopardy} memberIds={memberIds} usersById={usersById} onPatch={onPatch} />
 
