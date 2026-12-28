@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Check, ChevronRight } from 'lucide-react';
 import { ggAction, getMyGgAnswer, saveGgAnswer } from '../api.js';
-import { ggNorm, ggTeamRoundScore, ggGameTotals, ggPlaceOf, ggGroups } from '../lib/points.js';
+import { ggTeamRoundScore, ggGameTotals, ggPlaceOf, ggGroups } from '../lib/points.js';
 import { GgTeamSetup, GgPointsSettings } from '../teams.jsx';
 import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 
@@ -9,23 +9,12 @@ import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 // Gleich gedacht — team word association. Everybody writes one word for a
 // category; a team scores the size of its biggest group of identical answers
 // (2 of 3 wrote "Apfel" → 2). All writes go through /api/gg/action (hooks);
-// answers stay private (gg_answers) until the host reveals.
+// answers stay private (gg_answers) until the reveal.
+//
+// The server draws the categories (gg_cats.js) for a fixed number of rounds.
+// Only a Partie with a host (`game.host`, doesn't play) has them picked or
+// typed by that person.
 // ============================================================
-
-const GG_CATEGORIES = [
-  'Obst', 'Gemüse', 'Haustier', 'Automarke', 'Biersorte', 'Cocktail', 'Schnaps', 'Pizzabelag', 'Eissorte',
-  'Käsesorte', 'Süßigkeit', 'Frühstück', 'Gewürz', 'Fast-Food-Kette', 'Supermarkt', 'Getränk auf einer Party',
-  'Sportart', 'Olympische Sportart', 'Fußballverein', 'Fußballer', 'Formel-1-Fahrer', 'Musikinstrument', 'Band',
-  'Rapper', 'Schlagerstar', 'Superheld', 'Disney-Film', 'Zeichentrickfigur', 'Schauspieler', 'Serie', 'Videospiel',
-  'Brettspiel', 'Kartenspiel', 'Saufspiel', 'Märchen', 'Hauptstadt in Europa', 'Deutsche Stadt', 'Bundesland',
-  'Urlaubsland', 'Insel', 'Fluss', 'Baum', 'Blume', 'Vogel', 'Fisch', 'Insekt', 'Zootier', 'Dinosaurier', 'Planet',
-  'Körperteil', 'Beruf', 'Möbelstück', 'Küchengerät', 'Werkzeug', 'Kleidungsstück', 'Schuhmarke', 'Smartphone-App',
-  'Etwas Rotes', 'Etwas Gelbes', 'Etwas, das stinkt', 'Etwas im Kühlschrank', 'Etwas im Badezimmer',
-  'Etwas, das man am Strand braucht', 'Etwas, das man beim Camping dabei hat', 'Name für einen Hund',
-  'Ausrede fürs Zuspätkommen', 'Typisch deutsch', 'Etwas, das nachts Geräusche macht', 'Weihnachten',
-  'Silvester', 'Etwas mit Rädern', 'Etwas Rundes', 'Etwas, das man im Baumarkt kauft', 'Hunderasse',
-  'Getreide', 'Nudelsorte', 'Brotsorte', 'Wurstsorte', 'Weinsorte', 'Farbe', 'Wetter', 'Emoji',
-];
 
 export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefresh }) {
   const usersById = useMemo(() => {
@@ -34,7 +23,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
     return m;
   }, [members]);
   const nm = (id) => usersById[id]?.displayName || '?';
-  const em = (id) => usersById[id]?.emoji || '🍺';
+  const em = (id) => usersById[id]?.emoji || '🙂';
 
   const games = Array.isArray(gg?.games) ? gg.games : [];
   const lastGame = games[games.length - 1];
@@ -44,6 +33,9 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
   const open = !!(round && !round.revealedAt);
   const iPlay = !!game && (game.teams || []).some(t => (t.members || []).includes(me.id));
   const finished = games.filter(g => g.finishedAt);
+  const lastDone = finished[finished.length - 1];
+  const fresh = !game && lastDone && Date.now() - Date.parse(lastDone.finishedAt) < 3600e3 ? lastDone : null;
+  const older = finished.filter(g => g !== fresh).reverse();
 
   const [busy, setBusy] = useState(false);
   const act = async (action, args = {}, okMsg) => {
@@ -83,18 +75,14 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
     } finally { setSending(false); }
   };
 
-  // --- host: next category ---
+  // --- a Partie with a host: the next category ---
   const [cat, setCat] = useState('');
-  const usedCats = useMemo(() => new Set(games.flatMap(g => (g.rounds || []).map(r => ggNorm(r.category)))), [games]);
-  const rollCat = () => {
-    const pool = GG_CATEGORIES.filter(c => !usedCats.has(ggNorm(c)) && c !== cat);
-    const from = pool.length ? pool : GG_CATEGORIES;
-    setCat(from[Math.floor(Math.random() * from.length)]);
+  const rollCat = async () => {
+    try { const res = await ggAction(event.id, 'rollCategory', { category: cat }); if (res.category) setCat(res.category); }
+    catch (e) { toast(`⚠️ ${e.message || 'Fehler'}`); }
   };
-  const startRound = async () => {
-    const c = cat.trim();
-    if (!c) { rollCat(); return; }
-    if (await act('newRound', { category: c })) setCat('');
+  const nextRound = async (category = '') => {
+    if (await act('newRound', { after: round?.id || '', category })) setCat('');
   };
 
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -106,43 +94,16 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
   if (!game) {
     return (
       <div className="gg">
-        <GameRules id="gg">Alle bekommen dieselbe Kategorie und schreiben geheim einen Begriff auf. Jedes Team bekommt so viele Punkte, wie Leute aus dem Team <i>dasselbe</i> geschrieben haben. Bei „Obst" mit Apfel, Apfel, Banane gibt's 2 Punkte, ganz allein zählt nichts.</GameRules>
+        {fresh && <GgGameCard g={fresh} title="Endstand" admin={admin} act={act} em={em} no={games.indexOf(fresh) + 1} />}
+        <GameRules id="gg">Alle bekommen dieselbe Kategorie und schreiben geheim einen Begriff auf. Jedes Team bekommt so viele Punkte, wie Leute aus dem Team <i>dasselbe</i> geschrieben haben. Bei „Obst" mit Apfel, Apfel, Banane gibt's 2 Punkte, ganz allein zählt nichts. Die Kategorien kommen zufällig, bis alle Runden gespielt sind.</GameRules>
         {admin ? (
-          <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
-            onStart={(teams) => act('startGame', { teams }, 'Partie gestartet 🧠')} />
+          <GgSetup me={me} members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
+            onStart={(args) => act('startGame', args, 'Partie gestartet 🧠')} />
         ) : (
           <div className="ab-empty"><div className="ab-empty-emoji">🧠</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
         )}
-        {finished.length > 0 && (
-          <>
-            <div className="gg-section">Gespielte Partien</div>
-            {finished.slice().reverse().map(g => {
-              const gi = games.indexOf(g);
-              const totals = ggGameTotals(g);
-              const ranked = (g.teams || []).slice().sort((a, b) => (totals[b.id] || 0) - (totals[a.id] || 0));
-              return (
-                <div key={g.id} className="gg-card">
-                  <div className="gg-card-head">
-                    <b>Partie {gi + 1}</b>
-                    <span>{(g.rounds || []).length} Runden</span>
-                    {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${gi + 1} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
-                  </div>
-                  {ranked.length === 1 && (
-                    <div className="gg-hint">Zusammen gespielt: {totals[ranked[0].id] || 0} Punkte aus {(g.rounds || []).length} Runden, {(g.rounds || []).filter(r => ggTeamRoundScore(r, ranked[0]) > 0).length}× gleich gedacht</div>
-                  )}
-                  {ranked.map(t => (
-                    <div key={t.id} className="gg-score-row">
-                      <span className="gg-place">{ggPlaceOf(totals, t.id)}.</span>
-                      <span className="gg-team-name">{t.name}</span>
-                      <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
-                      <b>{totals[t.id] || 0}</b>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </>
-        )}
+        {older.length > 0 && <div className="gg-section">Gespielte Partien</div>}
+        {older.map(g => <GgGameCard key={g.id} g={g} no={games.indexOf(g) + 1} admin={admin} act={act} em={em} />)}
         {admin && (
           <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte für die Rangliste</button>
         )}
@@ -156,6 +117,19 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
   const teamsSorted = (game.teams || []).map((t, i) => ({ ...t, color: teamColor(i) }));
   const submitted = new Set(round?.submitted || []);
   const allIn = open && teamsSorted.every(t => (t.members || []).every(u => submitted.has(u)));
+  const missing = teamsSorted.flatMap(t => t.members || []).filter(u => !submitted.has(u));
+  const hosted = !!game.host;
+  const iHost = game.host === me.id;
+  const over = !!game.total && rounds.length >= game.total && !open; // all rounds played
+  const canMerge = iHost || admin;
+  const canReveal = hosted ? iHost : (admin || (iPlay && allIn));
+  const canMove = hosted ? iHost : (admin || iPlay);
+  const roundLabel = (n) => `Runde ${n}${game.total ? ` von ${game.total}` : ''}`;
+  const finish = () => act('finishGame', { gameId: game.id }, rounds.length ? 'Partie beendet 🏁' : 'Partie verworfen');
+  const stopLink = (iHost || admin) && !over && (
+    <button className="gg-link" disabled={busy} style={{ alignSelf: 'center' }}
+      onClick={() => { if (confirm(!rounds.some(r => r.revealedAt) ? 'Partie ohne gespielte Runde verwerfen?' : (game.teams || []).length < 2 ? 'Partie jetzt beenden?' : 'Partie jetzt beenden? Die Teams bekommen ihre Punkte für die Rangliste.')) finish(); }}>Partie beenden</button>
+  );
 
   return (
     <div className="gg">
@@ -171,7 +145,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
 
       {open ? (
         <div className="gg-card gg-live">
-          <div className="gg-round-no">Runde {rounds.length}</div>
+          <div className="gg-round-no">{roundLabel(rounds.length)}</div>
           <div className="gg-category">{round.category}</div>
           {iPlay && (mine && !editing ? (
             <div className="gg-mine">
@@ -188,7 +162,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
               </button>
             </form>
           ))}
-          {!iPlay && <p className="ww-muted" style={{ margin: 0, fontSize: 13 }}>Du spielst in dieser Partie nicht mit, schau einfach zu.</p>}
+          {!iPlay && <p className="ww-muted" style={{ margin: 0, fontSize: 13 }}>{iHost ? 'Du bist der Host. Löse auf, sobald alle abgegeben haben.' : 'Du spielst in dieser Partie nicht mit, schau einfach zu.'}</p>}
           <div className="gg-progress">
             {teamsSorted.map(t => (
               <div key={t.id} className="gg-progress-team">
@@ -199,32 +173,41 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
               </div>
             ))}
           </div>
-          {admin && (
+          {(canReveal || admin) && (
             <div className="gg-host-row">
-              <button className="ww-big-cta" disabled={busy}
-                onClick={() => { if (allIn || confirm('Noch nicht alle haben abgegeben. Trotzdem auflösen?')) act('reveal'); }}>
-                <span>{allIn ? 'Auflösen' : `Auflösen (${submitted.size}/${teamsSorted.reduce((n, t) => n + (t.members || []).length, 0)})`}</span>
-              </button>
-              <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm('Runde abbrechen? Die Antworten werden verworfen.')) act('cancelRound', {}, 'Runde abgebrochen'); }}>Runde abbrechen</button>
+              {canReveal && (allIn
+                ? <button className="ww-big-cta" disabled={busy} onClick={() => act('reveal', { roundId: round.id })}><span>Auflösen</span></button>
+                : <button className="gg-link" disabled={busy} onClick={() => { if (confirm(`${missing.map(nm).join(', ')}: noch nichts abgegeben. Trotzdem auflösen?`)) act('reveal', { roundId: round.id }); }}>Nicht länger warten und auflösen</button>
+              )}
+              {(iHost || admin) && <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm('Runde abbrechen? Die Antworten werden verworfen.')) act('cancelRound', {}, 'Runde abgebrochen'); }}>Runde abbrechen</button>}
             </div>
           )}
         </div>
       ) : (
         <>
-          {round && <GgRoundResult round={round} no={rounds.length} teams={teamsSorted} admin={admin} nm={nm} em={em} busy={busy} act={act} />}
-          {admin ? (
+          {round && <GgRoundResult round={round} no={rounds.length} teams={teamsSorted} admin={canMerge} nm={nm} em={em} busy={busy} act={act} />}
+          {over ? (
+            canMove ? <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy} onClick={finish}><span>Zum Endstand</span></button>
+              : <div className="gg-wait">Das war die letzte Runde. Gleich kommt der Endstand.</div>
+          ) : iHost ? (
             <div className="gg-card">
-              <div className="gg-card-head"><b>{rounds.length ? 'Nächste Kategorie' : 'Erste Kategorie'}</b></div>
+              <div className="gg-card-head"><b>{roundLabel(rounds.length + 1)}</b><span>Deine Kategorie</span></div>
               <div className="gg-cat-row">
                 <input className="ww-input" value={cat} onChange={e => setCat(e.target.value)} maxLength={60} placeholder="z. B. Obst" />
-                <button className="ww-mini-btn" onClick={rollCat} aria-label="Zufällige Kategorie">🎲</button>
+                <button className="ww-mini-btn gg-dice" onClick={rollCat} aria-label="Zufällige Kategorie">🎲</button>
               </div>
-              <button className="ww-big-cta" disabled={busy} onClick={startRound}><span>{cat.trim() ? 'Runde starten' : 'Zufällige Kategorie'}</span></button>
-              <button className="gg-link" disabled={busy} onClick={() => { if (confirm(!rounds.length ? 'Partie ohne gespielte Runde verwerfen?' : (game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie beenden? Die Teams bekommen ihre Punkte für die Rangliste.')) act('finishGame', {}, rounds.length ? 'Partie beendet 🏁' : 'Partie verworfen'); }}>Partie beenden</button>
+              <button className="ww-big-cta" disabled={busy || !cat.trim()} onClick={() => nextRound(cat.trim())}><span>Runde starten</span></button>
             </div>
+          ) : hosted ? (
+            <div className="gg-wait"><span className="ww-spinner" /> {nm(game.host)} sucht die {rounds.length ? 'nächste' : 'erste'} Kategorie aus …</div>
+          ) : canMove ? (
+            <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy} onClick={() => nextRound()}>
+              <span>{rounds.length ? 'Nächste Runde' : 'Erste Runde'}{game.total ? ` (${rounds.length + 1} von ${game.total})` : ''}</span>
+            </button>
           ) : (
-            <div className="gg-wait"><span className="ww-spinner" /> Warte auf die {rounds.length ? 'nächste' : 'erste'} Kategorie …</div>
+            <div className="gg-wait"><span className="ww-spinner" /> Gleich geht’s weiter …</div>
           )}
+          {stopLink}
         </>
       )}
 
@@ -234,7 +217,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
           {rounds.slice(0, -1).reverse().filter(r => r.revealedAt).map((r) => {
             const no = rounds.indexOf(r) + 1;
             return showRound === r.id
-              ? <GgRoundResult key={r.id} round={r} no={no} teams={teamsSorted} admin={admin} nm={nm} em={em} busy={busy} act={act} onCollapse={() => setShowRound(null)} />
+              ? <GgRoundResult key={r.id} round={r} no={no} teams={teamsSorted} admin={canMerge} nm={nm} em={em} busy={busy} act={act} onCollapse={() => setShowRound(null)} />
               : (
                 <button key={r.id} className="gg-past" onClick={() => setShowRound(r.id)}>
                   <span className="gg-past-no">{no}</span>
@@ -246,6 +229,80 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
           })}
         </>
       )}
+    </div>
+  );
+}
+
+const GG_ROUNDS = [5, 10, 15, 20];
+
+// Rounds and where the categories come from, then the teams.
+function GgSetup({ me, members, usersById, event, lastGame, busy, onStart }) {
+  const ids = members.map(m => m.expand?.user?.id).filter(Boolean);
+  const canHost = ids.length >= 3; // the host doesn't play, two others have to
+  const before = lastGame?.host && ids.includes(lastGame.host) ? lastGame.host : '';
+  const [hostId, setHostId] = useState(before);
+  const [total, setTotal] = useState(GG_ROUNDS.includes(lastGame?.total) ? lastGame.total : before && !lastGame.total ? 0 : 10); // 0 = open end
+  const host = canHost ? hostId : '';
+  const rounds = !host && !total ? 10 : total;
+  const players = members.filter(m => m.expand?.user?.id !== host);
+  // Last teams only if nobody would sit out or be alone because of the host.
+  const keep = lastGame && (!lastGame.host || lastGame.host === host)
+    && (lastGame.teams || []).every(t => (t.members || []).filter(u => u !== host).length >= 2);
+  return (
+    <>
+      <div className="gg-card">
+        <div className="gg-card-head"><b>Runden</b></div>
+        <div className="gg-seg">
+          {[...GG_ROUNDS, ...(host ? [0] : [])].map(n => <button key={n} className={rounds === n ? 'on' : ''} onClick={() => setTotal(n)}>{n || 'Offen'}</button>)}
+        </div>
+        <div className="gg-card-head"><b>Kategorien</b></div>
+        <div className="gg-seg">
+          <button className={host ? '' : 'on'} onClick={() => setHostId('')}>Zufällig</button>
+          <button className={host ? 'on' : ''} disabled={!canHost} onClick={() => setHostId(host || me.id)}>Mit Host</button>
+        </div>
+        <div className="gg-hint">
+          {host ? 'Der Host sucht die Kategorien aus oder schreibt eigene und spielt deshalb nicht mit.'
+            : `Niemand kennt die Kategorien vorher, alle spielen mit.${canHost ? '' : ' Für einen Host braucht es mindestens 3 Leute.'}`}
+        </div>
+        {host && (
+          <div className="gg-setup-people">
+            {members.map(m => m.expand?.user).filter(Boolean).map(u => (
+              <button key={u.id} className={`gg-setup-person ${host === u.id ? 'picked' : ''}`} onClick={() => setHostId(u.id)}>{u.emoji || '🙂'} {u.displayName || '?'}</button>
+            ))}
+          </div>
+        )}
+      </div>
+      <GgTeamSetup key={host} members={players} usersById={usersById} event={event} lastGame={keep ? lastGame : null} busy={busy}
+        onStart={(teams) => onStart({ teams, total: rounds, host })} />
+    </>
+  );
+}
+
+// A finished Partie with its standing.
+function GgGameCard({ g, no, title, admin, act, em }) {
+  const totals = ggGameTotals(g);
+  const ranked = (g.teams || []).slice().sort((a, b) => (totals[b.id] || 0) - (totals[a.id] || 0));
+  const n = (g.rounds || []).length;
+  const firsts = ranked.filter(t => ggPlaceOf(totals, t.id) === 1);
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head">
+        <b>{title || `Partie ${no}`}</b>
+        <span>{n} {n === 1 ? 'Runde' : 'Runden'}</span>
+        {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${no} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
+      </div>
+      {title && ranked.length > 1 && firsts.length === 1 && <div className="gg-hint" style={{ color: 'var(--text)' }}>🏆 {firsts[0].name} gewinnt</div>}
+      {ranked.length === 1 && (
+        <div className="gg-hint">Zusammen gespielt: {totals[ranked[0].id] || 0} Punkte, {(g.rounds || []).filter(r => ggTeamRoundScore(r, ranked[0]) > 0).length}× gleich gedacht</div>
+      )}
+      {ranked.map(t => (
+        <div key={t.id} className="gg-score-row">
+          <span className="gg-place">{ggPlaceOf(totals, t.id)}.</span>
+          <span className="gg-team-name">{t.name}</span>
+          <span className="gg-emojis">{(t.members || []).map(em).join('')}</span>
+          <b>{totals[t.id] || 0}</b>
+        </div>
+      ))}
     </div>
   );
 }
