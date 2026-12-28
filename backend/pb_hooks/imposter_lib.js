@@ -2,9 +2,8 @@
 
 // "Imposter", see party_lib.js for the frame. Everybody plays for themselves.
 //
-// A round: all players get the same secret word, the imposter(s) get nothing
-// (`hint` none), only the category (cat) or a similar word without knowing it
-// (word). Everybody says something about their word in turn, then a secret
+// A round: all players get the same secret word, the imposter(s) only
+// its category. Everybody says something about their word in turn, then a secret
 // vote with one pick per imposter. Caught = among the most-voted (as many as
 // there are imposters, a tie at the cut catches nobody of the tied). A caught
 // imposter gets one guess at the word.
@@ -14,13 +13,12 @@
 // the word.
 //
 // round: { id, order, phase talk|vote|guess|done, voted, votes, imps, accused,
-//          word, other, cat, guess {by, text, ok}, pts, startedAt, endedAt }
+//          word, cat, guess {by, text, ok}, pts, startedAt, endedAt }
 // Secrets: key = round id → own card (user) / the truth (user "");
 //          key = `${id}:v` → own vote. imps, votes and word only reach the
 //          public row once they may be known.
 
 const HOST = ["closeVote", "cancelRound", "judge"];
-const HINTS = ["none", "cat", "word"];
 const push = { title: "🕵️ Imposter startet", body: "Schau dir heimlich dein Wort an. Oder bist du der Imposter?" };
 
 const lib = () => require(`${__hooks}/party_lib.js`);
@@ -39,41 +37,40 @@ function distance(a, b) {
   }
   return prev[b.length];
 }
-// One typo is fine in longer words, but never the similar word of the pair.
-function matches(guess, word, other) {
+const allWords = () => {
+  const cats = require(`${__hooks}/imposter_words.js`).IMPOSTER_WORDS;
+  return Object.keys(cats).reduce((l, cat) => l.concat(cats[cat].map(word => ({ word, cat }))), []);
+};
+// One typo is fine in longer words, unless it makes another catalog word
+// (Kirsche / Kirche).
+function matches(guess, word) {
   const g = norm(guess), w = norm(word);
-  if (!g || g === norm(other)) return false;
-  return g === w || (w.length >= 5 && distance(g, w) <= 1);
+  if (g === w) return true;
+  return w.length >= 5 && distance(g, w) <= 1 && !allWords().some(x => norm(x.word) === g);
 }
 
 function startRound(ctx) {
   const g = ctx.game;
-  const all = require(`${__hooks}/imposter_words.js`).IMPOSTER_WORDS;
+  const all = allWords();
   const used = {};
-  for (const x of ctx.games.concat([g])) for (const r of (x.rounds || [])) { used[r.word] = true; used[r.other] = true; }
-  let pool = all.filter(p => !used[p[1]] && !used[p[2]]);
+  for (const x of ctx.games.concat([g])) for (const r of (x.rounds || [])) used[r.word] = true;
+  let pool = all.filter(p => !used[p.word]);
   if (!pool.length) pool = all;
-  const p = pool[Math.floor(Math.random() * pool.length)];
-  const flip = Math.random() < 0.5;
-  const word = flip ? p[2] : p[1], other = flip ? p[1] : p[2];
+  // category first, so big categories don't come up more often
+  const cats = pool.map(p => p.cat).filter((c, i, l) => l.indexOf(c) === i);
+  const cat = cats[Math.floor(Math.random() * cats.length)];
+  pool = pool.filter(p => p.cat === cat);
+  const word = pool[Math.floor(Math.random() * pool.length)].word;
   const imps = lib().shuffle(g.players).slice(0, g.imposters);
   const round = {
     id: lib().newId(), order: lib().shuffle(g.players), phase: "talk", voted: [], votes: null,
-    imps: null, accused: null, word: null, other: null, cat: null, guess: null, pts: null,
+    imps: null, accused: null, word: null, cat: null, guess: null, pts: null,
     startedAt: ctx.now, endedAt: null,
   };
   g.rounds.push(round);
   lib().clearSecrets(ctx);
-  lib().setSecret(ctx, round.id, "", { word, other, cat: p[0], imps });
-  for (const u of g.players) {
-    let card = { word, cat: p[0] };
-    if (imps.indexOf(u) !== -1) {
-      if (g.hint === "word") card = { word: other, cat: p[0] }; // same shape: they must not notice
-      else if (g.hint === "cat") card = { imp: true, cat: p[0] };
-      else card = { imp: true };
-    }
-    lib().setSecret(ctx, round.id, u, card);
-  }
+  lib().setSecret(ctx, round.id, "", { word, cat, imps });
+  for (const u of g.players) lib().setSecret(ctx, round.id, u, imps.indexOf(u) !== -1 ? { imp: true, cat } : { word, cat });
 }
 
 function start(ctx, a) {
@@ -87,7 +84,6 @@ function start(ctx, a) {
   const g = ctx.game;
   g.players = players;
   g.imposters = Math.max(1, Math.min(3, Math.floor((players.length - 1) / 2), Math.round(Number(a.imposters) || 1)));
-  g.hint = HINTS.indexOf(a.hint) !== -1 ? a.hint : "none";
   g.max = Math.max(0, Math.min(30, Math.round(Number(a.rounds) || 0)));
   g.scores = {};
   for (const u of players) g.scores[u] = 0;
@@ -113,7 +109,7 @@ function scoreRound(g, r) {
 
 function finishRound(ctx, r) {
   const truth = lib().getSecret(ctx, r.id, "") || {};
-  r.word = truth.word; r.other = truth.other; r.cat = truth.cat;
+  r.word = truth.word; r.cat = truth.cat;
   r.phase = "done";
   r.endedAt = ctx.now;
   scoreRound(ctx.game, r);
@@ -173,7 +169,7 @@ function act(ctx, a) {
     const caught = r.imps.indexOf(ctx.uid) !== -1 && r.accused.indexOf(ctx.uid) !== -1;
     if (!caught && !(ctx.host && !text)) return { error: "Nur ein erwischter Imposter darf raten.", status: 403 };
     const truth = lib().getSecret(ctx, r.id, "") || {};
-    r.guess = { by: caught ? ctx.uid : null, text, ok: matches(text, truth.word, truth.other) };
+    r.guess = { by: caught ? ctx.uid : null, text, ok: matches(text, truth.word) };
     finishRound(ctx, r);
     return { ok: true };
   }
