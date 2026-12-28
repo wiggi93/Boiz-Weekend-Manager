@@ -236,7 +236,6 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
     colorSeenRef.current = new Set(keys);
     if (fresh) setColorView({ ri: currentRoundIdx, qi: Number(fresh.split(':').pop()) });
   }, [currentRound, currentRoundIdx]);
-  const ranking = useMemo(() => Object.entries(scoresByUser).sort((a, b) => b[1] - a[1]), [scoresByUser]);
 
   const myRoundScore = scoresByUser[me.id] || 0;
   const totalEventPts = computeJeopardyPoints(me.id, jeopardy);
@@ -245,7 +244,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
     return (
       <>
         <ModuleHeader title="🎤 Jeopardy" admin={admin} onOpenSettings={onOpenSettings} />
-        <div className="ww-empty">Host muss erst eine Runde starten (Zahnrad oben rechts).</div>
+        <div className="ww-empty">Noch keine Runde. Der Host startet sie über das Zahnrad oben rechts.</div>
       </>
     );
   }
@@ -386,7 +385,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
 
   const finishRound = async (ri) => {
     if (!admin) return;
-    if (!await appConfirm('Runde beenden? Punkte werden ans Stand-Leaderboard übergeben.', { title: 'Runde beenden?', destructive: false, okLabel: 'Beenden' })) return;
+    if (!await appConfirm('Runde beenden? Die Teams bekommen ihre Punkte für die Rangliste.', { title: 'Runde beenden?', destructive: false, okLabel: 'Beenden' })) return;
     const next = rounds.map((r, i) => i === ri ? { ...r, finishedAt: new Date().toISOString() } : r);
     onPatch({ rounds: next });
   };
@@ -445,7 +444,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
       {jeopardy.gen && (
         <JeoGenCard gen={jeopardy.gen} admin={admin}
           onCancel={async () => {
-            if (jeopardy.gen.status === 'running' && !await appConfirm('Schon fertige Fragen bleiben im Katalog für später.', { title: 'Generierung stoppen?', okLabel: 'Stoppen', destructive: true })) return;
+            if (jeopardy.gen.status === 'running' && !await appConfirm('Schon fertige Fragen bleiben im Katalog für später.', { title: 'Vorbereitung abbrechen?', okLabel: 'Stoppen', destructive: true })) return;
             onPatch({ gen: null });
           }}
           onRetry={() => onStartRound && onStartRound(jeopardy.gen.categories || [], { boards: jeopardy.gen.boards, split: jeopardy.gen.split })} />
@@ -458,7 +457,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
             <Plus size={20} /><span>{rounds.length ? 'Neue Runde starten' : 'Runde starten'}</span>
           </button>
         ) : (
-          <div className="ww-empty">Warte auf den Host — eine neue Runde startet gleich.</div>
+          <div className="ww-empty">Gleich startet der Host eine neue Runde.</div>
         )
       )}
 
@@ -468,7 +467,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
         <section className="ww-section">
           <div className="ww-section-head">
             <Trophy size={16} />
-            <h3>RUNDE {currentRoundIdx + 1}{twoBoards ? ` · BOARD ${board}/2` : ''}</h3>
+            <h3>Runde {currentRoundIdx + 1}{twoBoards ? ` · Board ${board} von 2` : ''}</h3>
           </div>
 
           {twoBoards && board === 2 && (
@@ -480,13 +479,13 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
               🎯 An der Reihe: <b>{currentPickerTeam
                 ? `👥 ${currentPickerTeam.name}`
                 : `${currentPicker.emoji || '🍺'} ${currentPicker.displayName || currentPicker.email}`}</b>
-              {iAmPicker && <span style={{ marginLeft: 8 }}>— {currentPickerTeam ? 'ihr seid' : 'du bist'} dran, wählt ein Tile</span>}
+              {iAmPicker && <span style={{ marginLeft: 8 }}>· {currentPickerTeam ? 'ihr sucht' : 'du suchst'} ein Feld aus</span>}
             </div>
           )}
 
           {hideAnswers && !currentRound.finishedAt && (
             <p className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 6 }}>
-              🙈 Antworten versteckt — jeder deckt nur für sich auf, wer dran ist nie.
+              🙈 Jeder deckt die Lösung nur für sich auf, wer dran ist nie.
             </p>
           )}
 
@@ -568,27 +567,27 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
                       .map(([tid, pts]) => ({ team: teamById[tid], pts }))
                       .filter(x => x.team)
                       .sort((a, b) => b.pts - a.pts)
-                      .map(({ team, pts }, i) => (
+                      .map(({ team, pts }, _i, all) => (
                         <div key={team.id} className={`ww-board-row ${team.id === myTeamId ? 'me' : ''}`}>
-                          <div className="ww-board-rank">{rankBadge(i)}</div>
-                          <div className="ww-board-name">{team.name}<span className="ww-muted" style={{ fontSize: 11 }}> · {(team.members || []).map(uid => usersById[uid]?.displayName || usersById[uid]?.email?.split('@')[0] || '?').join(' & ')}</span></div>
-                          <div className="ww-board-pts">{pts}<span>pkt</span></div>
+                          <div className="ww-board-rank">{rankBadge(all.filter(x => x.pts > pts).length)}</div>
+                          <div className="ww-board-name">{team.name}<span className="ww-muted" style={{ fontSize: 12 }}> · {(team.members || []).map(uid => usersById[uid]?.displayName || usersById[uid]?.email?.split('@')[0] || '?').join(' & ')}</span></div>
+                          <div className="ww-board-pts">{pts}<span>Pkt</span></div>
                         </div>
                       ))
                   : participants
                       .map(u => ({ u, pts: scoresByUser[u.id] || 0 }))
                       .sort((a, b) => b.pts - a.pts)
-                      .map(({ u, pts }, i) => (
+                      .map(({ u, pts }, _i, all) => (
                         <div key={u.id} className={`ww-board-row ${u.id === me.id ? 'me' : ''}`}>
-                          <div className="ww-board-rank">{rankBadge(i)}</div>
+                          <div className="ww-board-rank">{rankBadge(all.filter(x => x.pts > pts).length)}</div>
                           <div className="ww-board-emoji">{u.emoji || '🍺'}</div>
                           <div className="ww-board-name">{u.displayName || u.email}</div>
-                          <div className="ww-board-pts">{pts}<span>pkt</span></div>
+                          <div className="ww-board-pts">{pts}<span>Pkt</span></div>
                         </div>
                       ))}
               </div>
               <div className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 8 }}>
-                Event-Punkte bei Rundenende: {positionPts.map((p, i) => `${i + 1}. → ${p}`).join(' · ')}
+                Am Ende für die Rangliste: {positionPts.map((p, i) => `Platz ${i + 1}: ${p}`).join(', ')}
               </div>
             </div>
           )}
@@ -605,7 +604,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
                 </button>
               ) : (
                 <button className="ww-big-cta green" onClick={() => finishRound(currentRoundIdx)} style={{ marginTop: 10 }}>
-                  <Flag size={20} /><span>Runde beenden & Punkte verteilen</span>
+                  <Flag size={20} /><span>Runde beenden und Punkte verteilen</span>
                 </button>
               )}
               <button className="ww-danger-btn red" onClick={cancelCurrentRound} style={{ marginTop: 10 }}>
@@ -620,33 +619,34 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
         <section className="ww-section">
           <div className="ww-section-head"><h3>Vergangene Runden</h3></div>
           <div className="ww-board">
-            {rounds.map((r, ri) => {
+            {rounds.map((r, ri) => [r, ri]).reverse().map(([r, ri]) => {
               if (!r.finishedAt) return null;
-              const sc = jeopardyRoundScores(r, jeopardy);
-              const rk = Object.entries(sc).sort((a, b) => b[1] - a[1]);
-              const myPlace = rk.findIndex(([uid]) => uid === me.id);
-              const myEventPts = myPlace >= 0 && myPlace < positionPts.length ? (positionPts[myPlace] || 0) : 0;
+              const teamsOf = jeoRoundTeams(r, jeopardy).filter(t => (t.members || []).length);
+              const sides = (teamsOf.length
+                ? Object.entries(jeopardyRoundTeamScores(r, teamsOf)).map(([tid, pts]) => ({ name: teamsOf.find(t => t.id === tid)?.name, pts, mine: (teamsOf.find(t => t.id === tid)?.members || []).includes(me.id) }))
+                : Object.entries(jeopardyRoundScores(r, jeopardy)).map(([uid, pts]) => ({ name: usersById[uid]?.displayName, pts, mine: uid === me.id }))
+              ).filter(x => x.name).sort((x, y) => y.pts - x.pts);
+              const played = sides.some(x => x.mine);
+              const won = sides.filter(x => x.pts === sides[0].pts);
+              const myEventPts = computeJeopardyPoints(me.id, { ...jeopardy, rounds: [r] });
               const isExp = expandedRound === r.id;
               return (
                 <div key={r.id}>
                   <div className="ww-jeo-past-row">
                     <button
-                      className="ww-board-row"
-                      style={{ flex: 1, background: 'none', border: 'none', color: 'inherit', cursor: 'pointer' }}
+                      className="jeo-past"
+                      aria-expanded={isExp}
                       onClick={() => setExpandedRound(isExp ? null : r.id)}
                     >
-                      <div className="ww-board-rank">R{ri + 1}</div>
-                      <div className="ww-board-name">
-                        {rk.slice(0, 3).map(([uid, p]) => {
-                          const u = usersById[uid]; if (!u) return null;
-                          return <span key={uid} style={{ marginRight: 8 }}>{u.emoji || '🍺'} {p}</span>;
-                        })}
-                      </div>
-                      <div className="ww-board-pts">+{myEventPts}<span>pkt</span></div>
+                      <span className="jeo-past-main">
+                        <b>Runde {ri + 1}</b>
+                        <span>{!sides.length ? 'Keine Punkte' : won.length === sides.length && won.length > 1 ? 'Gleichstand' : `🥇 ${won.map(x => x.name).join(' & ')}, ${won[0].pts} Punkte`}</span>
+                      </span>
+                      {played && <span className="ww-board-pts">+{myEventPts}<span>Pkt</span></span>}
                       <ChevronRight size={15} style={{ marginLeft: 6, transform: isExp ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
                     </button>
                     {admin && (
-                      <button className="ww-mini-btn red" onClick={() => deleteRound(r.id)} title="Runde löschen">
+                      <button className="ww-mini-btn red" onClick={() => deleteRound(r.id)} aria-label={`Runde ${ri + 1} löschen`}>
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -781,8 +781,8 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
                   ) : (
                     <div className="ww-jeo-answer-hidden">
                       {iAmInDranTeam
-                        ? '🙈 Die Lösung bleibt für dich verborgen — du warst dran.'
-                        : '🙈 Lösung verborgen — deck sie nur für dich auf, wenn du willst.'}
+                        ? '🙈 Die Lösung bleibt für dich verborgen, du warst dran.'
+                        : '🙈 Die Lösung ist verdeckt. Wenn du willst, deck sie nur für dich auf.'}
                     </div>
                   )}
                 </>
@@ -800,15 +800,15 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
                 <div className="ww-jeo-answer-hidden">
                   {iAmInDranTeam
                     ? (teamMode
-                        ? '🙈 Die Lösung bleibt für euch verborgen — ihr seid dran.'
-                        : '🙈 Die Lösung bleibt für dich verborgen — du bist dran.')
-                    : '🙈 Lösung verborgen — deck sie nur für dich auf, wenn du willst.'}
+                        ? '🙈 Die Lösung bleibt für euch verborgen, ihr seid dran.'
+                        : '🙈 Die Lösung bleibt für dich verborgen, du bist dran.')
+                    : '🙈 Die Lösung ist verdeckt. Wenn du willst, deck sie nur für dich auf.'}
                 </div>
                 <div className="ww-muted" style={{ fontSize: 13, margin: '8px 0', textAlign: 'center', padding: 12 }}>
                   {iAmInDranTeam
                     ? (teamMode
-                        ? `🎯 Ihr seid dran${myTeamId && teamById[myTeamId]?.name ? ` (${teamById[myTeamId].name})` : ''} — besprecht euch und sagt eure Antwort laut.`
-                        : '🎯 Du bist dran — sag deine Antwort laut.')
+                        ? `🎯 Ihr seid dran${myTeamId && teamById[myTeamId]?.name ? ` (${teamById[myTeamId].name})` : ''}: besprecht euch und sagt eure Antwort laut.`
+                        : '🎯 Du bist dran. Sag deine Antwort laut.')
                     : (dran ? `${dran.displayName || dran.email} ist dran.` : '')}
                   {iAmInDranTeam && <><br />Auch wenn andere aufdecken, siehst du die Lösung nicht.</>}
                 </div>
@@ -816,8 +816,8 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
             ) : iAmInDranTeam ? (
               <div className="ww-muted" style={{ fontSize: 13, margin: '8px 0', textAlign: 'center', padding: 12 }}>
                 {teamMode
-                  ? `🤫 Ihr seid dran${myTeamId && teamById[myTeamId]?.name ? ` (${teamById[myTeamId].name})` : ''} — besprecht euch und sagt eure Antwort laut.`
-                  : '🤫 Du bist dran — sag deine Antwort laut.'}<br />
+                  ? `🤫 Ihr seid dran${myTeamId && teamById[myTeamId]?.name ? ` (${teamById[myTeamId].name})` : ''}: besprecht euch und sagt eure Antwort laut.`
+                  : '🤫 Du bist dran. Sag deine Antwort laut.'}<br />
                 {hostPlays ? 'Die anderen sehen die Lösung und werten.' : 'Der Host sieht die Lösung und entscheidet.'}
               </div>
             ) : (
@@ -842,7 +842,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
             )}
             {hideAnswers && revealedForMe && (
               <p className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 10 }}>
-                👀 Nur du siehst die Lösung — die anderen müssen selbst aufdecken.
+                👀 Nur du siehst die Lösung. Die anderen decken selbst auf.
               </p>
             )}
             {canJudge && (
@@ -863,7 +863,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
               const left = 2 - (q.regenCount || 0);
               if (left <= 0) return (
                 <div className="ww-muted" style={{ fontSize: 11, textAlign: 'center', marginTop: 10 }}>
-                  🔄 Schon 2× neu generiert — diese Frage muss jetzt reichen 😄
+                  🔄 Zweimal getauscht, die hier muss jetzt reichen 😄
                 </div>
               );
               return (
@@ -873,7 +873,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
                     try { await onJeopardyRegenerate(activeOpen.ri, activeOpen.qi); } catch (_) {}
                     finally { setRegenBusy(false); }
                   }}>
-                  {regenBusy ? <span className="ww-spinner" /> : <RotateCcw size={16} />} {regenBusy ? 'Neue Frage wird gesucht…' : `Frage taugt nicht — andere Frage (noch ${left}×)`}
+                  {regenBusy ? <span className="ww-spinner" /> : <RotateCcw size={16} />} {regenBusy ? 'Neue Frage wird gesucht…' : `Andere Frage nehmen (noch ${left}×)`}
                 </button>
               );
             })()}
@@ -903,8 +903,8 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
         const ans = answererOf(q); const ansU = ans ? usersById[ans] : null;
         const tried = (q.triedUsers || []).filter(u => u !== q.winnerUserId);
         const verdict = q.winnerUserId
-          ? `✓ Richtig — ${nm(usersById[q.winnerUserId])} (+${pts})`
-          : tried.length ? `✗ Falsch — ${tried.map(u => nm(usersById[u])).join(', ')} (−${half})` : 'keine Wertung';
+          ? `✓ Richtig: ${nm(usersById[q.winnerUserId])} (+${pts})`
+          : tried.length ? `✗ Falsch: ${tried.map(u => nm(usersById[u])).join(', ')} (−${half})` : 'keine Wertung';
         const order = ansU ? [ansU, ...participants.filter(p => p.id !== ans)] : participants;
         const otherOpen = !!activeOpen;
         return (
@@ -1373,8 +1373,8 @@ function JeoGenCard({ gen, admin, onCancel, onRetry }) {
         <div className="jg-head">
           <span className="jg-icon">⚠️</span>
           <div className="jg-titles">
-            <b>{stale ? 'Die Generierung hängt' : 'Generierung fehlgeschlagen'}</b>
-            <span>{stale ? 'Seit über 6 Minuten keine Antwort — vermutlich wurde der Server neu gestartet.' : 'Die Fragen konnten nicht erstellt werden.'}</span>
+            <b>{stale ? 'Da hängt etwas' : 'Die Fragen sind nicht fertig geworden'}</b>
+            <span>{stale ? 'Seit über 6 Minuten kommt nichts mehr.' : 'Die Fragen konnten nicht erstellt werden.'}</span>
           </div>
         </div>
         {gen.error && <div className="jg-error">{String(gen.error).slice(0, 160)}</div>}
@@ -1404,7 +1404,7 @@ function JeoGenCard({ gen, admin, onCancel, onRetry }) {
           </span>
         ))}
       </div>
-      <div className="jg-note">Läuft auf dem Server weiter — ihr könnt die App normal benutzen oder das Handy weglegen. Die Runde erscheint von selbst{admin ? ', du bekommst eine Push' : ''}.</div>
+      <div className="jg-note">Ihr könnt die App normal weiterbenutzen oder das Handy weglegen. Die Runde erscheint von selbst{admin ? ', du bekommst Bescheid' : ''}.</div>
       {admin && <button className="ww-mini-btn" style={{ alignSelf: 'flex-start' }} onClick={onCancel}>Abbrechen</button>}
     </div>
   );

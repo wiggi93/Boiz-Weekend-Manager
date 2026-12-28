@@ -39,7 +39,7 @@ function afterVote(app, vote) {
     app.save(chal);
     lib.notify(app, {
       users: [toUser], event: eventId, category: "challenge",
-      title: `🎯 Los geht's — ${reward} Punkte`,
+      title: `🎯 Es gilt: ${reward} Punkte`,
       body: `Die Gruppe hat entschieden: „${text}" ist ${reward} Punkte wert. Melde dich, wenn du's geschafft hast.`,
       url, tag: `chal-${chal.id}`,
     });

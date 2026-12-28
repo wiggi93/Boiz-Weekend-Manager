@@ -83,7 +83,7 @@ export function PartyLobby({ row, kind, usersById, admin, act, rules, children }
       )}
       {older.length > 0 && <div className="gg-section">Gespielte Partien</div>}
       {older.map(g => <PartyResultCard key={g.id} g={g} no={games.indexOf(g) + 1} usersById={usersById} admin={admin} act={act} />)}
-      {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+      {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte für die Rangliste</button>}
       {settingsOpen && <GgPointsSettings title={`${mod.name} · Punkte`} gg={row} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
     </div>
   );

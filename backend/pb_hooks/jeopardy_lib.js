@@ -961,8 +961,8 @@ function afterAssemble(app, res) {
     pushInfo.targeted = targets;
     const r = push.notify(app, {
       users: targets, event: res.eventId, category: "game", actor: res.actor,
-      title: "🎤 Jeopardy-Runde gestartet!",
-      body: "Eine neue Runde läuft — du bist dabei. Handy raus!",
+      title: "🎤 Jeopardy startet",
+      body: "Du spielst mit. Schnapp dir dein Handy.",
       url: `/?event=${res.eventId}&goto=jeopardy`,
       tag: `jeo-${res.jrecId}-${res.roundsLen}`,
     });
@@ -972,8 +972,8 @@ function afterAssemble(app, res) {
     if (res.generated && res.actor) {
       push.notify(app, {
         users: [res.actor], event: res.eventId, category: "game", inbox: false,
-        title: "✅ Deine Jeopardy-Runde ist fertig!",
-        body: "Die Fragen sind da — los geht's! 🎤",
+        title: "🎤 Deine Jeopardy-Runde ist fertig",
+        body: "Die Fragen sind da, ihr könnt loslegen.",
         url: `/?event=${res.eventId}&goto=jeopardy`,
         tag: `jeo-ready-${res.jrecId}-${res.roundsLen}`,
       });

@@ -98,7 +98,7 @@ function SchnelleFragenGame({ state, onPatch, SCHNELLE_FRAGEN }) {
   return (
     <div className="ww-schnelle">
       <p className="ww-muted" style={{ fontSize: 12, marginTop: 0 }}>
-        5 Fragen pro Runde. Diskutiert sie — alle sehen das Gleiche. Danach „Neue 5" für die nächste Runde.
+        5 Fragen pro Runde. Alle sehen dieselben, diskutiert sie aus. Danach „Neue 5" für die nächste Runde.
       </p>
 
       <div className="ww-schnelle-card">

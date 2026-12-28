@@ -308,7 +308,7 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
-              soloHint="Zusammen: Ihr spielt gemeinsam und sammelt Punkte, z. B. zu zweit. Gibt keine Leaderboard-Punkte."
+              soloHint="Zusammen: Ihr spielt gemeinsam und sammelt Punkte, z. B. zu zweit. Zählt nicht für die Rangliste."
               onStart={(teams) => {
                 if (!modes.length) { toast('Mindestens eine Spielart wählen'); return; }
                 act('startGame', { teams, modes, seconds, target, open }, 'Partie gestartet 🎪');
@@ -367,7 +367,7 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
             })}
           </>
         )}
-        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte für die Rangliste</button>}
         {settingsOpen && <GgPointsSettings title="BoizTivity · Punkte" gg={wz} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
       </div>
     );
@@ -518,7 +518,7 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
           {turn && (turn.phase === 'run'
             ? <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Zug jetzt beenden? Erratene Begriffe zählen.')) act('skip', {}, 'Zug beendet'); }}>Zug beenden</button>
             : <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>)}
-          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm((game.teams || []).length > 1 ? 'Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.' : 'Partie beenden?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm((game.teams || []).length > 1 ? 'Partie jetzt beenden? Platzierung nach Punkten, danach gibt es Punkte für die Rangliste.' : 'Partie beenden?')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
 

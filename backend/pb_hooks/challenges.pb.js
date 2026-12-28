@@ -132,7 +132,7 @@ onRecordUpdateRequest((e) => {
       if (people.indexOf(from) === -1) {
         lib.notify(e.app, Object.assign({}, base, {
           users: [from], title: `${rec.get("photo") ? "📸" : "🙋"} ${people.map(nameOf).join(" & ")}: geschafft!`,
-          body: `„${text}" — zählt das?`, tag: `chalentry-${rec.id}`,
+          body: `„${text}". Zählt das?`, tag: `chalentry-${rec.id}`,
         }));
       }
       lib.notify(e.app, Object.assign({}, base, {
@@ -166,7 +166,7 @@ onRecordUpdateRequest((e) => {
     lib.notify(e.app, {
       users: voters, event: eventId, category: "challenge", actor: toUser,
       title: `✅ ${name} sagt: geschafft!`,
-      body: `„${rec.get("text")}" — zählt das? Tippen zum Abstimmen.`,
+      body: `„${rec.get("text")}". Zählt das? Stimm ab.`,
       url: `/?event=${eventId}&goto=challenges&challenge=${rec.id}`,
       tag: `chaljudge-${rec.id}`,
     });

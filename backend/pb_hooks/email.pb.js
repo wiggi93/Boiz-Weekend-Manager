@@ -19,7 +19,7 @@ onRecordAuthWithPasswordRequest((e) => {
   try {
     const enforce = $os.getenv("REQUIRE_EMAIL_VERIFICATION") === "true";
     if (enforce && e.record && !e.record.get("verified")) {
-      throw new BadRequestError("Bitte bestätige zuerst deine E-Mail-Adresse (Link in deiner Inbox).");
+      throw new BadRequestError("Bitte bestätige zuerst deine E-Mail-Adresse (der Link ist in deinem Postfach).");
     }
   } catch (err) {
     if (err && err.constructor && err.constructor.name === "BadRequestError") throw err;
@@ -101,7 +101,7 @@ routerAdd("POST", "/api/broadcast", (e) => {
   const safeBody = String(data.body).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>");
   const html =
     `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">` +
-    `<h2 style="color:#d93a71">🍺 ${evName}</h2>` +
+    `<h2 style="color:#d93a71">🪩 ${evName}</h2>` +
     `<div style="font-size:15px;line-height:1.5;color:#222">${safeBody}</div>` +
     `<hr style="border:none;border-top:1px solid #ddd;margin:20px 0">` +
     `<div style="font-size:12px;color:#888">Diese Nachricht kam vom Host über den Boiz Weekend Manager.</div>` +

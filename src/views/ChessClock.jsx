@@ -70,7 +70,7 @@ export function ChessClockView() {
     return (
       <div className="ww-chess-setup">
         <p className="ww-muted" style={{ fontSize: 13, marginTop: -4 }}>
-          Zwei Spieler, gegenüber. Wer fertig ist, tippt auf seine Seite — die Uhr des Gegners läuft.
+          Legt das Handy zwischen euch. Wer gezogen hat, tippt auf die eigene Seite, dann läuft die andere Uhr.
         </p>
         <label className="ww-label">Minuten pro Person</label>
         <input className="ww-input" type="number" inputMode="numeric" min={1} max={180}
@@ -103,7 +103,7 @@ export function ChessClockView() {
       >
         <span className="ww-chess-time">{fmtClock(topMs)}</span>
         {flagged === 'top' && <span className="ww-chess-lost">Zeit abgelaufen</span>}
-        {!flagged && active === 'top' && <span className="ww-chess-hint">du bist dran — tippen wenn fertig</span>}
+        {!flagged && active === 'top' && <span className="ww-chess-hint">Du bist dran. Tipp, wenn du gezogen hast</span>}
       </button>
 
       <div className="ww-chess-controls">
@@ -121,8 +121,8 @@ export function ChessClockView() {
       >
         <span className="ww-chess-time">{fmtClock(bottomMs)}</span>
         {flagged === 'bottom' && <span className="ww-chess-lost">Zeit abgelaufen</span>}
-        {!flagged && active === 'bottom' && <span className="ww-chess-hint">du bist dran — tippen wenn fertig</span>}
-        {!flagged && active === null && <span className="ww-chess-hint">tippe nach deinem Zug</span>}
+        {!flagged && active === 'bottom' && <span className="ww-chess-hint">Du bist dran. Tipp, wenn du gezogen hast</span>}
+        {!flagged && active === null && <span className="ww-chess-hint">Warte auf den Zug gegenüber</span>}
       </button>
     </div>,
     document.body

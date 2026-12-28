@@ -353,7 +353,8 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
   const [includeMe, setIncludeMe] = useState(false);
   const [text, setText] = useState('');
   const [reward, setReward] = useState(3);
-  const [isPhoto, setIsPhoto] = useState(false);
+  const [photoChoice, setPhotoChoice] = useState(null); // null = guess from the text
+  const isPhoto = photoChoice ?? /\b(foto|selfie|bild|schnappschuss)/i.test(text);
   const [secret, setSecret] = useState(false);
   const [busy, setBusy] = useState(false);
   const freshIdeas = () => {
@@ -453,9 +454,9 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
               ))}
             </div>
             <p className="chc-hint">
-              {random ? 'Beim Abschicken wird ein Opfer ausgelost.' :
-                group ? 'Mehrere ausgewählt: wird eine Gruppen-Challenge, jede:r meldet für sich.' :
-                  'Tipp mehrere an für eine Gruppen-Challenge.'}
+              {random ? 'Wen es trifft, entscheidet das Los beim Abschicken.' :
+                group ? 'Alle Ausgewählten bekommen dieselbe Aufgabe und melden sie einzeln.' :
+                  'Du kannst auch mehrere antippen.'}
             </p>
             {group && (
               <button className="ab-row chc-row" onClick={() => setIncludeMe(v => !v)} role="switch" aria-checked={includeMe}>
@@ -469,14 +470,14 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
         {step === 1 && (
           <>
             <textarea className="ww-textarea chc-text" rows={3} maxLength={280} value={text} autoFocus
-              onChange={e => setText(e.target.value)} placeholder={forCouples ? 'z.B. Schickt ein Foto von euch auf dem Hinweg' : 'z.B. Bestell die nächste Runde auf Französisch'} />
+              onChange={e => setText(e.target.value)} placeholder={forCouples ? 'z. B. Schickt ein Foto von euch auf dem Hinweg' : 'z. B. Bestell die nächste Runde auf Französisch'} />
             <div className="chc-ideas-head">
               <span>Ideen</span>
               {!forCouples && <button className="ch-link" onClick={() => setIdeas(freshIdeas())}><Dice5 size={15} /> Neue Ideen</button>}
             </div>
             <div className="chc-ideas">
               {(forCouples ? COUPLE_IDEAS : ideas).map(c => (
-                <button key={c.text} className="chc-idea" onClick={() => { setText(c.text); setReward(c.reward || 3); setIsPhoto(!!c.photo); }}>
+                <button key={c.text} className="chc-idea" onClick={() => { setText(c.text); setReward(c.reward || 3); setPhotoChoice(!!c.photo); }}>
                   {c.text}{c.photo ? ' 📸' : ''}
                 </button>
               ))}
@@ -504,7 +505,7 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
               </div>
             </div>
             <div className="ab-group" style={{ marginTop: 12 }}>
-              <button className="ab-row" onClick={() => setIsPhoto(v => !v)} role="switch" aria-checked={isPhoto}>
+              <button className="ab-row" onClick={() => setPhotoChoice(!isPhoto)} role="switch" aria-checked={isPhoto}>
                 <span className="ab-row-icon">📸</span>
                 <span className="ab-row-main"><span className="ab-row-title">Fotobeweis nötig</span></span>
                 <span className={`ab-switch-ctl ${isPhoto ? 'on' : ''}`}><span /></span>

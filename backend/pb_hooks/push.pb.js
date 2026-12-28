@@ -31,8 +31,8 @@ routerAdd("POST", "/api/push/test", (e) => {
     const push = require(`${__hooks}/push_lib.js`);
     const subs = e.app.findRecordsByFilter("push_subs", `user = "${e.auth.id}"`, "", 50, 0);
     const r = push.sendPushToUsers(e.app, [e.auth.id], {
-      title: "🔔 Test-Benachrichtigung",
-      body: "Wenn du das siehst, funktionieren Push-Nachrichten auf diesem Gerät.",
+      title: "🔔 Test",
+      body: "Mitteilungen kommen auf diesem Gerät an.",
       url: "/",
       tag: `selftest-${Date.now()}`,
     });
@@ -81,7 +81,7 @@ onRecordAfterCreateSuccess((e) => {
       push.notify(e.app, {
         users: [toUser], event: eventId, category: "challenge", actor: fromUser,
         title: "🎯 " + fromName + " fordert dich heraus",
-        body: secret ? text : text + " — die Gruppe legt gerade die Punkte fest.",
+        body: secret ? text : text + ". Die Gruppe legt gerade die Punkte fest.",
         url, tag: `chal-${rec.id}`,
       });
     }
@@ -112,7 +112,7 @@ onRecordUpdateRequest((e) => {
       const lib = require(`${__hooks}/push_lib.js`);
       lib.notify(e.app, {
         users: lib.eventMemberIds(e.app, e.record.id, actor), event: e.record.id, category: "event", actor,
-        title: "🍻 Es geht los!", body: `„${e.record.get("name")}" ist jetzt live — rein da!`,
+        title: "🪩 Es geht los!", body: `„${e.record.get("name")}" läuft. Komm rein!`,
         url: `/?event=${e.record.id}`, tag: `event-live-${e.record.id}`,
       });
     }
@@ -152,7 +152,7 @@ onRecordUpdateRequest((e) => {
         if (!uid || uid === author || !(share > 0.005)) continue;
         lib.notify(e.app, {
           users: [uid], event: eventId, category: "money", actor: author,
-          title: `💸 ${desc} — dein Anteil ${eur(share)}`,
+          title: `💸 ${desc}: dein Anteil ${eur(share)}`,
           body: `${payer} hat ${eur(total)} ausgelegt.`,
           url: `/?event=${eventId}&goto=kitty`, tag: `kitty-exp-${exp.id}`,
         });
@@ -177,7 +177,7 @@ onRecordUpdateRequest((e) => {
       lib.notify(e.app, {
         users: memberIds, event: eventId, category: "money",
         title: "💸 Kassensturz komplett",
-        body: "Alle Ausgaben sind drin — ihr könnt jetzt ausgleichen.",
+        body: "Alle Ausgaben sind drin, ihr könnt ausgleichen.",
         url: `/?event=${eventId}&goto=kitty`, tag: `kitty-done-${e.record.id}`,
       });
     }

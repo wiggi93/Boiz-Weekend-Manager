@@ -12,7 +12,7 @@ export function _initConfirm(fn) { _confirmSetState = fn; }
 export function appConfirm(msg, opts = {}) {
   if (!_confirmSetState) return Promise.resolve(false);
   return new Promise(resolve => {
-    _confirmSetState({ msg, title: opts.title || 'Sicher?', destructive: opts.destructive !== false, okLabel: opts.okLabel, resolve });
+    _confirmSetState({ msg, title: opts.title || 'Bist du sicher?', destructive: opts.destructive !== false, okLabel: opts.okLabel, resolve });
   });
 }
 
@@ -388,7 +388,7 @@ export function DetailRow({ label, count, pts, bold }) {
     <div className={`ww-detail-row ${bold ? 'bold' : ''}`}>
       <span className="ww-detail-label">{label}</span>
       {count != null && <span className="ww-detail-count">×{count}</span>}
-      <span className="ww-detail-pts">{pts} pkt</span>
+      <span className="ww-detail-pts">{pts} Pkt</span>
     </div>
   );
 }
@@ -396,8 +396,8 @@ export function DetailRow({ label, count, pts, bold }) {
 export function NotAllowed({ onBack }) {
   return (
     <div className="ww-form-wrap">
-      <h2 className="ww-display ww-title-big">Kein Zutritt</h2>
-      <p className="ww-muted">Nur der Host darf hier rein.</p>
+      <h2 className="ww-display ww-title-big">Nur für Hosts</h2>
+      <p className="ww-muted">Diese Seite können nur die Hosts des Events öffnen.</p>
       {onBack && <button className="ww-big-cta" onClick={onBack}><ArrowLeft size={20} /><span>Zurück</span></button>}
     </div>
   );

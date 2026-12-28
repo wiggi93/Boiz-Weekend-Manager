@@ -149,7 +149,7 @@ function action(app, eventId, actor, a) {
       require(`${__hooks}/push_lib.js`).notify(app, {
         users: push.users, event: eventId, category: "game", actor,
         title: "🧠 Gleich gedacht: neue Kategorie",
-        body: `„${push.category}" — schreib deinen Begriff!`,
+        body: `„${push.category}": Schreib deinen Begriff auf!`,
         url: push.url, tag: push.tag,
       });
     } catch (err) { console.log("[gg] push:", err); }

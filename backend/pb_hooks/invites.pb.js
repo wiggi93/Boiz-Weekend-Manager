@@ -19,8 +19,8 @@ onRecordAfterCreateSuccess((e) => {
 
     push.notify(e.app, {
       users: [invitedUser], category: "event", actor: invitedBy,
-      title: "🎉 Einladung: " + evName,
-      body: `${hostName} lädt dich zu "${evName}" ein — tippen zum Beitreten.`,
+      title: "🪩 Einladung: " + evName,
+      body: `${hostName} lädt dich zu „${evName}“ ein. Bist du dabei?`,
       url: url,
       tag: `invite-${rec.id}`,
     });
@@ -34,7 +34,7 @@ onRecordAfterCreateSuccess((e) => {
           const link = front + url;
           const html =
             `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">` +
-            `<h2 style="color:#d93a71">🍻 Du bist eingeladen!</h2>` +
+            `<h2 style="color:#d93a71">🪩 Du bist eingeladen!</h2>` +
             `<p style="font-size:15px;line-height:1.5;color:#222"><b>${hostName}</b> lädt dich zum Event <b>„${evName}"</b> ein.</p>` +
             `<p style="margin:24px 0"><a href="${link}" style="background:#d93a71;color:#fff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:bold;display:inline-block">Zum Event & beitreten</a></p>` +
             `<p style="font-size:13px;color:#666">Oder öffne die App und schau unter deinen Einladungen. Kein Interesse? Einfach ignorieren.</p>` +
@@ -44,7 +44,7 @@ onRecordAfterCreateSuccess((e) => {
           e.app.newMailClient().send(new MailerMessage({
             from: { address: settings.meta.senderAddress, name: settings.meta.senderName },
             to: [{ address: to }],
-            subject: `🍻 Einladung zu „${evName}"`,
+            subject: `🪩 Einladung zu „${evName}"`,
             html: html,
           }));
         }

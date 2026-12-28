@@ -66,7 +66,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
   return (
     <ModuleSettingsDrawer
-      title={`${user.emoji || '🍺'} ${user.displayName || user.email}${isMe ? ' (DU)' : ''}`}
+      title={`${user.emoji || '🍺'} ${user.displayName || user.email}${isMe ? ' (du)' : ''}`}
       onClose={onClose}
     >
       <div className="ww-detail">

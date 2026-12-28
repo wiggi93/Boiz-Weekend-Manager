@@ -63,9 +63,9 @@ export function StartView({
       const gen = jeopardy?.gen;
       if (gen?.status === 'running' && Date.now() - (Date.parse(gen.startedAt || '') || 0) < JEO_GEN_STALE_MS) {
         const done = Object.keys(gen.parts || {}).length;
-        out.push({ key: 'jeo-gen', icon: <span className="ww-spinner" style={{ color: 'var(--amber)' }} />, title: 'Neue Jeopardy-Runde kommt', sub: `Fragen werden generiert · ${done}/${(gen.categories || []).length} Kategorien`, go: ['jeopardy'] });
+        out.push({ key: 'jeo-gen', icon: <span className="ww-spinner" style={{ color: 'var(--amber)' }} />, title: 'Jeopardy wird vorbereitet', sub: `Fragen werden geschrieben · ${done}/${(gen.categories || []).length} Kategorien`, go: ['jeopardy'] });
       } else if (last && !last.finishedAt) {
-        out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
+        out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · mitspielen`, go: ['jeopardy'] });
       }
     }
     if (modules.includes('skala')) {
@@ -224,14 +224,14 @@ function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, 
             <button key={u.id} className={`ww-board-row clickable ${u.id === me.id || u.mine ? 'me' : ''} ${u.couple ? 'couple' : ''}`} onClick={() => !u.couple && onShowUserDetail?.(u.id)}>
               <div className="ww-board-rank">{rankBadge(rankOf(rows, u))}</div>
               <div className="ww-board-emoji">{u.emoji || '🍺'}</div>
-              <div className="ww-board-name">{u.displayName || u.email}{u.id === me.id && <span className="ww-you">DU</span>}</div>
+              <div className="ww-board-name">{u.displayName || u.email}{u.id === me.id && <span className="ww-you">du</span>}</div>
               <div className="ww-board-bar-wrap">
                 <div className="ww-board-bar" style={{ width: `${(u.points / maxPoints) * 100}%` }} />
               </div>
-              <div className="ww-board-pts">{u.points}<span>pkt</span></div>
+              <div className="ww-board-pts">{u.points}<span>Pkt</span></div>
             </button>
           ))}
-          {leaderboard.length === 0 && <div className="ww-empty">Noch keiner gepunktet 💀</div>}
+          {leaderboard.length === 0 && <div className="ww-empty">Noch hat niemand Punkte. Ran an die Spiele!</div>}
         </div>
       </section>
     </>

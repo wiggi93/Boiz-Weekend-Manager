@@ -28,8 +28,8 @@ onRecordAfterCreateSuccess((e) => {
     try {
       if (adminIds.length) {
         push.sendPushToUsers(e.app, adminIds, {
-          title: "👤 Neue Registrierung",
-          body: `${name} (${email}) wartet auf deine Freigabe.`,
+          title: "👤 Neues Konto",
+          body: `${name} (${email}) möchte mitmachen. Schalte die Person in der Verwaltung frei.`,
           url: `/?goto=users`,
           tag: "new-signup",
         });
@@ -42,10 +42,10 @@ onRecordAfterCreateSuccess((e) => {
       if (settings.smtp && settings.smtp.enabled) {
         const html =
           `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">` +
-          `<h2 style="color:#d93a71">🍺 Neue Registrierung</h2>` +
+          `<h2 style="color:#d93a71">🪩 Neues Konto</h2>` +
           `<p style="font-size:15px;line-height:1.5;color:#222">` +
           `<b>${name}</b> (${email}) hat sich gerade im Boiz Weekend Manager registriert ` +
-          `und wartet auf deine Freigabe.</p>` +
+          `und möchte mitmachen. Schalte die Person in der Verwaltung frei.</p>` +
           `<p style="font-size:14px;color:#444">Öffne die App → Tab <b>USER</b>, um freizuschalten.</p>` +
           `<hr style="border:none;border-top:1px solid #ddd;margin:20px 0">` +
           `<div style="font-size:12px;color:#888">Automatische Nachricht vom Boiz Weekend Manager.</div>` +
@@ -57,7 +57,7 @@ onRecordAfterCreateSuccess((e) => {
             e.app.newMailClient().send(new MailerMessage({
               from: { address: settings.meta.senderAddress, name: settings.meta.senderName },
               to: [{ address: to }],
-              subject: `🍺 Neue Registrierung: ${name}`,
+              subject: `🪩 Neues Konto: ${name}`,
               html: html,
             }));
           } catch (err) { console.log("[signup] email send failed for", to, err); }

@@ -74,7 +74,7 @@ export function ImposterView({ me, row, members, admin, event, toast, onRefresh 
           <div className="gg-team-btns">
             {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${max === n ? 'green' : ''}`} onClick={() => setMax(n)}>{n || 'offen'}</button>)}
           </div>
-          <div className="gg-hint">{players.length < 3 ? <span className="gg-setup-problem">⚠️ Es braucht mindestens 3 Leute.</span> : players.length === 3 ? 'Zu dritt geht es, ab 4 Leuten macht es mehr Spaß.' : 'Am Ende gibt es Leaderboard-Punkte nach Platz.'}</div>
+          <div className="gg-hint">{players.length < 3 ? <span className="gg-setup-problem">⚠️ Es braucht mindestens 3 Leute.</span> : players.length === 3 ? 'Zu dritt geht es, ab 4 Leuten macht es mehr Spaß.' : 'Am Ende gibt es Punkte für die Rangliste, je nach Platz.'}</div>
           <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || players.length < 3} onClick={() => act('startGame', { players, imposters: imps, rounds: max }, 'Partie gestartet 🕵️')}><span>Partie starten</span></button>
         </div>
       </PartyLobby>
@@ -190,7 +190,7 @@ export function ImposterView({ me, row, members, admin, event, toast, onRefresh 
           {round.phase === 'vote' && round.voted.length > 0 && <button className="gg-link" disabled={busy} onClick={() => { if (confirm(`Auflösen ohne ${missing.map(nm).join(', ')}?`)) act('closeVote', args); }}>Abstimmung jetzt auflösen</button>}
           {round.phase === 'guess' && !iAmCaught && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Auflösen, ohne dass geraten wird?')) act('guess', { ...args, text: '' }); }}>Ohne Raten auflösen</button>}
           {round.phase !== 'done' && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Runde abbrechen und neue Wörter verteilen?')) act('cancelRound', args, 'Neue Wörter verteilt'); }}>Neue Wörter verteilen</button>}
-          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm('Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm('Partie jetzt beenden? Platzierung nach Punkten, danach gibt es Punkte für die Rangliste.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
 

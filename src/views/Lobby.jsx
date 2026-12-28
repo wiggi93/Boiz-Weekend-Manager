@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Bell, CalendarDays, Check, Crown, KeyRound, MessageCircle, Pause, Play, Plus, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import { isSiteAdmin, isHost } from '../api.js';
-import { formatEventDates, greeting, localISODay } from '../lib/format.js';
+import { formatEventDates, greeting, localISODay, statusLabel } from '../lib/format.js';
 import { CreateEventForm, JoinForm, NavStack, TabBar } from '../shell.jsx';
 import { MirrorBall, ModuleSettingsDrawer, PageHeader } from '../ui.jsx';
 import { ChatView } from './Chat.jsx';
@@ -204,7 +204,7 @@ function AdminAllEvents({ events, onPick, onDelete, onToggleActive }) {
         <div key={ev.id} className="ad-event">
           <button className="ab-card-main" onClick={() => onPick(ev.id)}>
             <span className="ab-card-title">{ev.name}</span>
-            <span className="ab-card-sub">{[ev.active ? 'Live' : 'Pausiert', formatEventDates(ev), `Code ${ev.code}`].filter(Boolean).join(' · ')}</span>
+            <span className="ab-card-sub">{[statusLabel(ev), formatEventDates(ev), `Code ${ev.code}`].filter(Boolean).join(' · ')}</span>
           </button>
           <button className="ab-iconbtn" onClick={() => onToggleActive(ev.id, !ev.active)} aria-label={ev.active ? 'Pausieren' : 'Starten'}>{ev.active ? <Pause size={19} /> : <Play size={19} />}</button>
           <button className="ab-iconbtn dim" onClick={() => onDelete(ev.id)} aria-label={`${ev.name} löschen`}><Trash2 size={18} /></button>
