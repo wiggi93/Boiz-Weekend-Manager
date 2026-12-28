@@ -13,7 +13,7 @@
 //   push            { title, body } for the start notification
 // ctx = { tx, eventId, kind, games, game, members, host, uid, now }
 
-const KINDS = ["skala"];
+const KINDS = ["skala", "imposter"];
 
 function parseJson(record, field, fallback) {
   try {
