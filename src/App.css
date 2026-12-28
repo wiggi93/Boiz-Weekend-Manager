@@ -316,8 +316,10 @@
 
 /* ============ Toast ============ */
 .ww-toast {
-  position: fixed; bottom: calc(84px + env(safe-area-inset-bottom) / 2); left: 50%;
-  transform: translateX(-50%);
+  /* Centred by the margins, so long texts wrap instead of running off screen. */
+  position: fixed; bottom: calc(84px + env(safe-area-inset-bottom) / 2); left: 16px; right: 16px;
+  width: fit-content; max-width: min(420px, calc(100% - 32px)); margin: 0 auto;
+  text-align: center; line-height: 1.35; text-wrap: balance; overflow-wrap: anywhere;
   background: var(--card); border: 1px solid var(--amber);
   color: var(--text);
   padding: 12px 18px; border-radius: 12px;
@@ -325,13 +327,12 @@
   z-index: 200;
   animation: toastLife 2.8s cubic-bezier(.17,.67,.27,.99) forwards;
   box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-  white-space: nowrap;
 }
 @keyframes toastLife {
-  0%   { opacity: 0; transform: translate(-50%, 14px); }
-  10%  { opacity: 1; transform: translate(-50%, 0); }
-  75%  { opacity: 1; transform: translate(-50%, 0); }
-  100% { opacity: 0; transform: translate(-50%, 8px); }
+  0%   { opacity: 0; transform: translateY(14px); }
+  10%  { opacity: 1; transform: none; }
+  80%  { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(8px); }
 }
 
 /* ============ Confirm Dialog ============ */

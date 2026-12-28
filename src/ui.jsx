@@ -1,4 +1,5 @@
 import { mirrorBallTiles } from './lib/mirrorball.js';
+import { useVisualViewport } from './lib/viewport.js';
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
 import { ChevronDown, ChevronLeft, ChevronRight, Settings, X, ArrowLeft } from 'lucide-react';
@@ -261,6 +262,9 @@ export const ENTRANT_PALETTE = ['#ff5f95', '#3ddc84', '#4cc9f0', '#ffc24b', '#b5
 // Live settings drawer
 // ============================================================
 
+// Everything that brings up the keyboard (sliders, switches and file pickers don't).
+const FIELDS = 'input:not([type=range], [type=checkbox], [type=radio], [type=file]), textarea, select, [contenteditable]';
+
 export function ModuleSettingsDrawer({ title, onClose, children }) {
   // `position: fixed` is relative to the LAYOUT viewport, which iOS does not
   // shrink for the keyboard — so a bottom-anchored drawer keeps extending
@@ -272,45 +276,22 @@ export function ModuleSettingsDrawer({ title, onClose, children }) {
   // describe exactly the area the user can actually see, translation and
   // keyboard included, so the drawer simply follows it. Nothing is guessed and
   // iOS is never fought.
-  const [vp, setVp] = useState(null); // { top, height, kb }
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    let raf = 0;
-    const apply = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => setVp({
-        top: Math.round(vv.offsetTop),
-        height: Math.round(vv.height),
-        kb: Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)),
-      }));
-    };
-    apply();
-    vv.addEventListener('resize', apply);
-    vv.addEventListener('scroll', apply);
-    return () => {
-      cancelAnimationFrame(raf);
-      vv.removeEventListener('resize', apply);
-      vv.removeEventListener('scroll', apply);
-    };
-  }, []);
-  // >20px filters out the address-bar shuffle; only a real keyboard counts.
-  const kbOpen = !!vp && vp.kb > 20;
+  const vp = useVisualViewport();
+  const { kbOpen } = vp;
 
   // Lifting the drawer above the keyboard isn't enough on its own: a field far
   // down the form is then simply below the (now much shorter) drawer, so you
-  // type blind. Remember whatever has focus and scroll it into the visible part
-  // of the body — once on focus, and again when the keyboard height actually
-  // arrives (visualViewport reports it *after* the focus event).
+  // type blind. Scroll whatever has focus into the visible part of the body:
+  // once on focus, and again when the keyboard height actually arrives
+  // (visualViewport reports it *after* the focus event).
   const bodyRef = useRef(null);
-  const focusedRef = useRef(null);
   // Deterministic instead of scrollIntoView: park the field a third of the way
   // down the *currently visible* body. scrollIntoView('center') kept leaving it
   // flush against the bottom edge, where iOS's autofill bar covers it.
   const revealFocused = () => {
     const body = bodyRef.current;
-    const el = focusedRef.current;
-    if (!body || !el || !document.contains(el)) return;
+    const el = document.activeElement;
+    if (!body || !body.contains(el) || !el.matches(FIELDS)) return;
     const bodyRect = body.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const wanted = bodyRect.top + Math.min(bodyRect.height * 0.33, 160);
@@ -324,19 +305,12 @@ export function ModuleSettingsDrawer({ title, onClose, children }) {
     const body = bodyRef.current;
     if (!body) return;
     const onFocusIn = (e) => {
-      if (!e.target?.matches?.('input, textarea, select, [contenteditable]')) return;
-      focusedRef.current = e.target;
-      revealSoon();
+      if (e.target?.matches?.(FIELDS)) revealSoon();
     };
-    const onFocusOut = () => { focusedRef.current = null; };
     body.addEventListener('focusin', onFocusIn);
-    body.addEventListener('focusout', onFocusOut);
-    return () => {
-      body.removeEventListener('focusin', onFocusIn);
-      body.removeEventListener('focusout', onFocusOut);
-    };
+    return () => body.removeEventListener('focusin', onFocusIn);
   }, []);
-  useEffect(() => { if (kbOpen) revealSoon(); }, [kbOpen, vp?.height]);
+  useEffect(() => { if (kbOpen) revealSoon(); }, [kbOpen, vp.height]);
 
   // Portal to <body> so the drawer escapes any ancestor positioning
   // context (.ww-app's flex/overflow:hidden was clipping fixed children
@@ -433,7 +407,7 @@ export function ConfirmDialog({ msg, title, destructive, okLabel, resolve }) {
   );
 }
 
-export function Toast({ toast }) { return <div className="ww-toast" key={toast.id}>{toast.msg}</div>; }
+export function Toast({ toast }) { return <div className="ww-toast" role="status" key={toast.id} style={{ animationDuration: `${toast.ms}ms` }}>{toast.msg}</div>; }
 
 // Photo over the whole screen; tap anywhere to close.
 export function PhotoViewer({ src, onClose }) {

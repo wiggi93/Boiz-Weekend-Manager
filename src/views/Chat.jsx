@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Camera, ChevronLeft, Send } from 'lucide-react';
 import { messagePhotoUrl } from '../api.js';
 import { chatKeyOf, REACTIONS } from '../lib/chat.js';
+import { useVisualViewport } from '../lib/viewport.js';
 import { sameDay, msgTime } from '../lib/format.js';
 import { PageHeader, PhotoViewer, prefersReducedMotion, useSwipeBack } from '../ui.jsx';
 
@@ -26,29 +27,6 @@ function Linkified({ text }) {
   return parts.map((p, i) => /^https?:\/\//.test(p)
     ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a>
     : <Fragment key={i}>{p}</Fragment>);
-}
-
-// The area the user can actually see (keyboard and iOS page-shift included).
-function useVisualViewport() {
-  const [vp, setVp] = useState(() => ({ top: 0, height: window.innerHeight, kb: 0 }));
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return;
-    let raf = 0;
-    const apply = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => setVp({
-        top: Math.round(vv.offsetTop),
-        height: Math.round(vv.height),
-        kb: Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)),
-      }));
-    };
-    apply();
-    vv.addEventListener('resize', apply);
-    vv.addEventListener('scroll', apply);
-    return () => { cancelAnimationFrame(raf); vv.removeEventListener('resize', apply); vv.removeEventListener('scroll', apply); };
-  }, []);
-  return vp;
 }
 
 const nameOr = (u, fallback = 'Jemand') => u?.displayName || fallback;
@@ -181,7 +159,7 @@ function ChatThread({ me, byId, partner, group, title, subtitle, avatar, message
     getLayers: () => ({ top: screenRef.current }),
     onCommit: onBack,
   });
-  const kbOpen = vp.kb > 20;
+  const { kbOpen } = vp;
   const [text, setText] = useState('');
   const [selected, setSelected] = useState(null);
   const listRef = useRef(null);
