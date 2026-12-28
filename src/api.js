@@ -867,6 +867,37 @@ export async function castVote(pollId, { optionId, text }) {
   }
 }
 
+// ---- Party games (one row per event and game, see party_lib.js) ----
+// → { [kind]: row }
+export async function getPartyGames(eventId) {
+  const rows = await pb.collection('party_games').getFullList({ filter: pb.filter('event = {:e}', { e: eventId }), requestKey: null });
+  return Object.fromEntries(rows.map(r => [r.kind, r]));
+}
+
+export async function partyAction(eventId, kind, action, args = {}) {
+  const res = await fetch(`${PB_URL}/api/party/action`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify({ ...args, eventId, kind, action }),
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = text; try { msg = JSON.parse(text).message || text; } catch (_) {}
+    throw new Error(String(msg).slice(0, 200));
+  }
+  return res.json();
+}
+
+// What only I may see for this key (number, word, vote …).
+export async function getMyPartySecret(key) {
+  if (!key) return null;
+  try {
+    return (await pb.collection('party_secrets').getFirstListItem(pb.filter('key = {:k}', { k: key }), { requestKey: null })).data;
+  } catch {
+    return null;
+  }
+}
+
 // ---- Realtime ----
 // onChange receives (collection, event) so the consumer can dispatch
 // incremental updates instead of refetching everything.
@@ -887,6 +918,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('gg_games').subscribe('*', wrap('gg_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('sw_games').subscribe('*', wrap('sw_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('wz_games').subscribe('*', wrap('wz_games', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('party_games').subscribe('*', wrap('party_games', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('schedule').subscribe('*', wrap('schedule', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('polls').subscribe('*', wrap('polls', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),

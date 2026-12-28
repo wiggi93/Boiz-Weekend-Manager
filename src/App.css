@@ -3257,3 +3257,31 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jp-cell small { font-size: 10px; color: var(--muted); }
 .jp-cell button { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 9px; border: 0; background: rgba(0,0,0,.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .jp-editor .ww-big-cta:disabled { opacity: .4; box-shadow: none; }
+
+/* ============ Party games: Boizometer ============ */
+.sk-scale { display: flex; flex-direction: column; gap: 6px; }
+.sk-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; padding: 5px 0; }
+.sk-row button {
+  height: 52px; padding: 0; border: none; border-radius: 8px; background: var(--sk); color: #fff;
+  font: inherit; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45); transition: transform 0.12s, opacity 0.12s; touch-action: manipulation;
+}
+.sk-row button:not(:disabled) { cursor: pointer; }
+.sk-row button.dim { opacity: 0.38; }
+.sk-row button.aim, .sk-row button.target { opacity: 1; transform: scaleY(1.16); }
+.sk-row button.aim { box-shadow: 0 0 0 3px #fff; }
+.sk-row button.target { outline: 3px solid var(--amber); outline-offset: 2px; }
+.sk-poles { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.sk-poles span { max-width: 48%; }
+.sk-poles span:last-child { text-align: right; }
+.sk-poles b { color: var(--muted); }
+.sk-secret { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-radius: 14px; background: #fff; color: #374151; font-size: 14px; font-weight: 700; }
+.sk-secret b { font-size: 40px; font-weight: 900; line-height: 1; color: #111827; font-variant-numeric: tabular-nums; }
+.sk-clue { padding: 14px; border-radius: 14px; background: #fff; color: #111827; font-size: 20px; font-weight: 800; line-height: 1.2; text-align: center; word-break: break-word; }
+.sk-own { display: flex; flex-direction: column; gap: 8px; }
+.sk-own > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sk-own .ww-input { margin: 0; min-width: 0; }
+.sk-result { display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; font-size: 13px; color: var(--muted); }
+.sk-result b { font-size: 20px; color: var(--text); }
+.sk-result.p3 b { color: var(--green); }
+.sk-result.p0 b { color: var(--red); }

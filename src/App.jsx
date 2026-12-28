@@ -26,6 +26,7 @@ import {
   getSchnelleFragen, updateSchnelleFragen, ensureSchnelleFragen,
   getGgGames, ggAction, getMyGgAnswer, saveGgAnswer,
   getSwGames, swAction, getMySwSecret,
+  getPartyGames, partyAction, getMyPartySecret,
   getWzGames, wzAction, getMyWzCard, getWzStrokes, addWzStroke, subscribeWzStrokes,
   getSchedule, updateSchedule, ensureSchedule,
   listPolls, createPoll, updatePoll, deletePoll, listPollVotes, castVote,
@@ -230,12 +231,13 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
   return total;
 };
 
-const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz) =>
+const computeTotalPoints = (userId, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz, party) =>
   computeCompetitionPoints(userId, competitions, matches)
   + computeJeopardyPoints(userId, jeopardy)
   + ggPointsBreakdown(userId, gg).reduce((n, x) => n + x.pts, 0)
   + swPointsBreakdown(userId, sw).reduce((n, x) => n + x.pts, 0)
   + wzPointsBreakdown(userId, wz).reduce((n, x) => n + x.pts, 0)
+  + partyPoints(userId, party)
   + computeChallengePoints(userId, challenges, challengeEntries)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
@@ -281,6 +283,7 @@ export default function App() {
   const [schnelleFragen, setSchnelleFragen] = useState(null);
   const [ggGames, setGgGames] = useState(null); // "Gleich gedacht" row (written only by hooks)
   const [swGames, setSwGames] = useState(null); // "Stichwort" row (written only by hooks)
+  const [party, setParty] = useState({}); // party games by kind, { skala: row, … } (written only by hooks)
   const [wzGames, setWzGames] = useState(null); // "Wortzirkus" row (written only by hooks)
   const schnelleFragenRef = useRef(null);
   useEffect(() => { schnelleFragenRef.current = schnelleFragen; }, [schnelleFragen]);
@@ -484,6 +487,7 @@ export default function App() {
       if (snap.event) { eventRef.current = snap.event; setCurrentEvent(snap.event); }
       setEventMembers(snap.members || []); setStatsMap(snap.stats || {});
       setJeopardy(snap.jeopardy || null); setKitty(snap.kitty || null); setSchnelleFragen(snap.schnelleFragen || null); setGgGames(snap.ggGames || null); setSwGames(snap.swGames || null); setWzGames(snap.wzGames || null);
+      setParty(Object.fromEntries((snap.party || []).map(r => [r.kind, r])));
       setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
       setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
       setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
@@ -507,7 +511,7 @@ export default function App() {
     // Sub-fetches: each tolerates its own failure, never resets the event.
     const safe = (p, fallback) => p.catch(() => fallback);
     try {
-      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr, swr, wzr] = await Promise.all([
+      const [members, stats, je, kt, sf, comps, mts, sc, pl, pv, ch, cvotes, cents, msgs, ggr, swr, wzr, pgr] = await Promise.all([
         safe(listEventMembers(currentEventId), []),
         safe(loadEventStats(currentEventId), {}),
         safe(getJeopardy(currentEventId), null),
@@ -525,11 +529,12 @@ export default function App() {
         safe(getGgGames(currentEventId), null),
         safe(getSwGames(currentEventId), null),
         safe(getWzGames(currentEventId), null),
+        safe(getPartyGames(currentEventId), {}),
       ]);
       setEventMembers(members); setStatsMap(stats);
       setJeopardy(je); setKitty(kt); setSchnelleFragen(sf); setCompetitions(comps); setMatches(mts);
       setSchedule(sc); setPolls(pl); setPollVotes(pv); setChallenges(ch); setChallengeVotes(cvotes); setChallengeEntries(cents);
-      setMessages(msgs); setGgGames(ggr); setSwGames(swr); setWzGames(wzr);
+      setMessages(msgs); setGgGames(ggr); setSwGames(swr); setWzGames(wzr); setParty(pgr);
     } catch (e) {
       console.warn('refreshCurrentEvent sub-fetch', e);
     }
@@ -627,6 +632,11 @@ export default function App() {
         kittyRef.current = next;
         return next;
       });
+      return;
+    }
+
+    if (collection === 'party_games') {
+      setParty(prev => ({ ...prev, [rec.kind]: ev.action === 'delete' ? undefined : rec }));
       return;
     }
 
@@ -846,6 +856,7 @@ export default function App() {
         const t = (gs[gs.length - 1]?.turns || []).slice(-1)[0];
         return t ? Math.max(ms(t.startedAt), ms(t.clue?.at), ms(t.endedAt)) : 0;
       })(),
+      ...Object.fromEntries(PARTY_KINDS.map(k => [k, ms(partyInfo(party[k]).game?.startedAt)])),
       wortzirkus: (() => {
         const gs = Array.isArray(wzGames?.games) ? wzGames.games : [];
         const g = gs[gs.length - 1];
@@ -861,7 +872,7 @@ export default function App() {
       kitty: ms(kitty?.updated),
       polls: newest(polls, 'created', x => x.createdBy === meId),
     };
-  }, [me?.id, competitions, matches, jeopardy, ggGames, swGames, wzGames, schedule, challenges, challengeEntries, kitty, polls]);
+  }, [me?.id, competitions, matches, jeopardy, ggGames, swGames, wzGames, party, schedule, challenges, challengeEntries, kitty, polls]);
   const moduleActivityRef = useRef(moduleActivity);
   useEffect(() => { moduleActivityRef.current = moduleActivity; }, [moduleActivity]);
 
@@ -1688,6 +1699,7 @@ export default function App() {
   };
 
   // Content of a pushed page (its title lives in the top bar).
+  const refreshParty = () => getPartyGames(currentEventId).then(setParty).catch(() => {});
   const renderPage = (p) => {
     if (p === 'challenges') return challengesBody;
     if (p === 'competitions') return (
@@ -1706,6 +1718,9 @@ export default function App() {
       />
     );
     if (p === 'schnelle_fragen') return <SchnelleFragenView state={schnelleFragen} onPatch={onSchnellePatch} />;
+    if (p === 'skala') return (
+      <SkalaView me={me} row={party.skala} members={eventMembers} admin={admin} event={currentEvent} toast={showToast} onRefresh={refreshParty} />
+    );
     if (p === 'wortzirkus') return (
       <WortzirkusView me={me} wz={wzGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getWzGames(currentEventId).then(r => { if (r) setWzGames(r); })} />
@@ -1718,7 +1733,7 @@ export default function App() {
       <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
     );
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1777,7 +1792,7 @@ export default function App() {
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} challenges={challenges}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges}
       />
     );
     if (t === 'challenges') return (
@@ -1800,7 +1815,7 @@ export default function App() {
     return (
       <StartView
         me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
-        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames}
+        competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party}
         challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
         kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
         onGo={openPage} onShowUserDetail={setDetailUserId}
@@ -1837,7 +1852,7 @@ export default function App() {
           stats={statsMap[detailUserId]}
           competitions={competitions} matches={matches}
           jeopardy={jeopardy}
-          gg={ggGames} sw={swGames} wz={wzGames}
+          gg={ggGames} sw={swGames} wz={wzGames} party={party}
           challenges={challenges}
           challengeEntries={challengeEntries}
           isMe={detailUserId === me.id}
@@ -2838,7 +2853,7 @@ function nextScheduleEntry(schedule) {
 // ============================================================
 
 function StartView({
-  me, event, members, statsMap, competitions, matches, jeopardy, gg, sw, wz,
+  me, event, members, statsMap, competitions, matches, jeopardy, gg, sw, wz, party,
   challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
   onGo, onShowUserDetail,
 }) {
@@ -2888,6 +2903,13 @@ function StartView({
         out.push({ key: 'jeo', icon: '🎤', tone: 'live', title: 'Jeopardy läuft', sub: `Runde ${rs.length} · tippen zum Mitspielen`, go: ['jeopardy'] });
       }
     }
+    if (modules.includes('skala')) {
+      const { game: g, turn: t, team } = partyInfo(party.skala);
+      const mine = !!team && team.members.includes(me.id);
+      if (t && t.performer === me.id && t.phase === 'clue') out.push({ key: 'skala', icon: '🌡️', tone: 'live', title: 'Boizometer: Du bist dran', sub: `${t.cat}: nenn ein Beispiel für deine Zahl`, go: ['skala'] });
+      else if (t && mine && t.phase === 'guess' && t.performer !== me.id) out.push({ key: 'skala', icon: '🌡️', tone: 'live', title: 'Boizometer: Dein Team rät', sub: t.clue ? `${t.cat}: „${t.clue}"` : t.cat, go: ['skala'] });
+      else if (g) out.push({ key: 'skala', icon: '🌡️', title: 'Boizometer läuft', sub: team ? `${team.name} · ${t.cat}` : 'Partie läuft', go: ['skala'] });
+    }
     if (modules.includes('wortzirkus')) {
       const { game: g, turn: t, team } = wzTurnInfo(wz);
       if (t && t.performer === me.id) out.push({ key: 'wz', icon: '🎪', tone: 'live', title: 'BoizTivity: Du bist dran', sub: `${WZ_MODE[t.mode]?.icon} ${WZ_MODE[t.mode]?.you}`, go: ['wortzirkus'] });
@@ -2928,7 +2950,7 @@ function StartView({
     if (owe > 0.005) out.push({ key: 'kitty', icon: '💸', title: `Du schuldest ${fmtEur(owe)}`, sub: 'Im Kassensturz siehst du, an wen', go: ['kitty'] });
     else if (get > 0.005) out.push({ key: 'kitty', icon: '💰', title: `Du bekommst ${fmtEur(get)}`, sub: 'Im Kassensturz siehst du, von wem', go: ['kitty'] });
     return out;
-  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, wz, polls, pollVotes, kitty, members, usersById]);
+  }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, wz, party, polls, pollVotes, kitty, members, usersById]);
 
   const next = nextScheduleEntry(schedule);
 
@@ -2971,7 +2993,7 @@ function StartView({
         </section>
       )}
 
-      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} sw={sw} wz={wz} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
+      <OverviewView me={me} members={members} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={gg} sw={sw} wz={wz} party={party} challenges={challenges} challengeEntries={challengeEntries} onShowUserDetail={onShowUserDetail} />
     </div>
   );
 }
@@ -2982,7 +3004,7 @@ function StartView({
 
 function GamesView({
   admin, modules, onOpen, onToggleModule, isUnread = () => false,
-  competitions, matches, jeopardy, gg, sw, wz, challenges = [],
+  competitions, matches, jeopardy, gg, sw, wz, party, challenges = [],
 }) {
   const [manageOpen, setManageOpen] = useState(false);
   // Challenges has its own tab, but it's switched on here like a game — so it
@@ -3006,6 +3028,12 @@ function GamesView({
       return rs.length ? `${rs.length} ${rs.length === 1 ? 'Runde' : 'Runden'} gespielt` : 'KI-Quiz mit euren Kategorien';
     }
     if (id === 'schnelle_fragen') return 'Fünf Antworten, eine Frage, keine Zeit';
+    if (id === 'skala') {
+      const { games: gs, game: g, turn: t, team } = partyInfo(party.skala);
+      if (g) return t && team ? `🔴 ${team.name} · ${t.cat}` : '🔴 Partie läuft';
+      const n = gs.filter(x => x.finishedAt).length;
+      return n ? `${n} ${n === 1 ? 'Partie' : 'Partien'} gespielt` : 'Wie geil ist das von 1 bis 10?';
+    }
     if (id === 'wortzirkus') {
       const { games: gs, game: g, turn: t, team } = wzTurnInfo(wz);
       if (g) return t && team ? `🔴 ${team.name} ist dran · ${WZ_MODE[t.mode]?.label}` : '🔴 Partie läuft';
@@ -3099,7 +3127,7 @@ const MORE_TITLES = {
   profile: 'Profil', settings: 'Event-Einstellungen',
 };
 const MORE_PAGES = Object.keys(MORE_TITLES);
-const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht', 'stichwort', 'wortzirkus'];
+const GAME_PAGES = ['competitions', 'jeopardy', 'schnelle_fragen', 'gleich_gedacht', 'stichwort', 'wortzirkus', 'skala'];
 const TAB_TITLES = { start: 'Start', games: 'Spiele', challenges: 'Challenges', chat: 'Chat', more: 'Mehr' };
 const NAV_INIT = { tab: 'start', stacks: { start: [], games: [], challenges: [], chat: [], more: [] } };
 
@@ -3671,16 +3699,16 @@ function TeamSplitView({ event, members, admin, onSaveEvent }) {
 // Overview (leaderboard / standings)
 // ============================================================
 
-function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, onShowUserDetail }) {
+function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, onShowUserDetail }) {
   const leaderboard = useMemo(() => members
     .map(m => {
       const u = m.expand?.user; if (!u) return null;
       const s = statsMap[u.id] || {};
-      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz) };
+      return { ...u, points: computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz, party) };
     })
     .filter(Boolean)
     .sort((a, b) => b.points - a.points),
-    [members, statsMap, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries]);
+    [members, statsMap, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries]);
 
   const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
   const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
@@ -7399,7 +7427,7 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
@@ -7411,7 +7439,7 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, g
         {members.map(m => {
           const u = m.expand?.user; if (!u) return null;
           const s = statsMap[u.id] || {};
-          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz);
+          const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz, party);
           // Event-specific wishes live on the membership row.
           const food = m.foodWishes || '';
           const drink = m.drinkWishes || '';
@@ -8897,10 +8925,311 @@ function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh }) {
 }
 
 // ============================================================
+// Party games — shared frame. One party_games row per event and game, all
+// writes via /api/party/action (hooks, see party_lib.js); what only one
+// person may know comes from party_secrets.
+// ============================================================
+
+const PARTY_KINDS = ['skala'];
+
+function partyInfo(row) {
+  const games = Array.isArray(row?.games) ? row.games : [];
+  const g = games[games.length - 1];
+  const game = g && !g.finishedAt ? g : null;
+  const turn = game?.turns?.[game.turns.length - 1] || null;
+  const team = turn ? (game.teams || []).find(t => t.id === turn.team) || null : null;
+  return { games, game, turn, team };
+}
+
+// Leaderboard points per finished Partie: place of the team (or of the
+// player in games without teams) → pointsPerPosition.
+function partyPointsBreakdown(userId, row) {
+  const pts = Array.isArray(row?.pointsPerPosition) ? row.pointsPerPosition : [5, 3, 2, 1];
+  const out = [];
+  (Array.isArray(row?.games) ? row.games : []).forEach((g, gi) => {
+    if (!g?.finishedAt || !g.result?.places) return;
+    const id = g.teams ? g.teams.find(t => (t.members || []).includes(userId))?.id : userId;
+    const place = id && g.result.places[id];
+    if (place) out.push({ gameNo: gi + 1, place, score: (g.scores || {})[id] || 0, pts: Number(pts[place - 1]) || 0 });
+  });
+  return out;
+}
+const partyPoints = (userId, party) =>
+  PARTY_KINDS.reduce((sum, k) => sum + partyPointsBreakdown(userId, party?.[k]).reduce((n, x) => n + x.pts, 0), 0);
+
+function usePartyAct(eventId, kind, toast, onRefresh) {
+  const [busy, setBusy] = useState(false);
+  const act = async (action, args = {}, okMsg) => {
+    setBusy(true);
+    try {
+      await partyAction(eventId, kind, action, args);
+      if (okMsg) toast(okMsg);
+      await onRefresh?.();
+      return true;
+    } catch (e) {
+      toast(`⚠️ ${e.message || 'Fehler'}`);
+      onRefresh?.();
+      return false;
+    } finally { setBusy(false); }
+  };
+  return [act, busy];
+}
+
+// My secret for a turn / round; `ver` changes → fetched again.
+function usePartySecret(key, ver = '') {
+  const [state, setState] = useState({ key: '', data: null });
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    getMyPartySecret(key).then(data => { if (alive) setState({ key, data }); });
+    return () => { alive = false; };
+  }, [key, ver]);
+  return key && state.key === key ? state.data : null;
+}
+
+const usersMap = (members) => Object.fromEntries(members.filter(m => m.expand?.user).map(m => [m.expand.user.id, m.expand.user]));
+
+// Final standing of one Partie (teams, or single players without teams).
+function PartyResultCard({ g, no, usersById, admin, act, title }) {
+  const entries = g.teams
+    ? g.teams.map((t, i) => ({ id: t.id, name: t.name, sub: t.members.map(u => usersById[u]?.emoji || '🍺').join(''), color: ENTRANT_PALETTE[i % ENTRANT_PALETTE.length] }))
+    : (g.players || []).map(u => ({ id: u, name: usersById[u]?.displayName || '?', sub: usersById[u]?.emoji || '🍺' }));
+  const score = (id) => (g.scores || {})[id] || 0;
+  const ranked = entries.slice().sort((a, b) => score(b.id) - score(a.id));
+  const firsts = g.result?.places ? entries.filter(e => g.result.places[e.id] === 1) : [];
+  const n = (g.turns || g.rounds || []).length;
+  return (
+    <div className="gg-card">
+      <div className="gg-card-head">
+        <b>{title || `Partie ${no}`}</b>
+        <span>{n} {n === 1 ? 'Runde' : 'Runden'}</span>
+        {admin && <button className="gg-link danger" onClick={() => { if (confirm(`Partie ${no} löschen? Die Punkte daraus verschwinden.`)) act('deleteGame', { gameId: g.id }, 'Partie gelöscht'); }}>Löschen</button>}
+      </div>
+      {firsts.length === 1 && <div className="gg-hint" style={{ color: 'var(--text)' }}>🏆 {firsts[0].name} gewinnt</div>}
+      {ranked.map(e => (
+        <div key={e.id} className="gg-score-row">
+          <span className="gg-place">{g.result?.places ? `${g.result.places[e.id]}.` : ''}</span>
+          <span className="gg-team-name" style={{ color: e.color }}>{e.name}</span>
+          <span className="gg-emojis">{e.sub}</span>
+          <b>{score(e.id)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Setup page around a game: the just finished Partie on top, rules, the
+// host's setup, older Partien, leaderboard points.
+function PartyLobby({ row, kind, usersById, admin, act, rules, children }) {
+  const mod = moduleById(kind);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { games } = partyInfo(row);
+  const finished = games.filter(g => g.finishedAt);
+  const last = finished[finished.length - 1];
+  const fresh = last && Date.now() - Date.parse(last.finishedAt) < 3600e3 ? last : null;
+  const older = finished.filter(g => g !== fresh).reverse();
+  return (
+    <div className="gg">
+      {fresh && <PartyResultCard g={fresh} no={games.indexOf(fresh) + 1} title="Endstand" usersById={usersById} admin={admin} act={act} />}
+      <div className="gg-rules"><b>So geht's</b><span>{rules}</span></div>
+      {admin ? children : (
+        <div className="ab-empty"><div className="ab-empty-emoji">{mod.icon}</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
+      )}
+      {older.length > 0 && <div className="gg-section">Gespielte Partien</div>}
+      {older.map(g => <PartyResultCard key={g.id} g={g} no={games.indexOf(g) + 1} usersById={usersById} admin={admin} act={act} />)}
+      {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+      {settingsOpen && <GgPointsSettings title={`${mod.name} · Punkte`} gg={row} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
+    </div>
+  );
+}
+
+// ============================================================
+// Boizometer (internally `skala`) — category with a scale from 1 to 10, one
+// player knows the number and names a fitting example, the team guesses it.
+// ============================================================
+
+const SK_SWAPS = 3; // see skala_lib.js
+
+// The scale. `target` = the secret / revealed number, `aim` = the team's pick.
+function SkScale({ lo, hi, target, aim, onPick }) {
+  return (
+    <div className="sk-scale" data-noswipe>
+      <div className="sk-row">
+        {Array.from({ length: 10 }, (_, i) => i + 1).map(n => (
+          <button key={n} type="button" disabled={!onPick} aria-label={`${n}`} aria-pressed={aim === n}
+            className={`${target === n ? 'target' : ''} ${aim === n ? 'aim' : ''} ${target || aim ? 'dim' : ''}`}
+            style={{ '--sk': `hsl(${(n - 1) * 14}, 78%, 46%)` }} onClick={() => onPick?.(n)}>{n}</button>
+        ))}
+      </div>
+      <div className="sk-poles"><span><b>1</b> {lo}</span><span>{hi} <b>10</b></span></div>
+    </div>
+  );
+}
+
+function SkalaView({ me, row, members, admin, event, toast, onRefresh }) {
+  const usersById = useMemo(() => usersMap(members), [members]);
+  const nm = (id) => usersById[id]?.displayName || '?';
+  const em = (id) => usersById[id]?.emoji || '🍺';
+  const { games, game, turn, team } = partyInfo(row);
+  const [act, busy] = usePartyAct(event.id, 'skala', toast, onRefresh);
+
+  const iPerform = !!turn && turn.performer === me.id;
+  const iGuess = !!team && !iPerform && team.members.includes(me.id);
+  const secret = usePartySecret(iPerform && turn.phase !== 'show' ? turn.id : '');
+
+  const [rounds, setRounds] = useState(5);
+  const [clue, setClue] = useState('');
+  const [own, setOwn] = useState(null); // { cat, lo, hi } while writing an own category
+  const [showTurns, setShowTurns] = useState(false);
+
+  // The pick is shared live with the team: shown at once, sent debounced.
+  const [myAim, setMyAim] = useState(null);
+  const aimTimer = useRef(null);
+  useEffect(() => { setMyAim(null); setClue(''); setOwn(null); clearTimeout(aimTimer.current); }, [turn?.id]);
+  useEffect(() => { if (turn?.aimBy && turn.aimBy !== me.id) setMyAim(null); }, [turn?.aim, turn?.aimBy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => clearTimeout(aimTimer.current), []);
+  const aim = myAim ?? turn?.aim ?? null;
+  const pick = (n) => {
+    setMyAim(n);
+    clearTimeout(aimTimer.current);
+    aimTimer.current = setTimeout(() => { partyAction(event.id, 'skala', 'aim', { turnId: turn.id, n }).catch(() => {}); }, 250);
+  };
+  const lock = () => { clearTimeout(aimTimer.current); act('lock', { turnId: turn.id, n: aim }); };
+
+  if (!game) {
+    return (
+      <PartyLobby row={row} kind="skala" usersById={usersById} admin={admin} act={act}
+        rules={<>Jede Runde gibt's eine Kategorie mit einer Skala von 1 bis 10, z. B. <b>Todesursache: 1 = scheiße, 10 = geil</b>. Einer aus dem Team sieht eine geheime Zahl und nennt ein Beispiel, das genau dazu passt (bei einer 8 vielleicht „Herzinfarkt beim Sex"). Der Rest vom Team einigt sich auf eine Zahl. <b>Genau getroffen: 3 Punkte, 1 daneben: 2, 2 daneben: 1.</b></>}>
+        <div className="gg-card">
+          <div className="gg-card-head"><b>Runden pro Team</b></div>
+          <div className="gg-team-btns">
+            {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${rounds === n ? 'green' : ''}`} onClick={() => setRounds(n)}>{n || 'offen'}</button>)}
+          </div>
+        </div>
+        <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={games[games.length - 1]} busy={busy}
+          soloHint="Zusammen: Ihr spielt als ein Team und sammelt gemeinsam Punkte, geht auch zu zweit. Gibt keine Leaderboard-Punkte."
+          onStart={(teams) => act('startGame', { teams, rounds }, 'Partie gestartet 🌡️')} />
+      </PartyLobby>
+    );
+  }
+
+  const coop = game.teams.length === 1;
+  const color = (id) => ENTRANT_PALETTE[Math.max(0, game.teams.findIndex(t => t.id === id)) % ENTRANT_PALETTE.length];
+  const playing = admin || game.teams.some(t => t.members.includes(me.id));
+  const ended = game.turns.filter(t => t.endedAt);
+  const lastOne = !!game.rounds && game.turns.length >= game.rounds * game.teams.length;
+  const diff = turn.phase === 'show' ? Math.abs(turn.aim - turn.value) : 0;
+  const roundNo = Math.ceil(game.turns.length / game.teams.length);
+  const guessers = team.members.filter(u => u !== turn.performer);
+
+  return (
+    <div className="gg">
+      <div className="gg-scoreboard">
+        {game.teams.map(t => (
+          <div key={t.id} className={`gg-sb-team ${turn.team === t.id ? 'sw-active' : ''}`} style={{ borderColor: color(t.id) }}>
+            <span className="gg-sb-name" style={{ color: color(t.id) }}>{coop ? '👥 Zusammen' : `${t.name}${turn.team === t.id ? ' · dran' : ''}`}</span>
+            <span className="gg-sb-pts">{game.scores[t.id] || 0}<small> Punkte</small></span>
+            <span className="gg-emojis">{t.members.map(em).join('')}</span>
+          </div>
+        ))}
+      </div>
+
+      <div className="gg-card gg-live">
+        <div className="gg-round-no">Runde {roundNo}{game.rounds ? `/${game.rounds}` : ''} · {coop ? '' : `${team.name} · `}{em(turn.performer)} {nm(turn.performer)}</div>
+        <div className="gg-category">{turn.cat}</div>
+
+        {turn.phase === 'clue' && (iPerform ? (
+          <>
+            <div className="sk-secret"><span>Deine geheime Zahl</span><b>{secret?.n ?? '…'}</b></div>
+            <SkScale lo={turn.lo} hi={turn.hi} target={secret?.n} />
+            <div className="gg-hint">Nenn etwas, das genau diese Zahl trifft. Zahlen und die Wörter an den Enden sind tabu.</div>
+            <input className="ww-input" value={clue} maxLength={120} placeholder="Beispiel eintippen (oder nur laut sagen)" onChange={e => setClue(e.target.value)} />
+            <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || !secret} onClick={() => act('clue', { turnId: turn.id, text: clue })}>
+              <span>{clue.trim() ? 'Abschicken, Team rät' : 'Laut gesagt, Team rät'}</span>
+            </button>
+            {own ? (
+              <div className="sk-own">
+                <input className="ww-input" value={own.cat} maxLength={60} placeholder="Kategorie, z. B. Todesursache" onChange={e => setOwn({ ...own, cat: e.target.value })} />
+                <div>
+                  <input className="ww-input" value={own.lo} maxLength={30} placeholder="1 = …" onChange={e => setOwn({ ...own, lo: e.target.value })} />
+                  <input className="ww-input" value={own.hi} maxLength={30} placeholder="10 = …" onChange={e => setOwn({ ...own, hi: e.target.value })} />
+                </div>
+                <div>
+                  <button className="ww-mini-btn" onClick={() => setOwn(null)}>Abbrechen</button>
+                  <button className="ww-mini-btn green" disabled={busy || !own.cat.trim() || !own.lo.trim() || !own.hi.trim()}
+                    onClick={() => act('cat', { turnId: turn.id, ...own }).then(ok => ok && setOwn(null))}>Übernehmen</button>
+                </div>
+              </div>
+            ) : (
+              <div className="wz-relvl">
+                <button className="gg-link" disabled={busy || turn.swaps >= SK_SWAPS} onClick={() => act('cat', { turnId: turn.id })}>🎲 Andere Kategorie ({SK_SWAPS - turn.swaps})</button>
+                <button className="gg-link" onClick={() => setOwn({ cat: '', lo: '', hi: '' })}>✏️ Eigene</button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <SkScale lo={turn.lo} hi={turn.hi} />
+            <div className="gg-wait"><span className="ww-spinner" /> {nm(turn.performer)} überlegt sich ein Beispiel …</div>
+          </>
+        ))}
+
+        {turn.phase === 'guess' && (
+          <>
+            {turn.clue ? <div className="sk-clue">„{turn.clue}"</div> : <div className="gg-hint">{nm(turn.performer)} hat das Beispiel laut gesagt.</div>}
+            <SkScale lo={turn.lo} hi={turn.hi} aim={aim} target={iPerform ? secret?.n : null} onPick={iGuess ? pick : null} />
+            {iGuess ? (
+              <>
+                <div className="gg-hint">{guessers.length > 1 ? 'Einigt euch auf eine Zahl. Alle aus dem Team sehen live, was ausgewählt ist, einer loggt ein.' : 'Welche Zahl war gemeint?'}</div>
+                <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || !aim} onClick={lock}><span>{aim ? `${aim} einloggen` : 'Zahl antippen'}</span></button>
+              </>
+            ) : (
+              <div className="gg-wait"><span className="ww-spinner" /> {iPerform ? `${guessers.length === 1 ? nm(guessers[0]) : 'Dein Team'} rät. Pokerface!` : `${team.name} rät …`}</div>
+            )}
+          </>
+        )}
+
+        {turn.phase === 'show' && (
+          <>
+            {turn.clue && <div className="sk-clue">„{turn.clue}"</div>}
+            <SkScale lo={turn.lo} hi={turn.hi} aim={turn.aim} target={turn.value} />
+            <div className={`sk-result p${turn.pts}`}>
+              <b>{diff === 0 ? '🎯 Volltreffer!' : diff <= 2 ? `Knapp, ${diff} daneben` : `${diff} daneben`}</b>
+              <span>Gesucht: {turn.value} · getippt: {turn.aim} · +{turn.pts}</span>
+            </div>
+            {playing && <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy} onClick={() => act('next', { turnId: turn.id }, lastOne ? 'Partie beendet 🏁' : undefined)}><span>{lastOne ? 'Zum Endstand' : 'Nächste Runde'}</span></button>}
+          </>
+        )}
+      </div>
+
+      {admin && (
+        <div className="gg-host-row">
+          {turn.phase !== 'show' && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen? Der Nächste aus dem Team ist dran.')) act('skip', { turnId: turn.id }, 'Zug übersprungen'); }}>Zug überspringen</button>}
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+        </div>
+      )}
+
+      {ended.length > 0 && (
+        <>
+          <button className="gg-section sw-toggle" onClick={() => setShowTurns(v => !v)}>Bisherige Runden ({ended.length}) {showTurns ? '▴' : '▾'}</button>
+          {showTurns && ended.slice().reverse().map(t => (
+            <div key={t.id} className="gg-past sw-past">
+              <span className="gg-past-no" style={{ color: color(t.team) }}>{t.value}</span>
+              <span className="gg-past-cat">{t.clue ? `„${t.clue}"` : t.cat}<small>{nm(t.performer)} · {t.clue ? `${t.cat} · ` : ''}getippt: {t.aim}</small></span>
+              <span className="gg-past-pts">+{t.pts}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
 // User detail drawer (point breakdown)
 // ============================================================
 
-function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, wz, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
+function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
   const evFood = membership?.foodWishes || '';
   const evDrink = membership?.drinkWishes || '';
@@ -8950,9 +9279,10 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
   const swPts = swBreakdown.reduce((n, x) => n + x.pts, 0);
   const wzBreakdown = wzPointsBreakdown(user.id, wz);
   const wzPts = wzBreakdown.reduce((n, x) => n + x.pts, 0);
+  const partyRows = PARTY_KINDS.map(k => [k, partyPointsBreakdown(user.id, party?.[k])]).filter(x => x[1].length);
   const bonus = Number(stats?.bonus) || 0;
 
-  const total = compPts + jeopardyPts + ggPts + swPts + wzPts + challengePts + bonus;
+  const total = compPts + jeopardyPts + ggPts + swPts + wzPts + partyPoints(user.id, party) + challengePts + bonus;
   const adjustBonus = (delta) => onSetBonus?.(stats?.id, user.id, bonus + delta);
 
   return (
@@ -9014,6 +9344,15 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
           </div>
         )}
 
+        {partyRows.map(([kind, list]) => (
+          <div key={kind} className="ww-detail-section">
+            <div className="ww-detail-section-head">{moduleById(kind).icon} {moduleById(kind).name.toUpperCase()}</div>
+            {list.map(x => (
+              <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.place === 1 ? ' 🏆' : ''} (${x.score} Spielpunkte)`} pts={x.pts} />
+            ))}
+            <DetailRow label="Summe" pts={list.reduce((n, x) => n + x.pts, 0)} bold />
+          </div>
+        ))}
         {wzBreakdown.length > 0 && (
           <div className="ww-detail-section">
             <div className="ww-detail-section-head">🎪 BOIZTIVITY</div>
