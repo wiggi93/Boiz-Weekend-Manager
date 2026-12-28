@@ -3,7 +3,7 @@ import { Bell, CalendarDays, Check, Crown, KeyRound, MessageCircle, Pause, Play,
 import { isSiteAdmin, isHost } from '../api.js';
 import { formatEventDates, greeting, localISODay } from '../lib/format.js';
 import { CreateEventForm, JoinForm, NavStack, TabBar } from '../shell.jsx';
-import { ModuleSettingsDrawer, PageHeader } from '../ui.jsx';
+import { MirrorBall, ModuleSettingsDrawer, PageHeader } from '../ui.jsx';
 import { ChatView } from './Chat.jsx';
 import { FriendsView } from './Friends.jsx';
 import { ProfileView } from './Profile.jsx';
@@ -69,7 +69,7 @@ export function Lobby({
   return (
     <>
       <header className="ab-top">
-        <span className="lb-brand">Boiz</span>
+        <span className="lb-brand"><MirrorBall size={28} still /> Boiz</span>
         <div className="ab-top-right">
           <button className="ab-iconbtn" onClick={onOpenNotifs} aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
             <Bell size={21} />
@@ -101,6 +101,7 @@ function EventList({ me, memberships, invites, onPick, onAcceptInvite, onDecline
   ].filter(g => g[1].length);
   return (
     <div className="ab-page">
+      <MirrorBall size={70} hang />
       <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} />
       <PushHint />
       {invites.length > 0 && (

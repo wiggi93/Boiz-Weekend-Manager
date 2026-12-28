@@ -18,7 +18,7 @@ export function JoinForm({ onSubmit }) {
   };
   return (
     <div>
-      <label className="ww-label"><KeyRound size={12} /> EVENT-CODE</label>
+      <label className="ww-label"><KeyRound size={12} /> Code vom Host</label>
       <input
         className="ww-input ww-code-input"
         value={code}
@@ -68,10 +68,10 @@ export function CreateEventForm({ onSubmit }) {
   };
   return (
     <div>
-      <label className="ww-label">EVENT-NAME</label>
+      <label className="ww-label">Name</label>
       <input className="ww-input" value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="z.B. Boiz Sommer-Wochenende" />
       <div className="ww-daterange-head">
-        <label className="ww-label" style={{ margin: 0 }}>ZEITRAUM</label>
+        <label className="ww-label" style={{ margin: 0 }}>Wann?</label>
         <button
           type="button"
           className={`ww-chip-toggle ${openEnded ? 'on' : ''}`}
@@ -98,7 +98,7 @@ export function CreateEventForm({ onSubmit }) {
           </div>
         </div>
       )}
-      <label className="ww-label">SPIELE</label>
+      <label className="ww-label">Spiele</label>
       <div className="ww-modules">
         {GAME_MODULES.map(m => (
           <button key={m.id}
@@ -106,7 +106,7 @@ export function CreateEventForm({ onSubmit }) {
             onClick={() => m.available && toggle(m.id)} disabled={!m.available}>
             <div className="ww-mod-icon">{m.icon}</div>
             <div className="ww-mod-name">{m.name}</div>
-            {!m.available && <div className="ww-mod-soon">SOON</div>}
+            {!m.available && <div className="ww-mod-soon">bald</div>}
           </button>
         ))}
       </div>

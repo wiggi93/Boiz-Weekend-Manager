@@ -3,7 +3,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { ggAction, getMyGgAnswer, saveGgAnswer } from '../api.js';
 import { ggNorm, ggTeamRoundScore, ggGameTotals, ggPlaceOf, ggGroups } from '../lib/points.js';
 import { GgTeamSetup, GgPointsSettings } from '../teams.jsx';
-import { ENTRANT_PALETTE } from '../ui.jsx';
+import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 
 // ============================================================
 // Gleich gedacht — team word association. Everybody writes one word for a
@@ -106,10 +106,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
   if (!game) {
     return (
       <div className="gg">
-        <div className="gg-rules">
-          <b>So geht's</b>
-          <span>Alle bekommen dieselbe Kategorie und schreiben geheim einen Begriff auf. Jedes Team bekommt so viele Punkte, wie Leute aus dem Team <i>dasselbe</i> geschrieben haben. Bei „Obst" mit Apfel, Apfel, Banane gibt's 2 Punkte, ganz allein zählt nichts.</span>
-        </div>
+        <GameRules id="gg">Alle bekommen dieselbe Kategorie und schreiben geheim einen Begriff auf. Jedes Team bekommt so viele Punkte, wie Leute aus dem Team <i>dasselbe</i> geschrieben haben. Bei „Obst" mit Apfel, Apfel, Banane gibt's 2 Punkte, ganz allein zählt nichts.</GameRules>
         {admin ? (
           <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}
             onStart={(teams) => act('startGame', { teams }, 'Partie gestartet 🧠')} />

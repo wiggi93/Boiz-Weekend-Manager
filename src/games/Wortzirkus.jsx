@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { getWzStrokes, addWzStroke, subscribeWzStrokes, wzAction, getMyWzCard } from '../api.js';
 import { WZ_MODE, wzPts, wzTurnInfo } from '../lib/points.js';
 import { GgTeamSetup, GgPointsSettings } from '../teams.jsx';
-import { ENTRANT_PALETTE } from '../ui.jsx';
+import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 
 const WZ_LVL = { 1: 'Leicht', 2: 'Mittel', 3: 'Schwer' };
 
@@ -304,10 +304,7 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
   if (!game) {
     return (
       <div className="gg">
-        <div className="gg-rules">
-          <b>So geht's</b>
-          <span>Reihum ist einer dran und bringt seinem Team in der Zeit so viele Begriffe wie möglich rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: jeder erratene Begriff bringt 1, 2 oder 3 Punkte. Zu schwer? 3× pro Zug darf er überspringen, das kostet nichts. Wer zuerst das Ziel erreicht, gewinnt.</span>
-        </div>
+        <GameRules id="wz">Reihum ist einer dran und bringt seinem Team in der Zeit so viele Begriffe wie möglich rüber: <b>🗣️ erklären</b> (ohne die 5 Tabuwörter), <b>✏️ zeichnen</b> (alle sehen live auf ihren Handys mit) oder <b>🎭 vormachen</b>. Vorher wählt er die Schwierigkeit: jeder erratene Begriff bringt 1, 2 oder 3 Punkte. Zu schwer? 3× pro Zug darf er überspringen, das kostet nichts. Wer zuerst das Ziel erreicht, gewinnt.</GameRules>
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy}

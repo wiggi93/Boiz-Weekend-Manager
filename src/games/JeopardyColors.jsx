@@ -250,7 +250,7 @@ function JeoPicEditor({ eventId, file, onDone, onClose }) {
           <button type="button" className="gg-link" disabled={!share} onClick={() => setTest(test ? null : hsbToHex(Math.floor(Math.random() * 360), 80, 85))}>{test ? 'Testfarbe aus' : '🎲 Testfarbe'}</button>
           <span className="jp-target">{hex ? <><i style={{ background: `#${hex}` }} /> gesucht</> : null}</span>
         </div>
-        <label className="ww-label" style={{ margin: 0 }}>WAS IST ZU SEHEN?</label>
+        <label className="ww-label" style={{ margin: 0 }}>Was ist zu sehen?</label>
         <input className="ww-input" value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="z. B. Unser alter Bulli" />
         {(err || problem) && <div className="gg-hint" style={{ textAlign: 'center' }}>{err ? <span className="gg-setup-problem">⚠️ {err}</span> : problem}</div>}
         <button className="ww-big-cta green" disabled={busy || !!problem} onClick={save}><Check size={20} /><span>{busy ? 'Speichere …' : 'In den Katalog'}</span></button>

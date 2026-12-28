@@ -91,10 +91,10 @@ function MyEventWishes({ membership, onSave, eventName }) {
       )}
       {open && (
         <div className="ww-mywishes-form">
-          <label className="ww-label"><Utensils size={12} /> ESSENSWÜNSCHE (DIESES EVENT)</label>
+          <label className="ww-label"><Utensils size={12} /> Essen</label>
           <textarea className="ww-textarea" rows={2} value={food} onChange={e => setFood(e.target.value)}
             placeholder="z.B. Spareribs, Grillkäse, viel Fleisch..." />
-          <label className="ww-label"><Beer size={12} /> GETRÄNKEWÜNSCHE (DIESES EVENT)</label>
+          <label className="ww-label"><Beer size={12} /> Getränke</label>
           <textarea className="ww-textarea" rows={2} value={drink} onChange={e => setDrink(e.target.value)}
             placeholder="z.B. Tannenzäpfle, Bourbon, Mate..." />
           <button className={`ww-big-cta ${dirty ? '' : 'disabled'}`} disabled={!dirty}

@@ -3,7 +3,7 @@ import { partyAction, getMyPartySecret } from '../api.js';
 import { moduleById } from '../modules.js';
 import { partyInfo } from '../lib/points.js';
 import { GgPointsSettings } from '../teams.jsx';
-import { ENTRANT_PALETTE } from '../ui.jsx';
+import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 
 export function usePartyAct(eventId, kind, toast, onRefresh) {
   const [busy, setBusy] = useState(false);
@@ -77,7 +77,7 @@ export function PartyLobby({ row, kind, usersById, admin, act, rules, children }
   return (
     <div className="gg">
       {fresh && <PartyResultCard g={fresh} no={games.indexOf(fresh) + 1} title="Endstand" usersById={usersById} admin={admin} act={act} />}
-      <div className="gg-rules"><b>So geht's</b><span>{rules}</span></div>
+      <GameRules id={kind}>{rules}</GameRules>
       {admin ? children : (
         <div className="ab-empty"><div className="ab-empty-emoji">{mod.icon}</div><h3>Gerade keine Partie</h3><p>Sobald der Host eine startet, geht's hier los.</p></div>
       )}

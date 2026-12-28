@@ -3,7 +3,7 @@ import { LogOut, Mail, Check, Lock, ArrowLeft, UserPlus } from 'lucide-react';
 import {
   requestVerification, logout, confirmPasswordReset, confirmVerification, requestPasswordReset,
 } from '../api.js';
-import { EMOJI_AVATARS, EmojiAvatarPicker } from '../ui.jsx';
+import { EMOJI_AVATARS, EmojiAvatarPicker, MirrorBall } from '../ui.jsx';
 
 // Combined onboarding gate: email confirmation AND admin approval shown side
 // by side, both required, both fulfillable in parallel. Polls the auth record
@@ -112,9 +112,9 @@ export function ResetPasswordScreen({ token, onDone }) {
         <div className="ww-pending-emoji">🔑</div>
         <h2 className="ww-pending-title">Neues Passwort</h2>
         <p className="ww-pending-text">Wähle ein neues Passwort (min. 8 Zeichen).</p>
-        <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> NEUES PASSWORT</label>
+        <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> Neues Passwort</label>
         <input className="ww-input" type="password" autoComplete="new-password" placeholder="••••••••" value={pw} onChange={e => setPw(e.target.value)} />
-        <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> WIEDERHOLEN</label>
+        <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> Noch einmal</label>
         <input className="ww-input" type="password" autoComplete="new-password" placeholder="••••••••" value={pw2} onChange={e => setPw2(e.target.value)} />
         {pw2 && pw !== pw2 && <div className="ww-err" style={{ marginTop: 6 }}>Passwörter stimmen nicht überein.</div>}
         {err && <div className="ww-err" style={{ marginTop: 6 }}>{err}</div>}
@@ -184,8 +184,8 @@ export function AuthScreen({ view, setView, onLogin, onRegister, sessionExpired 
     <div className="ww-auth">
       <div className="ww-auth-fixed">
         <div className="ww-auth-header">
-          <div className="ww-tag">BOIZ</div>
-          <h1 className="ww-display ww-title-huge">Weekend Manager</h1>
+          <MirrorBall size={84} />
+          <h1 className="ww-title-huge">Boiz</h1>
           <p className="ww-muted">
             {sessionExpired
               ? 'Deine Sitzung ist abgelaufen — logg dich neu ein, dann sind deine Events wieder da.'
@@ -241,7 +241,7 @@ function LoginForm({ onSubmit }) {
   if (resetMode) {
     return (
       <div>
-        <label className="ww-label"><Mail size={12} /> E-MAIL</label>
+        <label className="ww-label"><Mail size={12} /> E-Mail</label>
         <input className="ww-input" type="email" autoComplete="email" placeholder="deine@email.de" value={email} onChange={e => setEmail(e.target.value)} />
         {resetMsg && <div className={resetMsg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'} style={{ marginTop: 8 }}>{resetMsg}</div>}
         <button className={`ww-big-cta ${email.includes('@') && !busy ? '' : 'disabled'}`} onClick={doReset} disabled={!email.includes('@') || busy}>
@@ -256,9 +256,9 @@ function LoginForm({ onSubmit }) {
 
   return (
     <div>
-      <label className="ww-label"><Mail size={12} /> E-MAIL</label>
+      <label className="ww-label"><Mail size={12} /> E-Mail</label>
       <input className="ww-input" type="email" autoComplete="email" placeholder="deine@email.de" value={email} onChange={e => setEmail(e.target.value)} />
-      <label className="ww-label"><Lock size={12} /> PASSWORT</label>
+      <label className="ww-label"><Lock size={12} /> Passwort</label>
       <input className="ww-input" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
@@ -324,13 +324,13 @@ function RegisterForm({ onSubmit, onGoLogin }) {
   }
   return (
     <div>
-      <label className="ww-label"><Mail size={12} /> E-MAIL</label>
+      <label className="ww-label"><Mail size={12} /> E-Mail</label>
       <input className="ww-input" type="email" autoComplete="email" placeholder="deine@email.de" value={email} onChange={e => setEmail(e.target.value)} />
-      <label className="ww-label"><Lock size={12} /> PASSWORT (min. 8)</label>
+      <label className="ww-label"><Lock size={12} /> Passwort (mindestens 8 Zeichen)</label>
       <input className="ww-input" type="password" autoComplete="new-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} />
-      <label className="ww-label">DEIN NAME</label>
+      <label className="ww-label">Dein Name</label>
       <input className="ww-input" placeholder="z.B. Max" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={20} />
-      <label className="ww-label">AVATAR</label>
+      <label className="ww-label">Avatar</label>
       <EmojiAvatarPicker value={emoji} onPick={setEmoji} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>

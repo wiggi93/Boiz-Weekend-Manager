@@ -32,7 +32,7 @@ function JeoBoardReadonly({ round, usersById }) {
       {cats.map((c, ci) => (
         <div key={c} className="ww-jeo-recap-cat">
           {round?.boards === 2 && (ci === 0 || ci === round.split) && (
-            <div className="ww-label" style={{ marginTop: ci ? 10 : 0 }}>{ci ? 'BOARD 2 · DOPPELTE PUNKTE' : 'BOARD 1'}</div>
+            <div className="ww-label" style={{ marginTop: ci ? 10 : 0 }}>{ci ? 'Board 2, doppelte Punkte' : 'Board 1'}</div>
           )}
           <div className="ww-jeo-recap-cat-name">{c}</div>
           {(byCat[c] || []).map((q, i) => {
@@ -80,7 +80,7 @@ function JeoTypeAnswer({ onSubmit }) {
   const valid = text.trim().length >= 1;
   return (
     <div style={{ marginTop: 10 }}>
-      <label className="ww-label">🤫 DEINE ANTWORT (tippen)</label>
+      <label className="ww-label">🤫 Deine Antwort</label>
       <input
         className="ww-input" value={text} maxLength={200} autoFocus
         placeholder="Antwort eingeben…"
@@ -734,7 +734,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
               <JeoPrompt q={q} />
               {admin ? (
                 <>
-                  <label className="ww-label" style={{ marginTop: 12 }}>WER ANTWORTET?</label>
+                  <label className="ww-label" style={{ marginTop: 12 }}>Wer antwortet?</label>
                   {remaining.length === 0 ? (
                     <div className="ww-muted" style={{ fontSize: 13, padding: 8, textAlign: 'center' }}>Alle haben falsch geantwortet.</div>
                   ) : (
@@ -912,7 +912,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
             <JeoPrompt q={q} />
             <div className="ww-jeo-answer">💡 {q.a}</div>
             <div className="jf-now">Bisher: <b>{verdict}</b></div>
-            <label className="ww-label" style={{ marginTop: 14 }}>RICHTIG BEANTWORTET VON</label>
+            <label className="ww-label" style={{ marginTop: 14 }}>Richtig beantwortet von</label>
             <div className="jf-people">
               {order.map(u => (
                 <button key={u.id} className={`jf-person ${q.winnerUserId === u.id ? 'on' : ''}`}
@@ -1156,7 +1156,7 @@ export function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate })
         {Array.from({ length: nCats }).map((_, i) => (
           <div key={i}>
             {boards === 2 && (i === 0 || i === 5) && (
-              <label className="ww-label" style={{ marginTop: i ? 8 : 0 }}>{i === 0 ? 'BOARD 1 · 100–500' : 'BOARD 2 · 200–1000'}</label>
+              <label className="ww-label" style={{ marginTop: i ? 8 : 0 }}>{i === 0 ? 'Board 1 (100–500)' : 'Board 2 (200–1000)'}</label>
             )}
             <div className="ww-jeo-cat-row">
               <input
@@ -1208,7 +1208,7 @@ export function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate })
 
       <div className="gg-card">
         <div className="gg-card-head"><b>Extras</b></div>
-        <label className="ww-label" style={{ margin: 0 }}>⏱ ZEIT ZUM ANTWORTEN</label>
+        <label className="ww-label" style={{ margin: 0 }}>⏱ Zeit zum Antworten</label>
         <div className="gg-seg">
           {[0, 10, 15, 30, 45, 60].map(sec => (
             <button key={sec} type="button" className={answerSeconds === sec ? 'on' : ''} onClick={() => onPatch({ answerSeconds: sec })}>
@@ -1220,7 +1220,7 @@ export function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate })
           <i />
           <span><b>🌶️ Spicy Komplimente</b><small>Wer eine 400er oder mehr richtig hat, bekommt ein freches Kompliment.</small></span>
         </button>
-        <label className="ww-label" style={{ margin: 0 }}>LEADERBOARD-PUNKTE FÜR PLATZ 1, 2, 3 …</label>
+        <label className="ww-label" style={{ margin: 0 }}>Punkte in der Rangliste für Platz 1, 2, 3 …</label>
         <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} onBlur={savePts} placeholder="5, 3, 2, 1" inputMode="numeric" />
       </div>
 

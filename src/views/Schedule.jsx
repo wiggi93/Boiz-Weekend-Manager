@@ -136,7 +136,7 @@ function ScheduleEntryDrawer({ entry, onSave, onClose, eventDays = [], openEnded
   const dayOptions = useDropdown && day && !eventDays.includes(day) ? [day, ...eventDays] : eventDays;
   return (
     <ModuleSettingsDrawer title={entry.id ? '🗓️ Programmpunkt bearbeiten' : '🗓️ Neuer Programmpunkt'} onClose={onClose}>
-      <label className="ww-label">TITEL</label>
+      <label className="ww-label">Titel</label>
       <input className="ww-input" value={title} onChange={e => setTitle(e.target.value)} maxLength={80} placeholder="z.B. Abendessen im Restaurant" />
       <div className="ww-grid2">
         <div>
@@ -150,15 +150,15 @@ function ScheduleEntryDrawer({ entry, onSave, onClose, eventDays = [], openEnded
           )}
         </div>
         <div>
-          <label className="ww-label">UHRZEIT</label>
+          <label className="ww-label">Uhrzeit</label>
           <input className="ww-input" type="time" value={time} onChange={e => setTime(e.target.value)} />
         </div>
       </div>
-      <label className="ww-label">ORT (NAME)</label>
+      <label className="ww-label">Ort</label>
       <input className="ww-input" value={location} onChange={e => setLocation(e.target.value)} maxLength={80} placeholder="z.B. Trattoria Bella" />
-      <label className="ww-label">ADRESSE (FÜR KARTEN-APP)</label>
+      <label className="ww-label">Adresse (öffnet die Karten-App)</label>
       <input className="ww-input" value={address} onChange={e => setAddress(e.target.value)} maxLength={160} placeholder="z.B. Hauptstr. 1, 79100 Freiburg" />
-      <label className="ww-label">NOTIZ (OPTIONAL)</label>
+      <label className="ww-label">Notiz (optional)</label>
       <textarea className="ww-textarea" rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="z.B. Tisch auf Disco reserviert, Dresscode leger" />
       <button className={`ww-big-cta ${valid ? '' : 'disabled'}`} disabled={!valid}
         onClick={() => onSave({ ...entry, day, time, title: title.trim(), location: location.trim(), address: address.trim(), note: note.trim() })}>
