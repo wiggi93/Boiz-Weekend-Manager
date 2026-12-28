@@ -2,7 +2,7 @@
 
 // Shared challenge state machine step, required from challenges.pb.js after
 // each challenge_votes write. Keep the median/majority math in sync with
-// ChallengesView in src/App.jsx.
+// src/views/Challenges.jsx.
 
 function median(arr) {
   if (!arr.length) return 0;

@@ -704,6 +704,24 @@ export async function ensurePushSubscription() {
   }
 }
 
+// Phone photos are 3–8 MB; scaled to 1600 px they are ~300 KB, which makes the
+// difference between seconds and minutes on a bad connection. Anything the
+// browser can't decode is sent as it is.
+export async function shrinkPhoto(file, max = 1600) {
+  try {
+    if (!file?.type?.startsWith('image/') || file.type === 'image/gif') return file;
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (k === 1 && file.size < 600000) { bmp.close?.(); return file; }
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    bmp.close?.();
+    const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85));
+    return blob && blob.size < file.size ? new File([blob], 'foto.jpg', { type: 'image/jpeg' }) : file;
+  } catch (_) { return file; }
+}
+
 // ---- Challenges (peer dares for points) ----
 export async function listChallenges(eventId) {
   return pb.collection('challenges').getFullList({ filter: `event="${eventId}"`, sort: '-created' });
@@ -803,7 +821,7 @@ export async function updateChallengeEntry(id, patch) {
 // With `claim` the upload also reports the entry as done.
 export async function uploadChallengeEntryPhoto(entryId, file, claim = false) {
   const fd = new FormData();
-  fd.append('photo', file);
+  fd.append('photo', await shrinkPhoto(file));
   if (claim) fd.append('status', 'claimed');
   return pb.collection('challenge_entries').update(entryId, fd);
 }
@@ -864,7 +882,7 @@ export async function sendAnnouncement(eventId, text) {
 // (challenges.pb.js) ensures the toUser can only touch the photo field.
 export async function uploadChallengePhoto(challengeId, file) {
   const fd = new FormData();
-  fd.append('photo', file);
+  fd.append('photo', await shrinkPhoto(file));
   return pb.collection('challenges').update(challengeId, fd);
 }
 export function challengePhotoUrl(challenge, thumb) {

@@ -68,5 +68,15 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        // Libraries change rarely: in their own file they stay cached across
+        // our releases. The entry must keep its default name (index-*.js),
+        // main.jsx compares it to detect new versions.
+        manualChunks: (id) => (/node_modules\/(react|react-dom|scheduler|pocketbase)\//.test(id) ? 'vendor' : undefined),
+      },
+    },
+  },
   base: process.env.VITE_BASE ?? '/Boiz-Weekend-Manager/',
 });

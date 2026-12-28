@@ -4,7 +4,7 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 
 ## Tech stack at a glance
 
-- **Frontend**: React 18, Vite 6, vite-plugin-pwa, lucide-react. Single source file `src/App.jsx`, helpers in `src/api.js`, modules registry in `src/modules.js`, styling in `src/App.css`. Production = nginx serving the static bundle.
+- **Frontend**: React 18, Vite 6, vite-plugin-pwa, lucide-react. `src/App.jsx` holds the state, realtime and routing; pages live in `src/views/`, games in `src/games/`, shared pieces in `src/ui.jsx` (building blocks), `src/shell.jsx` (navigation), `src/teams.jsx` (couples + team setup), `src/lib/` (points, formatting). API calls in `src/api.js`, modules registry in `src/modules.js`, styling in `src/App.css`. Pages that aren't needed at start are loaded with `lazyView()`. Production = nginx serving the static bundle.
 - **Backend**: PocketBase v0.38 in a thin Docker wrapper (`backend/Dockerfile`). Schema lives in `backend/pb_migrations/`, hooks (JS) in `backend/pb_hooks/main.pb.js`. SQLite under `/pb_data` (volume-mounted on the HTPC).
 - **Build**: GitHub Actions (`.github/workflows/docker.yml`) builds multi-arch images on every push to `master` and pushes to Docker Hub (`profdrdisco/boiz-weekend-manager`, `profdrdisco/boiz-weekend-backend`). A `deploy` job then calls a Watchtower HTTP API webhook on the HTPC which pulls + recreates the boiz containers automatically. **No manual `docker pull` needed after merging.**
 - **Auth model**: PocketBase users with three global roles — `admin` (everything), `host` (can create events), `member` (can only join). Inside an event, the creator can also delegate "event-host" rights via `events.hostUsers` (json array).
@@ -26,7 +26,7 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - `gg_games` — per-event "Gleich gedacht" state (`games` = Partien with teams + rounds), written only by hooks via `POST /api/gg/action`; `gg_answers` — one private answer per player and round, copied into the round on reveal (`gg_lib.js`)
 - `sw_games` — per-event "BoizNames" (internally `stichwort`) state (Partien with teams + fixed clue giver per team, 25-word board, covered words, turns, result), written only by hooks via `POST /api/sw/action` (`sw_lib.js`, word catalog in `sw_words.js`); `sw_secrets` — the Partie's key (word → team/neutral/trap), one row per clue giver (`turn` = Partie id), deleted and published on `game.key` when the Partie ends
 - `wz_games` — per-event "BoizTivity" (internally `wortzirkus`) state (Partien with teams, modes, turns with performer/mode/difficulty, scores), written only by hooks via `POST /api/wz/action` (`wz_lib.js`, term catalog with forbidden words in `wz_words.js`); a turn runs as many terms as fit in the time (`turn.cards` = [{w, res ok|skip|tabu|miss, team}], `turn.n` = current term, points booked per term, at most 3 skips per turn); `wz_cards` — the current term under the card key `turnId.n`, one row per person allowed to see it (performer, plus the other teams in explain turns); `wz_strokes` — live drawing chunks under the same card key (hook-guarded creates by the drawing player, streamed via realtime, only the last term's drawing is kept, `turn.drawKey`)
-- `party_games` — small party games, one row per event and game (`kind`), written only by hooks via `POST /api/party/action`; shared frame in `party_lib.js` (start/finish/delete/points, secrets, places), rules per game in `<kind>_lib.js`, frontend frame `PARTY_KINDS`/`PartyLobby` in `App.jsx`. A new game = new lib + entry in `KINDS`/`PARTY_KINDS` + module + view, no migration. `party_secrets` — what only one person may see (`key` + `user`; no user = server only), deleted when resolved
+- `party_games` — small party games, one row per event and game (`kind`), written only by hooks via `POST /api/party/action`; shared frame in `party_lib.js` (start/finish/delete/points, secrets, places), rules per game in `<kind>_lib.js`, frontend frame `PARTY_KINDS` in `src/lib/points.js`, `PartyLobby` in `src/games/party.jsx`. A new game = new lib + entry in `KINDS`/`PARTY_KINDS` + module + view, no migration. `party_secrets` — what only one person may see (`key` + `user`; no user = server only), deleted when resolved
 - "Boizometer" (kind `skala`): category with a 1–10 scale (`skala_cats.js`), the performer gets a secret number and names an example, the team guesses it (exact 3 points, 1 off 1)
 - "Imposter" (kind `imposter`): everybody plays for themselves; secret words by category in `imposter_words.js`, the imposter only sees the category; talk → secret vote → a caught imposter guesses the word → points (`imposter_lib.js`)
 - `inbox` — personal notifications (the bell), one row per recipient, written only by `push_lib.notify()`; `users.notifPrefs` holds per-category push switches
@@ -87,7 +87,7 @@ rounds, record competition results, book kitty expenses, send announcements and 
 Notes:
 - Tools resolve events and people by NAME (fuzzy), not by id — "Marcus",
   "Beer Pong" etc. work directly.
-- Kitty settlement math is duplicated from `kittySettlement` in `src/App.jsx`,
+- Kitty settlement math is duplicated from `kittySettlement` in `src/lib/points.js`,
   competition scoring from `matchPointsFor`; keep them in sync if that changes.
 - `mcp-server` is excluded from the frontend Docker build context.
 - DNS: `boiz-mcp` is a proxied CNAME → `dr-disco.duckdns.org`, same as the
@@ -107,4 +107,4 @@ Notes:
 - **Never** skip git hooks (`--no-verify`) or signing flags unless explicitly told.
 - **Never** modify `.env` files on the SMB share from the GitHub Action — you don't have access. Mention in the PR description if a manual `.env` change on the HTPC is required.
 - Pre-existing migration files are **immutable** — write a new one to alter the schema, never edit a past migration.
-- Keep `src/App.jsx` and `src/App.css` as the canonical files. Don't split them into many small components unless the file becomes truly unmanageable.
+- A new game or page gets its own file in `src/games/` or `src/views/` and is registered in `App.jsx` with `lazyView()`; don't grow `App.jsx` again. No imports from `App.jsx`, no import cycles.
