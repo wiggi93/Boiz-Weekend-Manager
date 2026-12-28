@@ -14,6 +14,7 @@
   --bg-2: #1a1115;
   --card: #21161b;
   --card-2: #2e2026;
+  --btn: #573f49;      /* neutral buttons: clearly lighter than the cards they sit on */
   --border: #3a2930;
   --border-2: #513a43;
   --text: #fff5ec;
@@ -127,6 +128,8 @@
 }
 .ww-big-cta:hover { transform: translateY(-1px); filter: brightness(1.06); }
 .ww-big-cta:active { transform: translateY(1px) scale(0.99); }
+/* Not tappable = faded. Everything at full strength is tappable. */
+.ww-big-cta:disabled:not(.disabled), .ww-mini-btn:disabled, .ww-mini-btn.disabled { opacity: 0.4; cursor: not-allowed; }
 .ww-big-cta.disabled { background: var(--card-2); color: var(--muted-2); box-shadow: none; cursor: not-allowed; filter: none; }
 
 /* ============ Form ============ */
@@ -164,16 +167,14 @@
 
 .ww-text-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: none; color: var(--muted);
+  background: none; border: none; color: var(--amber);
   cursor: pointer; padding: 14px; margin: 8px auto 0;
-  font-family: var(--font); font-size: 12px;
-  letter-spacing: 0.04em;
+  font-family: var(--font); font-size: 14px; font-weight: 600;
 }
-.ww-text-btn:hover { color: var(--red); }
 
 /* ============ Top bar ============ */
 .ww-icon-btn {
-  background: var(--card); border: 1px solid var(--border);
+  background: var(--btn); border: 1px solid transparent;
   color: var(--text); width: 36px; height: 36px; border-radius: 12px;
   display: flex; align-items: center; justify-content: center;
   cursor: pointer; transition: all 0.12s;
@@ -361,12 +362,11 @@
 }
 .ww-confirm-btns { display: flex; gap: 10px; }
 .ww-confirm-cancel {
-  flex: 1; background: var(--card-2); border: 1px solid var(--border);
-  color: var(--muted); padding: 14px 10px; border-radius: 12px;
+  flex: 1; background: var(--btn); border: none;
+  color: var(--text); padding: 14px 10px; border-radius: 12px;
   font-family: var(--font); font-weight: 800; font-size: 16px; letter-spacing: -0.01em;
   cursor: pointer; transition: color 0.12s, border-color 0.12s;
 }
-.ww-confirm-cancel:hover { color: var(--text); border-color: var(--border-2); }
 .ww-confirm-ok {
   flex: 1; background: var(--red); border: none;
   color: #2b0500; padding: 14px 10px; border-radius: 12px;
@@ -408,13 +408,13 @@
   display: flex; align-items: center; gap: 4px;
 }
 .ww-mini-btn {
-  background: var(--card-2); border: 1px solid var(--border);
+  background: var(--btn); border: 1px solid transparent;
   color: var(--text); padding: 6px 8px; border-radius: 3px;
   font-family: var(--font); font-size: 12px;
   letter-spacing: 0.04em; cursor: pointer;
 }
 .ww-mini-btn:hover { border-color: var(--amber); color: var(--amber); }
-.ww-mini-btn.red { color: var(--red); }
+.ww-mini-btn.red { background: rgba(255, 84, 73, 0.16); color: #ff9189; }
 .ww-mini-btn.red:hover { background: var(--red); color: white; }
 
 /* ============ Multi-event: codes, modules, lobby ============ */
@@ -580,7 +580,7 @@
 
 /* ============ Small inline icon buttons ============ */
 
-.ww-mini-btn.green { color: var(--green); }
+.ww-mini-btn.green { background: rgba(61, 220, 132, 0.16); color: var(--green); }
 .ww-mini-btn.green:hover { background: var(--green); color: white; }
 
 /* ============ Shared keyframes ============ */
@@ -1162,8 +1162,8 @@
 }
 .ww-chip-toggle {
   display: inline-flex; align-items: center; gap: 4px;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
-  padding: 4px 9px; border-radius: 999px; cursor: pointer;
+  background: var(--btn); border: 1px solid transparent; color: var(--text);
+  padding: 6px 11px; border-radius: 999px; cursor: pointer;
   font-family: var(--font); font-size: 12px; letter-spacing: 0.04em;
 }
 .ww-chip-toggle.on { border-color: var(--amber); color: var(--amber); background: rgba(var(--accent-rgb), 0.1); }
@@ -1458,7 +1458,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ww-kitty-split-name { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .ww-kitty-split-mode {
   flex-shrink: 0; width: 38px; height: 36px; border-radius: 10px; cursor: pointer;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
+  background: var(--btn); border: 1px solid transparent; color: var(--text);
   font-size: 15px; font-weight: 700;
 }
 .ww-kitty-split-mode.on { background: rgba(var(--accent-rgb), 0.18); border-color: var(--amber); color: var(--amber); }
@@ -1472,11 +1472,10 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 /* Kassensturz: Aktionen pro Ausgabe (bearbeiten / löschen) */
 .ww-kitty-exp-actions { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }
 .ww-kitty-exp-actions button {
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
+  background: var(--btn); border: none; color: var(--text);
   cursor: pointer; width: 34px; height: 30px; border-radius: 9px;
   display: flex; align-items: center; justify-content: center;
 }
-.ww-kitty-exp-actions button:hover { color: var(--amber); background: var(--card-2); }
 .ww-kitty-exp-actions button:last-child:hover { color: var(--red); }
 
 /* ============ Wettkämpfe (generic competitions) ============ */
@@ -1582,9 +1581,9 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .cp-match-actions { display: flex; gap: 4px; }
 .cp-match-actions button {
   width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px;
-  background: var(--card-2); border: none; color: var(--muted); cursor: pointer;
+  background: var(--btn); border: none; color: var(--text); cursor: pointer;
 }
-.cp-match-actions button:active { color: var(--text); }
+.cp-match-actions button:active { opacity: 0.6; }
 
 /* Result recorder */
 .cp-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 6px; }
@@ -1620,10 +1619,10 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .cp-win-btn.on .cp-win-tag::after { content: ' 🏆'; }
 .cp-draw {
   width: 100%; min-height: 44px; margin-top: 8px; border-radius: 12px;
-  background: none; border: 1px dashed var(--border-2); color: var(--muted);
+  background: var(--btn); border: 2px solid transparent; color: var(--text);
   font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
 }
-.cp-draw.on { border-style: solid; border-color: var(--text); color: var(--text); }
+.cp-draw.on { border-color: var(--text); }
 .cp-score { display: flex; align-items: center; gap: 10px; }
 .cp-score .ww-input { text-align: center; font-size: 20px; font-weight: 800; margin: 0; }
 .cp-score span { font-size: 22px; font-weight: 800; color: var(--muted); }
@@ -1659,7 +1658,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ab-top-back:active { opacity: 0.5; }
 .ab-top-back-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-top-title {
-  max-width: min(52vw, 280px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: min(46vw, 280px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: 17px; font-weight: 700; text-align: center; animation: ab-fade 0.25s ease;
 }
 @keyframes ab-fade { from { opacity: 0; } }
@@ -1685,6 +1684,10 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   color: var(--text); cursor: pointer;
 }
 .ab-iconbtn:active { background: rgba(255, 255, 255, 0.08); }
+.ab-me span {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--btn); box-shadow: 0 0 0 2px var(--amber); font-size: 19px; line-height: 1;
+}
 .ab-badge {
   position: absolute; top: 6px; right: 5px; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 9px; background: var(--gold); color: var(--on-gold);
@@ -1761,7 +1764,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   flex: 0 0 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
   font-size: 18px; background: rgba(255, 255, 255, 0.06); color: var(--muted);
 }
-.ab-row-avatar { font-size: 22px; }
 .ab-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .ab-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ab-row-sub { font-size: 13px; color: var(--muted); }
@@ -1915,7 +1917,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 48px; padding: 0 16px; border-radius: 14px; border: 1.5px solid transparent;
   font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; color: var(--text);
-  background: var(--card-2); -webkit-tap-highlight-color: transparent; transition: transform 0.08s;
+  background: var(--btn); -webkit-tap-highlight-color: transparent; transition: transform 0.08s;
 }
 .ch-btn:active { transform: scale(0.97); }
 .ch-btn.wide { width: 100%; }
@@ -1924,14 +1926,13 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ch-btn.good.on { background: #30d158; color: #04140a; }
 .ch-btn.bad.on { background: #ff453a; color: #fff; }
 .ch-btn.primary { background: var(--amber); color: var(--on-accent); flex: 1; }
-.ch-btn.secondary { background: var(--card-2); color: var(--text); }
 .ch-btn.disabled, .ch-btn:disabled { opacity: 0.45; cursor: default; transform: none; }
 .ch-actions.small .ch-btn { min-height: 38px; font-size: 14px; }
 .ch-photo-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ch-photo-btns .ch-btn { font-size: 15px; }
 .ch-link {
   align-self: center; display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 8px;
-  background: none; border: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+  background: none; border: none; color: var(--amber); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
 }
 .ch-result { font-size: 15px; font-weight: 700; }
 .ch-result.done { color: #30d158; }
@@ -2357,6 +2358,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .gg-wait .ww-spinner { color: var(--amber); }
 .gg-cat-row { display: flex; gap: 8px; align-items: center; }
 .gg-cat-row .ww-input { margin: 0; flex: 1; }
+.gg-dice { flex: 0 0 48px; min-height: 48px; font-size: 20px; }
 
 .gg-res-team { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 .gg-res-head { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 700; }
@@ -2411,7 +2413,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .gg-setup-people { display: flex; flex-wrap: wrap; gap: 6px; }
 .gg-setup-people .gg-setup-person { flex-direction: row; padding: 7px 10px; font-size: 14px; }
 .gg-setup-problem { color: #fbbf24; font-weight: 600; }
-.gg-card .ww-big-cta:disabled { opacity: 0.4; cursor: not-allowed; }
 .gg-setup-empty { font-size: 12px; color: var(--muted-2); padding: 6px 2px; }
 
 /* ============ Stichwort ============ */
@@ -2480,7 +2481,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .wz-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
 .wz-modes button {
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border-radius: 12px;
-  background: var(--card-2); border: 1.5px solid var(--border); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  background: var(--card-2); border: 1.5px solid var(--border-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
 }
 .wz-modes button span { font-size: 24px; }
 .wz-modes button.on { border-color: var(--amber); color: var(--text); background: rgba(var(--accent-rgb), 0.16); }
@@ -2526,11 +2527,11 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .wz-resolve { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .wz-resolve .ww-big-cta, .wz-open-pick .ww-big-cta, .gg-live .wz-tabu { margin: 0; }
 .ww-big-cta.wz-ok { background: var(--green); }
-.ww-big-cta.wz-fail { background: var(--card-2); border: 1.5px solid var(--border-2); }
+.ww-big-cta.sw-done { background: var(--btn); color: var(--text); }
 .ww-big-cta.wz-tabu { background: var(--red); }
 .wz-open-pick { display: flex; flex-direction: column; gap: 6px; }
 .wz-open-pick > span { font-size: 13px; color: var(--muted); text-align: center; }
-.wz-host-resolve summary { font-size: 13px; color: var(--muted); cursor: pointer; text-align: center; padding: 4px; }
+.wz-host-resolve summary { font-size: 14px; color: var(--amber); cursor: pointer; text-align: center; padding: 4px; }
 .wz-host-resolve[open] summary { margin-bottom: 8px; }
 .wz-board { display: flex; flex-direction: column; gap: 8px; }
 .wz-board canvas {
@@ -2638,7 +2639,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jp-cell-name i { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
 .jp-cell small { font-size: 12px; color: var(--muted); }
 .jp-cell button { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 9px; border: 0; background: rgba(0,0,0,.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.jp-editor .ww-big-cta:disabled { opacity: .4; box-shadow: none; }
 
 /* ============ Party games: Boizometer ============ */
 .sk-scale { display: flex; flex-direction: column; gap: 6px; }
@@ -2716,7 +2716,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ww-board-row.couple .ww-board-bar-wrap { display: none; }
 .ww-board-row.couple .ww-board-emoji { letter-spacing: -3px; }
 .ww-board-row.couple .ww-board-name { min-width: 0; overflow-wrap: anywhere; }
-.ch-entry .ch-btn.secondary { background: rgba(255, 255, 255, 0.1); }
 .ch-photo-btns .ch-btn { padding: 0 8px; white-space: nowrap; }
 
 .lv-wait { display: flex; justify-content: center; padding: 48px 0; color: var(--amber); }
@@ -2775,7 +2774,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .pv-close { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; width: 44px; height: 44px; border-radius: 50%; border: none; display: grid; place-items: center; background: rgba(255, 255, 255, 0.16); color: #fff; cursor: pointer; }
 button.ch-photo { width: 100%; padding: 0; border: none; cursor: pointer; }
 
-.ib-head-btns { display: flex; }
 .ib-col { flex: 1; min-width: 0; }
 .ib-col .ib-main { width: 100%; }
 .ib-actions { display: flex; gap: 8px; padding: 2px 10px 12px; }

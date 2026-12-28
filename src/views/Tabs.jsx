@@ -130,13 +130,12 @@ export function GamesView({
   );
 }
 
-export function MoreView({ me, admin, members, onOpen, isUnread = () => false, requests = 0, onLeave }) {
+export function MoreView({ admin, members, onOpen, isUnread = () => false, requests = 0, onLeave }) {
   const tool = (id) => moduleById(id) || {};
   return (
     <div className="ab-page">
       <PageHeader title="Mehr" />
       <div className="ab-group">
-        <ListRow icon={<span className="ab-row-avatar">{me.emoji || '🙂'}</span>} title={me.displayName || me.email} sub="Profil und Mitteilungen" onClick={() => onOpen('profile')} />
         <ListRow icon="🤝" title="Freunde" value={requests ? <span className="fr-count">{requests}</span> : null} onClick={() => onOpen('friends')} />
       </div>
 

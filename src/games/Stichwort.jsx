@@ -127,7 +127,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
               <div className="gg-card-head"><b>Zuglimit, wenn ihr zusammen spielt</b></div>
               <div className="gg-team-btns">
                 {[5, 6, 7, 8, 10, 12].map(n => (
-                  <button key={n} className={`ww-mini-btn ${limit === n ? 'green' : ''}`} onClick={() => setLimit(n)}>{n} Züge</button>
+                  <button key={n} className={`ww-mini-btn ${limit === n ? 'active' : ''}`} onClick={() => setLimit(n)}>{n} Züge</button>
                 ))}
               </div>
             </div>
@@ -294,7 +294,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
       {/* Done guessing: always in the same place under the board. Übers Handy
           the rules want at least one word first. */}
       {canGuess && !sel && (game.local || turn.guesses.length > 0) && (
-        <button className="ww-big-cta wz-fail sw-done" disabled={busy} onClick={() => act('stop', { turnId: turn.id }, stopMsg)}>
+        <button className="ww-big-cta sw-done" disabled={busy} onClick={() => act('stop', { turnId: turn.id }, stopMsg)}>
           <span>✋ Fertig mit Raten</span>
         </button>
       )}

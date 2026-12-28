@@ -120,9 +120,26 @@ export function CreateEventForm({ onSubmit }) {
 // App shell: top bar, page header, tab bar
 // ============================================================
 
+// Bell and profile, top right on every page (in and outside of an event). The
+// profile with all personal settings is only reachable from here.
+export function TopActions({ me, notifUnread = 0, onOpenNotifs, onOpenProfile }) {
+  return (
+    <>
+      <button className="ab-iconbtn" onClick={onOpenNotifs}
+        aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
+        <Bell size={21} />
+        {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
+      </button>
+      {onOpenProfile && (
+        <button className="ab-iconbtn ab-me" onClick={onOpenProfile} aria-label="Profil und Einstellungen"><span>{me.emoji || '🙂'}</span></button>
+      )}
+    </>
+  );
+}
+
 // Top bar. On a tab's root it shows the event (tap → event switcher); on a
 // pushed page it turns into an iOS nav bar: back button + page title.
-export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, switcherOpen, switcherDot, back, title, onBack, admin, onOpenSettings }) {
+export function TopBar({ event, me, notifUnread = 0, onOpenNotifs, onOpenProfile, onOpenSwitcher, switcherOpen, switcherDot, back, title, onBack, admin, onOpenSettings }) {
   return (
     <header className={`ab-top ${back ? 'nav' : ''}`}>
       {back ? (
@@ -142,11 +159,7 @@ export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, s
       {back && <span key={`t-${title}`} className="ab-top-title">{title}</span>}
       <div className="ab-top-right">
         {event.active === false && admin && !back && <button className="ab-chip pause" onClick={onOpenSettings}>Starten</button>}
-        <button className="ab-iconbtn" onClick={onOpenNotifs}
-          aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
-          <Bell size={21} />
-          {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
-        </button>
+        <TopActions me={me} notifUnread={notifUnread} onOpenNotifs={onOpenNotifs} onOpenProfile={onOpenProfile} />
       </div>
     </header>
   );
@@ -306,7 +319,7 @@ export function TabBar({ view, onSelect, tabs }) {
 }
 
 // ============================================================
-// Mehr tab: crew, tools, invite, profile, settings
+// Mehr tab: crew, tools, invite, event settings (profile: top bar)
 // ============================================================
 
 export const MORE_TITLES = {

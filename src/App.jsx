@@ -1493,7 +1493,6 @@ export default function App() {
       currentEvent={currentEventId ? currentEvent : null} admin={admin && !!currentEventId}
       invites={myInvites} incoming={people.incoming}
       onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite} onFriend={onFriend}
-      onSettings={() => { setNotifOpen(false); if (currentEventId) openSection('profile'); else setLobbyView('profile'); }}
       onClose={() => setNotifOpen(false)} onOpen={onNotifClick} onDelete={onNotifDelete} onClear={onNotifClear}
     />
   ) : null;
@@ -1591,7 +1590,7 @@ export default function App() {
     />
   ) : null;
   const topBarProps = {
-    event: currentEvent, admin, onOpenSettings: () => openSection('settings'), notifUnread: inboxUnread, onOpenNotifs: openNotifs,
+    event: currentEvent, me, admin, onOpenProfile: navTop?.p === 'profile' ? null : () => navPush({ p: 'profile' }), onOpenSettings: () => openSection('settings'), notifUnread: inboxUnread, onOpenNotifs: openNotifs,
     onOpenSwitcher: () => setSwitcherOpen(o => !o), switcherOpen, switcherDot: otherEventsUnread,
   };
 
@@ -1751,7 +1750,7 @@ export default function App() {
       />
     );
     if (t === 'more') return (
-      <MoreView me={me} admin={admin} members={eventMembers} onOpen={openPage}
+      <MoreView admin={admin} members={eventMembers} onOpen={openPage}
         isUnread={isUnread} requests={people.incoming.length} onLeave={currentEvent.createdBy === me.id ? null : onLeaveEvent} />
     );
     return (

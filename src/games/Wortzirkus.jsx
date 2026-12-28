@@ -324,11 +324,11 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
               </div>
               <div className="gg-card-head"><b>Zeit pro Zug</b></div>
               <div className="gg-team-btns">
-                {[45, 60, 90, 120].map(n => <button key={n} className={`ww-mini-btn ${seconds === n ? 'green' : ''}`} onClick={() => setSeconds(n)}>{n} s</button>)}
+                {[45, 60, 90, 120].map(n => <button key={n} className={`ww-mini-btn ${seconds === n ? 'active' : ''}`} onClick={() => setSeconds(n)}>{n} s</button>)}
               </div>
               <div className="gg-card-head"><b>Gewonnen bei</b></div>
               <div className="gg-team-btns">
-                {[20, 30, 50, 80, 0].map(n => <button key={n} className={`ww-mini-btn ${target === n ? 'green' : ''}`} onClick={() => setTarget(n)}>{n ? `${n} Punkten` : 'offen'}</button>)}
+                {[20, 30, 50, 80, 0].map(n => <button key={n} className={`ww-mini-btn ${target === n ? 'active' : ''}`} onClick={() => setTarget(n)}>{n ? `${n} Punkten` : 'offen'}</button>)}
               </div>
               <button className={`wz-switch ${open ? 'on' : ''}`} onClick={() => setOpen(v => !v)}>
                 <i />
@@ -398,14 +398,14 @@ export function WortzirkusView({ me, wz, members, admin, event, toast, onRefresh
         <button key={t.id} className="ww-big-cta" style={{ background: teamColor(t.id) }} disabled={busy}
           onClick={() => resolve({ ok: true, team: t.id })}><span>{t.name} +{turn.lvl}</span></button>
       ))}
-      <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? 'Keiner, Zug beenden' : skipLabel}</span></button>
+      <button className="ww-big-cta" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? 'Keiner, Zug beenden' : skipLabel}</span></button>
     </div>
   ) : (
     <>
       {timeUp && <div className="gg-hint" style={{ textAlign: 'center' }}>Hat's beim letzten Begriff noch geklappt?</div>}
       <div className="wz-resolve">
         <button className="ww-big-cta wz-ok" disabled={busy} onClick={() => resolve({ ok: true })}><span>✓ {timeUp ? 'Ja' : 'Erraten'} +{turn.lvl}</span></button>
-        <button className="ww-big-cta wz-fail" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? '✗ Nein' : skipLabel}</span></button>
+        <button className="ww-big-cta" disabled={busy || (!timeUp && skipsLeft <= 0)} onClick={() => resolve({ ok: false })}><span>{timeUp ? '✗ Nein' : skipLabel}</span></button>
       </div>
     </>
   );

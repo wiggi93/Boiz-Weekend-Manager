@@ -11,7 +11,7 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 
 ## Look
 
-Disco theme ("Dr. Disco"): warm black, cream text, pink (`--amber`, historic name) for everything tappable, gold (`--gold`) for unread badges and points, red only for danger. Page titles and big numbers use `--display` (Shrikhand, `src/shrikhand.woff2`, OFL), everything else the system font. `MirrorBall` (ui.jsx, tiles from `src/lib/mirrorball.js`) is the logo; `hang` puts it on a page. No gradients on buttons, no all-caps labels, text at least 12px. Text on the accent colour is `--on-accent`.
+Disco theme ("Dr. Disco"): warm black, cream text, pink (`--amber`, historic name) for everything tappable, gold (`--gold`) for unread badges and points, red only for danger. Page titles and big numbers use `--display` (Shrikhand, `src/shrikhand.woff2`, OFL), everything else the system font. `MirrorBall` (ui.jsx, tiles from `src/lib/mirrorball.js`) is the logo; `hang` puts it on a page. No gradients on buttons, no all-caps labels, text at least 12px. Text on the accent colour is `--on-accent`. Secondary buttons use `--btn` with `--text`, never muted text on a card colour: only disabled controls may look faded (opacity 0.4). Bell and profile sit top right on every page (`TopActions` in shell.jsx); the profile is only reachable there.
 
 ## Data model essentials
 

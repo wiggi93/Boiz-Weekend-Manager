@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CheckCheck, Settings2, X } from 'lucide-react';
+import { Check, CheckCheck, X } from 'lucide-react';
 import { broadcastEmail, sendAnnouncement } from '../api.js';
 import { msgTime, formatNotifTime } from '../lib/format.js';
 
@@ -49,7 +49,7 @@ export function AnnounceForm({ event, onDone }) {
 // can be answered right here.
 export function InboxPanel({
   items, fresh, usersById, eventNames, currentEvent, admin, invites = [], incoming = [],
-  onClose, onOpen, onDelete, onClear, onAcceptInvite, onDeclineInvite, onFriend, onSettings,
+  onClose, onOpen, onDelete, onClear, onAcceptInvite, onDeclineInvite, onFriend,
 }) {
   const [composeOpen, setComposeOpen] = useState(false);
   const sorted = [...items].sort((a, b) => msgTime(b) - msgTime(a));
@@ -96,10 +96,7 @@ export function InboxPanel({
       <div className="ww-sheet ib-sheet" role="dialog" aria-label="Mitteilungen" onClick={e => e.stopPropagation()}>
         <div className="ib-head">
           <h3>Mitteilungen</h3>
-          <span className="ib-head-btns">
-            <button className="ab-iconbtn" onClick={onSettings} aria-label="Mitteilungen einstellen"><Settings2 size={19} /></button>
-            <button className="ab-iconbtn" onClick={onClose} aria-label="Schließen"><X size={20} /></button>
-          </span>
+          <button className="ab-iconbtn" onClick={onClose} aria-label="Schließen"><X size={20} /></button>
         </div>
 
         {admin && (composeOpen
