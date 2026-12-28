@@ -9250,14 +9250,8 @@ function SkalaView({ me, row, members, admin, event, toast, onRefresh }) {
 // Describe in turn, vote in secret, a caught imposter may guess the word.
 // ============================================================
 
-const IM_HINT = {
-  none: { label: 'Nichts', sub: 'Er weiß, dass er der Imposter ist, und muss bluffen.' },
-  cat: { label: 'Kategorie', sub: 'Er weiß, dass er der Imposter ist, und kennt nur die Kategorie.' },
-  word: { label: 'Ähnliches Wort', sub: 'Er bekommt z. B. „Burger" statt „Döner" und weiß nicht, dass er es ist.' },
-};
-
 // Own card, face down by default (people sit next to each other).
-function ImCard({ card, hint, imposters }) {
+function ImCard({ card, imposters }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -9267,8 +9261,8 @@ function ImCard({ card, hint, imposters }) {
   return (
     <button type="button" className={`im-card ${open ? 'open' : ''}`} disabled={!card} onClick={() => setOpen(v => !v)}>
       {!open ? <><b>🤫 Deine Karte</b><span>{card ? 'Antippen zum Ansehen, keiner darf mitgucken' : 'Wird geladen …'}</span></>
-        : card.imp ? <><span>Du bist der</span><b>🕵️ Imposter</b><span>{card.cat ? <>Kategorie: <strong>{card.cat}</strong></> : 'Du kennst das Wort nicht. Lass dir nichts anmerken!'}{imposters > 1 ? ` Es gibt ${imposters} Imposter.` : ''}</span></>
-        : <><span>{card.cat}</span><b>{card.word}</b><span>{hint === 'word' ? 'Vielleicht haben die anderen ein anderes Wort …' : 'Verrat es nicht zu deutlich!'}</span></>}
+        : card.imp ? <><span>Du bist der</span><b>🕵️ Imposter</b><span>Kategorie: <strong>{card.cat || '?'}</strong></span><span>Lass dir nichts anmerken!{imposters > 1 ? ` Es gibt ${imposters} Imposter.` : ''}</span></>
+        : <><span>{card.cat}</span><b>{card.word}</b><span>Verrat es nicht zu deutlich!</span></>}
     </button>
   );
 }
@@ -9288,7 +9282,6 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
   const everyone = members.map(m => m.expand?.user?.id).filter(Boolean);
   const [out, setOut] = useState([]);
   const [imposters, setImposters] = useState(1);
-  const [hint, setHint] = useState('none');
   const [max, setMax] = useState(5);
 
   const [picks, setPicks] = useState([]);
@@ -9303,7 +9296,7 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
     const imps = Math.min(imposters, maxImp);
     return (
       <PartyLobby row={row} kind="imposter" usersById={usersById} admin={admin} act={act}
-        rules={<>Alle bekommen heimlich dasselbe Wort, nur der <b>Imposter</b> nicht. Reihum sagt jeder etwas zu seinem Wort: deutlich genug, um nicht verdächtig zu sein, aber nicht so deutlich, dass der Imposter es errät. Dann stimmt ihr geheim ab. <b>Bleibt der Imposter unentdeckt: 3 Punkte. Erwischt, aber das Wort erraten: 2.</b> Für alle anderen: 1 Punkt für die richtige Stimme, noch einer, wenn er auffliegt und das Wort nicht errät.</>}>
+        rules={<>Alle bekommen heimlich dasselbe Wort, nur der <b>Imposter</b> nicht: Er sieht bloß die Oberkategorie. Reihum sagt jeder etwas zu seinem Wort: deutlich genug, um nicht verdächtig zu sein, aber nicht so deutlich, dass der Imposter es errät. Dann stimmt ihr geheim ab. <b>Bleibt der Imposter unentdeckt: 3 Punkte. Erwischt, aber das Wort erraten: 2.</b> Für alle anderen: 1 Punkt für die richtige Stimme, noch einer, wenn er auffliegt und das Wort nicht errät.</>}>
         <div className="gg-card">
           <div className="gg-card-head"><b>Wer spielt mit?</b><span>{players.length} {players.length === 1 ? 'Person' : 'Leute'}</span></div>
           <div className="gg-setup-people">
@@ -9312,11 +9305,6 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
                 onClick={() => setOut(o => o.includes(u) ? o.filter(x => x !== u) : [...o, u])}>{em(u)} {nm(u)}</button>
             ))}
           </div>
-          <div className="gg-card-head"><b>Der Imposter bekommt</b></div>
-          <div className="gg-seg im-seg">
-            {Object.entries(IM_HINT).map(([id, h]) => <button key={id} className={hint === id ? 'on' : ''} onClick={() => setHint(id)}>{h.label}</button>)}
-          </div>
-          <div className="gg-hint">{IM_HINT[hint].sub}</div>
           {maxImp > 1 && (
             <>
               <div className="gg-card-head"><b>Anzahl Imposter</b></div>
@@ -9330,7 +9318,7 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
             {[3, 5, 8, 0].map(n => <button key={n} className={`ww-mini-btn ${max === n ? 'green' : ''}`} onClick={() => setMax(n)}>{n || 'offen'}</button>)}
           </div>
           <div className="gg-hint">{players.length < 3 ? <span className="gg-setup-problem">⚠️ Es braucht mindestens 3 Leute.</span> : players.length === 3 ? 'Zu dritt geht es, ab 4 Leuten macht es mehr Spaß.' : 'Am Ende gibt es Leaderboard-Punkte nach Platz.'}</div>
-          <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || players.length < 3} onClick={() => act('startGame', { players, imposters: imps, hint, rounds: max }, 'Partie gestartet 🕵️')}><span>Partie starten</span></button>
+          <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || players.length < 3} onClick={() => act('startGame', { players, imposters: imps, rounds: max }, 'Partie gestartet 🕵️')}><span>Partie starten</span></button>
         </div>
       </PartyLobby>
     );
@@ -9366,7 +9354,7 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
 
         {round.phase === 'talk' && (
           <>
-            {plays ? <ImCard key={round.id} card={card} hint={game.hint} imposters={k} /> : <div className="gg-hint">Du setzt diese Partie aus.</div>}
+            {plays ? <ImCard key={round.id} card={card} imposters={k} /> : <div className="gg-hint">Du setzt diese Partie aus.</div>}
             <div className="gg-hint"><b style={{ color: 'var(--text)' }}>{nm(round.order[0])} fängt an.</b> Jeder sagt reihum ein Wort oder einen kurzen Satz zu seiner Karte. Macht so viele Durchgänge, wie ihr wollt.</div>
             <div className="im-order">{round.order.map((u, i) => <span key={u}><b>{i + 1}</b>{em(u)} {nm(u)}</span>)}</div>
             <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy} onClick={() => { if (confirm('Sind alle fertig mit Beschreiben? Dann wird abgestimmt.')) act('toVote', args); }}><span>Zur Abstimmung</span></button>
@@ -9402,7 +9390,7 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
             <div className="sk-result p3"><b>Erwischt: {list(caught)}</b><span>{round.imps.length > 1 ? `Imposter: ${list(round.imps)}` : 'Aber das Wort kann alles noch drehen.'}</span></div>
             {iAmCaught ? (
               <>
-                <div className="gg-hint">{game.hint === 'word' ? 'Du warst der Imposter! Die anderen hatten ein ähnliches Wort wie du.' : 'Letzte Chance!'} Errätst du das Wort der anderen, kriegst du 2 Punkte.</div>
+                <div className="gg-hint">Letzte Chance! Errätst du das Wort der anderen, kriegst du 2 Punkte.</div>
                 <input className="ww-input" value={guess} maxLength={60} placeholder="Welches Wort hatten die anderen?" onChange={e => setGuess(e.target.value)} />
                 <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy || !guess.trim()} onClick={() => act('guess', { ...args, text: guess })}><span>Raten</span></button>
                 <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Aufgeben, ohne zu raten?')) act('guess', { ...args, text: '' }); }}>Keine Ahnung</button>
@@ -9416,7 +9404,7 @@ function ImposterView({ me, row, members, admin, event, toast, onRefresh }) {
 
         {round.phase === 'done' && (
           <>
-            <div className="im-word"><span>{round.cat}</span><b>{round.word}</b>{game.hint === 'word' && <span>Imposter hatte: {round.other}</span>}</div>
+            <div className="im-word"><span>{round.cat}</span><b>{round.word}</b></div>
             <div className={`sk-result ${caught.length ? 'p3' : 'p0'}`}>
               <b>{!caught.length ? `${list(round.imps)} ${round.imps.length > 1 ? 'sind' : 'ist'} davongekommen!` : caught.length < round.imps.length ? `Nur ${list(caught)} erwischt` : `${list(caught)} erwischt!`}</b>
               <span>Imposter: {list(round.imps)}{round.guess ? ` · ${round.guess.text ? `geraten: „${round.guess.text}" ${round.guess.ok ? '✓' : '✗'}` : 'nicht geraten'}` : ''}</span>

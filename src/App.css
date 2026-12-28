@@ -3316,4 +3316,3 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .im-votes span:nth-child(2) { flex: 1; min-width: 0; color: var(--muted); }
 .im-votes b { color: var(--muted); font-variant-numeric: tabular-nums; }
 .im-votes b.gg-plus { color: var(--green); }
-.im-seg button { flex: 1 1 auto; padding: 9px 8px; }
