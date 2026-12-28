@@ -2539,10 +2539,10 @@ const NAV_MS = 300;
 const prefersReducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // A touch starting here should keep its normal meaning: text fields, sliders,
-// and horizontal scrollers that can still scroll back to the left.
+// drawing surfaces, and horizontal scrollers that can still scroll back to the left.
 function swipeBlocked(el, stop) {
   for (let n = el; n && n !== stop && n.nodeType === 1; n = n.parentElement) {
-    if (n.matches('input, textarea, select, [contenteditable="true"], [data-noswipe]')) return true;
+    if (n.matches('input, textarea, select, canvas, [contenteditable="true"], [data-noswipe]')) return true;
     if (n.scrollLeft > 0 && n.scrollWidth > n.clientWidth + 1) {
       const ox = getComputedStyle(n).overflowX;
       if (ox === 'auto' || ox === 'scroll') return true;
@@ -8247,7 +8247,8 @@ function WzDrawBoard({ eventId, turnId, editable, toast }) {
   };
 
   return (
-    <div className="wz-board">
+    // data-noswipe: a stroke from left to right must not swipe the page back.
+    <div className="wz-board" data-noswipe>
       <canvas ref={canvasRef} style={{ aspectRatio: `1 / ${WZ_RATIO}` }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} />
       {editable && (
