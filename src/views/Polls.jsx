@@ -64,10 +64,10 @@ function PollComposer({ onCancel, onSubmit }) {
 
   return (
     <div className="ww-poll-composer">
-      <label className="ww-label">FRAGE</label>
+      <label className="ww-label">Frage</label>
       <input className="ww-input" value={question} onChange={e => setQuestion(e.target.value)}
         placeholder="z.B. Was wollen wir essen?" maxLength={200} />
-      <label className="ww-label">ANTWORT-OPTIONEN</label>
+      <label className="ww-label">Antworten</label>
       {options.map((o, i) => (
         <div key={i} className="ww-poll-opt-row">
           <input className="ww-input" style={{ margin: 0 }} value={o} maxLength={60}
@@ -139,7 +139,7 @@ export function PollCard({ poll, me, admin, members, votes, onVote, onUpdate, on
           </div>
         )}
       </div>
-      {poll.closed && <div className="ww-poll-closed-tag">GESCHLOSSEN</div>}
+      {poll.closed && <div className="ww-poll-closed-tag">Beendet</div>}
 
       <div className="ww-poll-opts">
         {options.map(o => {
@@ -158,7 +158,7 @@ export function PollCard({ poll, me, admin, members, votes, onVote, onUpdate, on
 
       {poll.allowText && (
         <div className="ww-poll-text">
-          <label className="ww-label">DEINE ANTWORT (FREITEXT)</label>
+          <label className="ww-label">Deine Antwort</label>
           <div className="ww-poll-opt-row">
             <textarea className="ww-textarea" style={{ margin: 0 }} rows={2} value={text}
               onChange={e => setText(e.target.value)} disabled={poll.closed}

@@ -5,7 +5,7 @@
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (_) {}
-  const title = data.title || 'Boiz Weekend Manager 🍺';
+  const title = data.title || 'Boiz';
   const options = {
     body: data.body || '',
     icon: '/pwa-192x192.png',

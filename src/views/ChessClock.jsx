@@ -72,7 +72,7 @@ export function ChessClockView() {
         <p className="ww-muted" style={{ fontSize: 13, marginTop: -4 }}>
           Zwei Spieler, gegenüber. Wer fertig ist, tippt auf seine Seite — die Uhr des Gegners läuft.
         </p>
-        <label className="ww-label">MINUTEN PRO SPIELER</label>
+        <label className="ww-label">Minuten pro Person</label>
         <input className="ww-input" type="number" inputMode="numeric" min={1} max={180}
           value={minutes} onChange={e => setMinutes(e.target.value)} />
         <div className="ww-chess-presets">
@@ -82,7 +82,7 @@ export function ChessClockView() {
               onClick={() => setMinutes(p)}>{p} min</button>
           ))}
         </div>
-        <label className="ww-label" style={{ marginTop: 14 }}>INKREMENT (SEK PRO ZUG, OPTIONAL)</label>
+        <label className="ww-label" style={{ marginTop: 14 }}>Bonus-Sekunden pro Zug (optional)</label>
         <input className="ww-input" type="number" inputMode="numeric" min={0} max={60}
           value={increment} onChange={e => setIncrement(e.target.value)} />
         <button className="ww-big-cta green" onClick={start} style={{ marginTop: 18 }}>
@@ -102,7 +102,7 @@ export function ChessClockView() {
         disabled={!!flagged}
       >
         <span className="ww-chess-time">{fmtClock(topMs)}</span>
-        {flagged === 'top' && <span className="ww-chess-lost">ZEIT ABGELAUFEN</span>}
+        {flagged === 'top' && <span className="ww-chess-lost">Zeit abgelaufen</span>}
         {!flagged && active === 'top' && <span className="ww-chess-hint">du bist dran — tippen wenn fertig</span>}
       </button>
 
@@ -120,7 +120,7 @@ export function ChessClockView() {
         disabled={!!flagged}
       >
         <span className="ww-chess-time">{fmtClock(bottomMs)}</span>
-        {flagged === 'bottom' && <span className="ww-chess-lost">ZEIT ABGELAUFEN</span>}
+        {flagged === 'bottom' && <span className="ww-chess-lost">Zeit abgelaufen</span>}
         {!flagged && active === 'bottom' && <span className="ww-chess-hint">du bist dran — tippen wenn fertig</span>}
         {!flagged && active === null && <span className="ww-chess-hint">tippe nach deinem Zug</span>}
       </button>

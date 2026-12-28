@@ -153,7 +153,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
     <div className="ww-mod-panel">
       <div className="ww-kitty-header">
         <div className="ww-kitty-total">
-          <span className="ww-kitty-total-label">GESAMT</span>
+          <span className="ww-kitty-total-label">Gesamt</span>
           <span className="ww-kitty-total-val">{fmt(totalAmount)} €</span>
         </div>
         <button className="ww-icon-btn" onClick={openAdd} aria-label="Ausgabe hinzufügen">
@@ -234,7 +234,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
 
       {/* Final-status: everyone confirms when they've submitted all expenses */}
       <div className="ww-kitty-done">
-        <div className="ww-section-head"><h3>FERTIG-STATUS</h3></div>
+        <div className="ww-section-head"><h3>Wer ist fertig?</h3></div>
         {allDone ? (
           <div className="ww-kitty-alldone">✅ Alle fertig — ihr könnt jetzt ausgleichen! 💸</div>
         ) : (
@@ -259,14 +259,14 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
           title={editId ? '✏️ Ausgabe bearbeiten' : '💰 Ausgabe eintragen'}
           onClose={() => { setShowAdd(false); setEditId(null); }}
         >
-          <label className="ww-label">BESCHREIBUNG</label>
+          <label className="ww-label">Wofür?</label>
           <input
             className="ww-input"
             placeholder="z.B. Pizza, Getränke, Eintritt…"
             value={desc}
             onChange={e => setDesc(e.target.value)}
           />
-          <label className="ww-label">BETRAG (€)</label>
+          <label className="ww-label">Betrag in €</label>
           <input
             className="ww-input"
             type="text"
@@ -275,7 +275,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
             value={amount}
             onChange={e => setAmount(e.target.value)}
           />
-          <label className="ww-label">BEZAHLT VON</label>
+          <label className="ww-label">Wer hat bezahlt?</label>
           <div className="ww-kitty-pickers">
             {parties.map(p => (
               <button
@@ -288,7 +288,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
               </button>
             ))}
           </div>
-          <label className="ww-label">BETEILIGT</label>
+          <label className="ww-label">Für wen?</label>
           <div className="ww-kitty-pickers">
             {parties.map(p => (
               <button
@@ -302,7 +302,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
             ))}
           </div>
 
-          <label className="ww-label">AUFTEILUNG</label>
+          <label className="ww-label">Wie aufteilen?</label>
           <p className="ww-muted" style={{ fontSize: 11, marginTop: -4 }}>
             Standard: alle teilen gleich. Tippe auf <b>=</b>, um jemandem einen festen
             Betrag (<b>€</b>) oder Prozentsatz (<b>%</b>) zu geben — der Rest wird
@@ -341,7 +341,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
             </div>
           )}
 
-          <label className="ww-label">EXTERNE PERSON (nicht in der App)</label>
+          <label className="ww-label">Jemand ohne App dazunehmen</label>
           {externals.length > 0 && (
             <div className="ww-kitty-ext-list">
               {externals.map(x => (

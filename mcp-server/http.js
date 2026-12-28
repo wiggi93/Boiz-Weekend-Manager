@@ -183,24 +183,23 @@ const loginPage = (lid, error) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Boiz — Verbinden</title>
 <style>
-  :root { --grad: linear-gradient(135deg, #7c5cff 0%, #4cc9f0 130%); }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100dvh; display:flex; align-items:center; justify-content:center;
-    background: radial-gradient(900px 480px at 85% -12%, rgba(124,92,255,.16), transparent 60%), #07080d;
-    color:#f2f3f7; font-family: system-ui, -apple-system, sans-serif; padding:20px; }
-  .card { width:100%; max-width:380px; background:#12141d; border:1px solid #262b3a; border-radius:16px; padding:26px; }
+    background: #120b0e;
+    color:#fff5ec; font-family: system-ui, -apple-system, sans-serif; padding:20px; }
+  .card { width:100%; max-width:380px; background:#21161b; border:1px solid #3a2930; border-radius:16px; padding:26px; }
   h1 { font-size:22px; margin:0 0 4px; }
-  p.sub { color:#8b90a3; font-size:13px; margin:0 0 20px; line-height:1.5; }
-  label { display:block; font-size:11px; letter-spacing:.12em; color:#8b90a3; margin:14px 0 6px; text-transform:uppercase; }
-  input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid #262b3a; background:#0d0f16; color:#f2f3f7; font-size:15px; }
-  input:focus { outline:none; border-color:#8b7bff; }
-  button { width:100%; margin-top:20px; padding:14px; border:0; border-radius:14px; background:var(--grad);
-    color:#fff; font-size:16px; font-weight:700; cursor:pointer; }
+  p.sub { color:#b8a1a8; font-size:13px; margin:0 0 20px; line-height:1.5; }
+  label { display:block; font-size:11px; letter-spacing:.12em; color:#b8a1a8; margin:14px 0 6px; text-transform:uppercase; }
+  input { width:100%; padding:12px 14px; border-radius:12px; border:1px solid #3a2930; background:#1a1115; color:#fff5ec; font-size:15px; }
+  input:focus { outline:none; border-color:#ff5f95; }
+  button { width:100%; margin-top:20px; padding:14px; border:0; border-radius:14px; background:#ff5f95;
+    color:#2a0514; font-size:16px; font-weight:700; cursor:pointer; }
   .err { margin-top:14px; background:rgba(239,68,68,.12); border:1px solid #ef4444; color:#fca5a5;
     padding:10px 12px; border-radius:10px; font-size:13px; }
 </style></head><body>
 <div class="card">
-  <h1>🍻 Boiz verbinden</h1>
+  <h1>🪩 Boiz verbinden</h1>
   <p class="sub">Melde dich mit deinem normalen Boiz-Account an. Claude bekommt danach genau die Rechte, die du auch in der App hast.</p>
   <form method="post" action="/login">
     <input type="hidden" name="lid" value="${esc(lid)}">

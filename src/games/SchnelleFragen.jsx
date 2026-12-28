@@ -91,7 +91,7 @@ function SchnelleFragenGame({ state, onPatch, SCHNELLE_FRAGEN }) {
     onPatch({ qIds: d, currentIdx: safeIdx + 1 });
   };
   const reshuffle = async () => {
-    if (!await appConfirm('5 neue Fragen ziehen?', { title: 'Neue Runde?', destructive: false, okLabel: 'NEUE 5' })) return;
+    if (!await appConfirm('5 neue Fragen ziehen?', { title: 'Neue Runde?', destructive: false, okLabel: 'Neue Fragen' })) return;
     onPatch({ qIds: pickFive(SCHNELLE_FRAGEN), currentIdx: 0 });
   };
 

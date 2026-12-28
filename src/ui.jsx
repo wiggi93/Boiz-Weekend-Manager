@@ -1,6 +1,7 @@
+import { mirrorBallTiles } from './lib/mirrorball.js';
 import { useState, useEffect, useRef } from 'react';
 import { flushSync, createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Settings, X, ArrowLeft } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Settings, X, ArrowLeft } from 'lucide-react';
 
 // ---- Confirm singleton (no prop drilling) ----
 // All components call appConfirm() directly; the root App wires up the setState.
@@ -55,8 +56,8 @@ export function BootScreen() {
   return (
     <div className="ww-boot">
       <div className="ww-boot-inner">
-        <div className="ww-boot-emoji">🍺</div>
-        <div className="ww-boot-text">LOADING</div>
+        <MirrorBall size={112} />
+        <div className="ww-boot-text">Boiz</div>
       </div>
     </div>
   );
@@ -161,6 +162,18 @@ export function useSwipeBack(hostRef, { enabled, getLayers, onCommit }) {
 }
 
 // iOS-style large title, with an optional back link above it.
+// The mirror ball. `hang` puts it on a string at the top right of a page.
+const BALL = mirrorBallTiles(9);
+export function MirrorBall({ size = 64, still, hang }) {
+  const ball = (
+    <svg className={`mb ${still ? 'still' : ''}`} width={size} height={size} viewBox="-101 -101 202 202" aria-hidden="true">
+      <circle r="100" fill="#1a1014" />
+      {BALL.map((t, i) => <path key={i} d={t.d} fill={t.fill} className={t.spark ? 'spark' : undefined} style={t.spark ? { '--f': t.fill } : undefined} />)}
+    </svg>
+  );
+  return hang ? <div className="mb-hang">{ball}</div> : ball;
+}
+
 export function PageHeader({ title, subtitle, back, onBack, right }) {
   return (
     <div className="ab-page-head">
@@ -173,6 +186,19 @@ export function PageHeader({ title, subtitle, back, onBack, right }) {
       </div>
       {subtitle && <div className="ab-subtitle">{subtitle}</div>}
     </div>
+  );
+}
+
+// Rules of a game: open the first time, afterwards folded away.
+export function GameRules({ id, children }) {
+  const key = `boiz_rules_${id}`;
+  const [open] = useState(() => { try { return !localStorage.getItem(key); } catch (_) { return true; } });
+  useEffect(() => { try { localStorage.setItem(key, '1'); } catch (_) {} }, [key]);
+  return (
+    <details className="gg-rules" open={open}>
+      <summary>So geht’s <ChevronDown size={18} /></summary>
+      <div>{children}</div>
+    </details>
   );
 }
 
@@ -229,7 +255,7 @@ export function rankBadge(i) {
 // Shared palette (team split etc.)
 // ============================================================
 
-export const ENTRANT_PALETTE = ['#8b7bff', '#22c55e', '#4cc9f0', '#ef4444', '#f59e0b', '#a855f7', '#eab308', '#ec4899'];
+export const ENTRANT_PALETTE = ['#ff5f95', '#3ddc84', '#4cc9f0', '#ffc24b', '#b58cff', '#ff7a3d', '#d7e34a', '#8fb3ff'];
 
 // ============================================================
 // Live settings drawer

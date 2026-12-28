@@ -8,7 +8,7 @@ import {
 } from '../lib/points.js';
 import { CouplesContext } from '../teams.jsx';
 import { PushHint } from './PushHint.jsx';
-import { PageHeader, StatPill, rankBadge } from '../ui.jsx';
+import { MirrorBall, PageHeader, StatPill, rankBadge } from '../ui.jsx';
 
 // ============================================================
 // Start tab: what needs me right now + the standings
@@ -132,6 +132,7 @@ export function StartView({
 
   return (
     <div className="ab-page">
+      <MirrorBall size={70} hang />
       <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} subtitle={formatEventDates(event)} />
       <PushHint />
 

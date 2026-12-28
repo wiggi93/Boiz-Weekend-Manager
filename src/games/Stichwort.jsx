@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { swAction, getMySwSecret } from '../api.js';
 import { swRemaining, swTurnInfo } from '../lib/points.js';
 import { GgTeamSetup, GgPointsSettings } from '../teams.jsx';
-import { ENTRANT_PALETTE } from '../ui.jsx';
+import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
 
 function SwBoard({ game, keyMap, colorOf, canGuess, sel, onSel, busy, showAll }) {
   const revealed = game.revealed || {};
@@ -103,10 +103,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
   if (!game) {
     return (
       <div className="gg">
-        <div className="gg-rules">
-          <b>So geht's</b>
-          <span>25 Wörter liegen aus. Jedes Team hat eigene Wörter, dazu gibt es neutrale Wörter und eine <b>Falle</b>. Nur die Tippgeber sehen, was wem gehört. Der Tippgeber gibt <b>ein Wort plus eine Zahl</b> als Hinweis, sein Team tippt bis zu Zahl+1 Wörter an. Eigenes Wort: abgedeckt, weiter. Fremdes oder neutrales Wort: Zug vorbei. Falle: sofort verloren. Wer zuerst alle eigenen Wörter abgedeckt hat, gewinnt.</span>
-        </div>
+        <GameRules id="sw">25 Wörter liegen aus. Jedes Team hat eigene Wörter, dazu gibt es neutrale Wörter und eine <b>Falle</b>. Nur die Tippgeber sehen, was wem gehört. Der Tippgeber gibt <b>ein Wort plus eine Zahl</b> als Hinweis, sein Team tippt bis zu Zahl+1 Wörter an. Eigenes Wort: abgedeckt, weiter. Fremdes oder neutrales Wort: Zug vorbei. Falle: sofort verloren. Wer zuerst alle eigenen Wörter abgedeckt hat, gewinnt.</GameRules>
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy} maxTeams={4}

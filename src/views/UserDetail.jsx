@@ -71,13 +71,13 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
     >
       <div className="ww-detail">
         <div className="ww-detail-total">
-          <div className="ww-detail-total-label">PUNKTE GESAMT</div>
+          <div className="ww-detail-total-label">Punkte gesamt</div>
           <div className="ww-detail-total-val">{total}</div>
         </div>
 
         {admin && onSetBonus && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">⚖️ HOST: PUNKTE ANPASSEN</div>
+            <div className="ww-detail-section-head">⚖️ Punkte anpassen</div>
             <div className="ww-bonus-row">
               {[-5, -1, +1, +5].map(d => (
                 <button key={d} className={`ww-mini-btn ${d < 0 ? 'red' : 'green'}`} onClick={() => adjustBonus(d)}>
@@ -95,7 +95,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {compBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🏆 WETTKÄMPFE</div>
+            <div className="ww-detail-section-head">🏆 Wettkämpfe</div>
             {compBreakdown.map(({ c, played, wins, pts }) => (
               <DetailRow key={c.id} label={`${c.emoji || '🏆'} ${c.name} · ${wins} ${c.format === 'ranking' ? '× Platz 1' : (wins === 1 ? 'Sieg' : 'Siege')} aus ${played}`} pts={pts} />
             ))}
@@ -105,7 +105,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {jeopardyBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎤 JEOPARDY</div>
+            <div className="ww-detail-section-head">🎤 Jeopardy</div>
             {jeopardyBreakdown.map(({ roundNo, place, roundScore, pts }) => (
               <DetailRow key={roundNo} label={`Runde ${roundNo} · Platz ${place} (${roundScore} Frage-Pkt)`} pts={pts} />
             ))}
@@ -115,7 +115,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {ggBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🧠 GLEICH GEDACHT</div>
+            <div className="ww-detail-section-head">🧠 Gleich gedacht</div>
             {ggBreakdown.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place} (${x.score} Treffer)`} pts={x.pts} />
             ))}
@@ -125,7 +125,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {partyRows.map(([kind, list]) => (
           <div key={kind} className="ww-detail-section">
-            <div className="ww-detail-section-head">{moduleById(kind).icon} {moduleById(kind).name.toUpperCase()}</div>
+            <div className="ww-detail-section-head">{moduleById(kind).icon} {moduleById(kind).name}</div>
             {list.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.place === 1 ? ' 🏆' : ''} (${x.score} Spielpunkte)`} pts={x.pts} />
             ))}
@@ -134,7 +134,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
         ))}
         {wzBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎪 BOIZTIVITY</div>
+            <div className="ww-detail-section-head">🎪 BoizTivity</div>
             {wzBreakdown.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.place === 1 ? ' 🏆' : ''} (${x.score} Spielpunkte)`} pts={x.pts} />
             ))}
@@ -143,7 +143,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
         )}
         {swBreakdown.length > 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🗝️ BOIZNAMES</div>
+            <div className="ww-detail-section-head">🗝️ BoizNames</div>
             {swBreakdown.map(x => (
               <DetailRow key={x.gameNo} label={`Partie ${x.gameNo} · Platz ${x.place}${x.v2 ? (x.place === 1 ? ' 🏆' : ` (noch ${x.score} Wörter)`) : ` (${x.score} Spielpunkte)`}`} pts={x.pts} />
             ))}
@@ -153,7 +153,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {challengePts !== 0 && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🎯 CHALLENGES</div>
+            <div className="ww-detail-section-head">🎯 Challenges</div>
             {(challenges || []).filter(c => c.status === 'done' && c.toUser === user.id).map(c => (
               <DetailRow key={c.id} label={c.secret ? '🤫 Geheime Challenge' : (c.text || 'Challenge')} pts={Number(c.reward) || 0} />
             ))}
@@ -173,7 +173,7 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
 
         {(evFood || evDrink) && (
           <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🍽 WÜNSCHE FÜR DIESES EVENT</div>
+            <div className="ww-detail-section-head">🍽 Essen und Trinken</div>
             {evFood && <div className="ww-detail-wish"><b>Essen:</b> {evFood}</div>}
             {evDrink && <div className="ww-detail-wish"><b>Trinken:</b> {evDrink}</div>}
           </div>

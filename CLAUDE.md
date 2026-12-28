@@ -9,6 +9,10 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - **Build**: GitHub Actions (`.github/workflows/docker.yml`) builds multi-arch images on every push to `master` and pushes to Docker Hub (`profdrdisco/boiz-weekend-manager`, `profdrdisco/boiz-weekend-backend`). A `deploy` job then calls a Watchtower HTTP API webhook on the HTPC which pulls + recreates the boiz containers automatically. **No manual `docker pull` needed after merging.**
 - **Auth model**: PocketBase users with three global roles — `admin` (everything), `host` (can create events), `member` (can only join). Inside an event, the creator can also delegate "event-host" rights via `events.hostUsers` (json array).
 
+## Look
+
+Disco theme ("Dr. Disco"): warm black, cream text, pink (`--amber`, historic name) for everything tappable, gold (`--gold`) for unread badges and points, red only for danger. Page titles and big numbers use `--display` (Shrikhand, `src/shrikhand.woff2`, OFL), everything else the system font. `MirrorBall` (ui.jsx, tiles from `src/lib/mirrorball.js`) is the logo; `hang` puts it on a page. No gradients on buttons, no all-caps labels, text at least 12px. Text on the accent colour is `--on-accent`.
+
 ## Data model essentials
 
 - `users` (PB auth collection, extended) — `displayName`, `emoji`, `role`, food/drink/allergy wishes

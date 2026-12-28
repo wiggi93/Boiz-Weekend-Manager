@@ -238,7 +238,7 @@ export function GgPointsSettings({ gg, onClose, onSave, title = 'Gleich gedacht 
       <p className="ww-muted" style={{ fontSize: 14, marginTop: 0 }}>
         Am Ende einer Partie bekommt jeder aus einem Team Leaderboard-Punkte nach dem Platz des Teams. Gleichstand teilt sich den besseren Platz.
       </p>
-      <label className="ww-label">PUNKTE FÜR PLATZ 1, 2, 3 …</label>
+      <label className="ww-label">Punkte in der Rangliste für Platz 1, 2, 3 …</label>
       <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} inputMode="numeric" />
       <button className="ww-big-cta" style={{ marginTop: 12 }} onClick={async () => {
         const arr = pts.split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n) && n >= 0);

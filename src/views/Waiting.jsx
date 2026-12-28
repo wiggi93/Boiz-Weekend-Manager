@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react';
+import { MirrorBall } from '../ui.jsx';
 import { formatEventDates } from '../lib/format.js';
 import { PollCard } from './Polls.jsx';
 import { PushHint } from './PushHint.jsx';
@@ -16,6 +17,7 @@ export function WaitingScreen({ event, me, polls = [], pollVotes = [], onVote, s
   return (
     <div className="ab-page wt">
       <div className="wt-hero">
+        <MirrorBall size={96} hang />
         {left > 0 ? <><b className="wt-days">{left}</b><span className="wt-unit">{left === 1 ? 'Tag noch' : 'Tage noch'}</span></>
           : <span className="wt-soon">{left === 0 ? 'Heute geht’s los' : 'Bald geht’s los'}</span>}
         <h1 className="ab-title">{event.name}</h1>
