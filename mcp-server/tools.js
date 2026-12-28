@@ -107,7 +107,7 @@ export function registerTools(server, ctx) {
   };
 
 
-  // ---------- Wettkämpfe helpers (same math as matchPointsFor in src/App.jsx) ----------
+  // ---------- Wettkämpfe helpers (same math as matchPointsFor in src/lib/points.js) ----------
   const placePointsOf = (c) => (Array.isArray(c?.placePoints) && c.placePoints.length ? c.placePoints : [5, 3, 1]);
   function matchPointsFor(userId, comp, m) {
     if (comp?.format === 'ranking') {
@@ -139,7 +139,7 @@ export function registerTools(server, ctx) {
   }
 
   /** Same math as the app's kittySettlement, so numbers match exactly. */
-  /** Mirrors expenseShares() in src/App.jsx — keep the two in sync. */
+  /** Mirrors expenseShares() in src/lib/points.js — keep the two in sync. */
   function expenseShares(exp, validIds) {
     const parts = (exp.participants || []).filter(pid => validIds.includes(pid));
     if (parts.length === 0) return {};

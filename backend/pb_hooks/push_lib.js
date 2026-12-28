@@ -192,7 +192,7 @@ function notify(app, n) {
 }
 
 // What each participant owes for ONE kitty expense. Mirrors expenseShares()
-// in src/App.jsx (and mcp-server/tools.js) — keep the three in sync.
+// in src/lib/points.js (and mcp-server/tools.js) — keep the three in sync.
 // Without a `shares` map this is a plain even split, i.e. the old behaviour.
 function expenseShares(exp) {
   const parts = Array.isArray(exp.participants) ? exp.participants.filter(Boolean) : [];
