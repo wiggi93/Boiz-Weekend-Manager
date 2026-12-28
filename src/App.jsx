@@ -202,9 +202,10 @@ export default function App() {
   useEffect(() => { _initConfirm(setConfirmDlg); return () => _initConfirm(null); }, []);
 
   const showToast = (msg) => {
-    setToast({ msg, id: Date.now() });
-    // Clear after animation completes (2.8s) + small buffer
-    setTimeout(() => setToast(t => (t && Date.now() - t.id >= 2600) ? null : t), 3000);
+    const id = Date.now();
+    const ms = Math.min(6000, Math.max(2800, String(msg).length * 70)); // longer texts stay longer
+    setToast({ msg, id, ms });
+    setTimeout(() => setToast(t => (t?.id === id ? null : t)), ms + 200);
   };
 
   const showEventNotification = useCallback(async (eventName, kind) => {
@@ -1275,7 +1276,7 @@ export default function App() {
       const boards = opts.boards === 2 ? 2 : 1;
       const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise, boards, split: boards === 2 ? Number(opts.split) || 0 : 0 });
       if (res?.instant) showToast('Die Runde ist startklar ⚡');
-      else showToast('Fragen werden geschrieben. Du bekommst Bescheid, wenn die Runde fertig ist.');
+      else showToast('Die Fragen werden geschrieben. Du bekommst Bescheid.');
       const fresh = await getJeopardy(currentEventId).catch(() => null);
       if (fresh) { jeopardyRef.current = fresh; setJeopardy(fresh); }
     } catch (e) {
