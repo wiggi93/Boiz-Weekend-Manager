@@ -3316,3 +3316,23 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .im-votes span:nth-child(2) { flex: 1; min-width: 0; color: var(--muted); }
 .im-votes b { color: var(--muted); font-variant-numeric: tabular-nums; }
 .im-votes b.gg-plus { color: var(--green); }
+
+/* ============ Couples ============ */
+.cpl { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 16px; background: var(--card); margin-bottom: 18px; }
+.cpl-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 10px; border-radius: 12px; background: var(--card-2); }
+.cpl-emo { font-size: 20px; letter-spacing: -2px; }
+.cpl-names { flex: 1; min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpl-x { width: 44px; height: 44px; border: none; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.cpl-hint { font-size: 14px; line-height: 1.4; color: var(--muted); }
+.cpl-free { display: flex; flex-wrap: wrap; gap: 6px; }
+.cpl-free .gg-setup-person { flex-direction: row; min-height: 40px; align-items: center; }
+.cpl-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.cpl-with { font-size: 13px; font-weight: 600; color: var(--muted); }
+.cpl-mode { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.cpl-mode .gg-seg { flex: 1; }
+.ww-board-row.couple { grid-template-columns: 30px 48px 1fr 60px; cursor: default; }
+.ww-board-row.couple .ww-board-bar-wrap { display: none; }
+.ww-board-row.couple .ww-board-emoji { letter-spacing: -3px; }
+.ww-board-row.couple .ww-board-name { min-width: 0; overflow-wrap: anywhere; }
+.ch-entry .ch-btn.secondary { background: rgba(255, 255, 255, 0.1); }
+.ch-photo-btns .ch-btn { padding: 0 8px; white-space: nowrap; }

@@ -729,9 +729,11 @@ export async function createChallenge({ eventId, toUser, text, reward, secret = 
 // participant (their personal photo + verdict). The creator sets the reward;
 // the host/creator resolves each participant ✓/✗. `participants` already
 // includes the creator when they chose to take part.
-export async function createGroupChallenge({ eventId, participants, text, reward, isPhoto = false }) {
+// `couples` ([[a, b], …]) instead: one shared entry per couple.
+export async function createGroupChallenge({ eventId, participants, couples, text, reward, isPhoto = false }) {
   const me = pb.authStore.record.id;
-  const takers = Array.from(new Set((participants || []).filter(Boolean)));
+  const pairs = Array.isArray(couples) && couples.length ? couples : null;
+  const takers = Array.from(new Set((pairs ? pairs.flat() : participants || []).filter(Boolean)));
   const rec = await pb.collection('challenges').create({
     event: eventId,
     fromUser: me,
@@ -744,11 +746,25 @@ export async function createGroupChallenge({ eventId, participants, text, reward
     isPhoto: !!isPhoto,
     group: true,
     participants: takers,
+    couples: !!pairs,
   });
-  await Promise.all(takers.map(uid =>
-    pb.collection('challenge_entries').create({ event: eventId, challenge: rec.id, user: uid, status: 'pending' })
+  await Promise.all((pairs || takers.map(uid => [uid, ''])).map(([user, partner]) =>
+    pb.collection('challenge_entries').create({ event: eventId, challenge: rec.id, user, partner: partner || '', status: 'pending' })
   ));
   return rec;
+}
+
+// ---- Couples of an event (events.couples, written by the server only) ----
+// partner '' splits the couple up. → the new list
+export async function setCouple(eventId, user, partner) {
+  const res = await fetch(`${PB_URL}/api/couples/set`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: pb.authStore.token },
+    body: JSON.stringify({ eventId, user, partner: partner || '' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `couples failed (${res.status})`);
+  return data.couples || [];
 }
 
 // ---- Challenge group votes (one row per challenge+voter+phase) ----
@@ -784,9 +800,11 @@ export async function updateChallengeEntry(id, patch) {
 }
 // A participant uploads their own photo proof (multipart). The backend guard
 // (challenges.pb.js) ensures a plain participant can only touch the photo field.
-export async function uploadChallengeEntryPhoto(entryId, file) {
+// With `claim` the upload also reports the entry as done.
+export async function uploadChallengeEntryPhoto(entryId, file, claim = false) {
   const fd = new FormData();
   fd.append('photo', file);
+  if (claim) fd.append('status', 'claimed');
   return pb.collection('challenge_entries').update(entryId, fd);
 }
 export function challengeEntryPhotoUrl(entry, thumb) {
