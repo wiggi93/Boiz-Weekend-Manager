@@ -3227,3 +3227,33 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jc-shown-cell .jc-art.small.flag { width: 84px; height: 63px; border-radius: 6px; }
 .jc-shown-name { font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jc-shown-team { font-size: 10px; color: var(--muted); }
+.jc-art.photo { width: fit-content; max-width: 100%; min-height: 120px; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.15), 0 4px 14px rgba(0,0,0,.25); }
+.jc-art.photo canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(260px, 34dvh); }
+.jc-art.photo.small { min-height: 0; border-radius: 8px; box-shadow: none; }
+.jc-art.photo.small canvas { max-width: 100%; max-height: 90px; }
+.jc-photo-wait { padding: 30px 20px; font-size: 12px; color: var(--muted); text-align: center; }
+.jp-editor { display: flex; flex-direction: column; gap: 10px; }
+.jp-stage { position: sticky; top: -18px; z-index: 2; margin: -18px -4px 0; padding: 18px 4px 6px; background: var(--bg-2); }
+.jp-editor canvas { display: block; margin: 0 auto; max-width: 100%; max-height: 32dvh; width: auto; height: auto; border-radius: 12px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.jp-editor canvas.draw { touch-action: none; }
+.jp-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.jp-modes button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; border-radius: 12px; background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.jp-modes button i { font-style: normal; font-size: 18px; }
+.jp-modes button.on { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.18); }
+.jp-range { display: flex; align-items: center; gap: 12px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.jp-range span { flex-shrink: 0; min-width: 96px; }
+.jp-range input { flex: 1; min-width: 0; accent-color: var(--amber); height: 30px; }
+.jp-actions { display: flex; align-items: center; gap: 14px; min-height: 28px; }
+.jp-actions .gg-link:disabled { opacity: .35; }
+.jp-target { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.jp-target i { width: 24px; height: 24px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.jp-upload { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; border-radius: 12px; border: 1.5px dashed var(--border-2); font-size: 14px; font-weight: 700; cursor: pointer; }
+.jp-upload input { display: none; }
+.jp-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.jp-cell { position: relative; min-width: 0; background: var(--card-2); border-radius: 12px; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
+.jp-cell img, .jp-ph { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; background: var(--card); }
+.jp-cell-name { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jp-cell-name i { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.jp-cell small { font-size: 10px; color: var(--muted); }
+.jp-cell button { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 9px; border: 0; background: rgba(0,0,0,.65); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.jp-editor .ww-big-cta:disabled { opacity: .4; box-shadow: none; }

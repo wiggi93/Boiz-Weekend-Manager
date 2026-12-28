@@ -556,36 +556,52 @@ const GEN_STALE_MS = 6 * 60 * 1000;
 
 // ---- Farbgedächtnis ---------------------------------------------------------------
 //
-// A category whose 5 tiles are colour rounds: a logo or flag with one striking
-// colour left out. Everybody dials that colour in secret (hue / saturation /
+// A category whose 5 tiles are colour rounds: a logo, flag or picture with one
+// striking colour left out. Everybody dials that colour in secret (hue / saturation /
 // brightness), the host reveals, the team with the best average gets the
-// points (always 300, on board 2 600). Built from jeo_colors.js, no AI.
+// points (always 300, on board 2 600). Built from jeo_colors.js,
+// jeo_photos.js and the hosts' uploads (jeo_color_images), no AI.
 
 const COLOR_CAT = "Farbgedächtnis";
 const isColorCat = (c) => catKey(c) === catKey(COLOR_CAT);
 
-// 5 items for one column: 3 logos (at least one multi-colour) + 2 flags,
-// nothing this event had before.
-function colorQuestions(jrec, cat, takenIds) {
-  const items = require(`${__hooks}/jeo_colors.js`).JEO_COLOR_ITEMS;
+// Pictures: the built-in free photos (jeo_photos.js) plus everything hosts
+// uploaded (jeo_color_images). `own` = uploaded for this very event.
+function colorPictures(app, eventId) {
+  const list = require(`${__hooks}/jeo_photos.js`).JEO_COLOR_PHOTOS.map(p => ({ id: p.id, kind: "photo", name: p.name, hex: p.hex, src: p.src }));
+  let recs = [];
+  try { recs = app.findRecordsByFilter("jeo_color_images", "id != ''", "-created", 1000, 0); } catch (_) {}
+  for (const r of recs) list.push({
+    id: `pic-${r.id}`, kind: "photo", name: r.getString("name"), hex: r.getString("hex"),
+    rec: r.id, image: r.getString("image"), mask: r.getString("mask"), own: r.getString("event") === eventId,
+  });
+  return list;
+}
+
+// 5 items for one column, nothing this event had before: 2 pictures (3 if
+// hosts uploaded enough for this event, their pictures always go first),
+// 1 flag, the rest logos (at least one multi-colour).
+function colorQuestions(app, jrec, cat, takenIds) {
+  const items = require(`${__hooks}/jeo_colors.js`).JEO_COLOR_ITEMS.concat(colorPictures(app, jrec.getString("event")));
   const used = {};
   for (const r of parseArr(jrec, "rounds")) for (const q of ((r && r.questions) || [])) if (q && q.color) used[q.color.id] = true;
-  for (const id in takenIds) used[id] = true;
-  const pick = (ok, n) => {
+  const pick = (ok, n, noRepeat) => {
     let pool = items.filter(i => ok(i) && !used[i.id] && !takenIds[i.id]);
-    if (pool.length < n) pool = items.filter(i => ok(i) && !takenIds[i.id]); // catalog used up: repeats
+    if (pool.length < n && !noRepeat) pool = items.filter(i => ok(i) && !takenIds[i.id]); // catalog used up: repeats
     const got = shuffle(pool.slice()).slice(0, n);
     for (const i of got) takenIds[i.id] = true;
     return got;
   };
+  const own = pick(i => i.own, 3, true);
+  const pics = own.concat(own.length < 2 ? pick(i => i.kind === "photo", 2 - own.length) : []);
+  const flags = pick(i => i.kind === "flag", 1);
   const multi = pick(i => i.kind === "logo" && i.multi, 1);
-  const chosen = shuffle(multi.concat(pick(i => i.kind === "logo", 3 - multi.length), pick(i => i.kind === "flag", 2)));
+  const chosen = shuffle(pics.concat(flags, multi, pick(i => i.kind === "logo", 5 - pics.length - flags.length - multi.length)));
+  const label = { flag: "Flagge", logo: "Logo", photo: "Bild" };
   return chosen.map((it, i) => {
-    return {
-      category: cat, level: i + 1, type: "color", a: it.name,
-      q: it.kind === "flag" ? `Flagge: ${it.name}` : `Logo: ${it.name}`,
-      color: { id: it.id, kind: it.kind, name: it.name, hex: it.hex, svg: it.svg },
-    };
+    const color = { id: it.id, kind: it.kind, name: it.name, hex: it.hex };
+    for (const k of ["svg", "src", "rec", "image", "mask"]) if (it[k]) color[k] = it[k];
+    return { category: cat, level: i + 1, type: "color", a: it.name, q: `${label[it.kind]}: ${it.name}`, color };
   });
 }
 
@@ -796,7 +812,7 @@ function startRound(app, o) {
     parts[f.category].push(f);
   }
   const colorIds = {};
-  for (const c of categories) if (isColorCat(c)) parts[c] = colorQuestions(o.jrec, c, colorIds);
+  for (const c of categories) if (isColorCat(c)) parts[c] = colorQuestions(app, o.jrec, c, colorIds);
   aiCats = aiCats.filter(c => !isColorCat(c));
   const pending = [], poolServed = [];
   for (const cat of aiCats) {

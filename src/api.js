@@ -391,6 +391,25 @@ export async function getMyJeoColorGuess(qkey) {
   }
 }
 
+// Farbgedächtnis pictures uploaded by hosts (general catalog). Files are
+// protected: every fetch needs a fresh short-lived token.
+export const listJeoColorImages = () => pb.collection('jeo_color_images').getFullList({ sort: '-created', expand: 'by', requestKey: null });
+export async function addJeoColorImage(eventId, { name, hex, image, mask }) {
+  const fd = new FormData();
+  fd.append('name', name);
+  fd.append('hex', hex);
+  fd.append('event', eventId);
+  fd.append('by', pb.authStore.record?.id || '');
+  fd.append('image', image, 'bild.jpg');
+  fd.append('mask', mask, 'maske.png');
+  return pb.collection('jeo_color_images').create(fd);
+}
+export const deleteJeoColorImage = (id) => pb.collection('jeo_color_images').delete(id);
+export async function jeoColorImageUrls(recId, files, thumb) {
+  const token = await pb.files.getToken({ requestKey: null });
+  return files.map(f => pb.files.getURL({ id: recId, collectionName: 'jeo_color_images' }, f, { token, ...(thumb ? { thumb } : {}) }));
+}
+
 // Start a round. Returns right away: { instant: true } when every category
 // came from the question catalog (the round is already saved), otherwise
 // { pending: true } — the server generates in the background and the
