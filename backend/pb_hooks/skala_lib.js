@@ -6,7 +6,7 @@
 // sees a category with a scale from 1 to 10 ("Todesursache", 1 = scheiße,
 // 10 = geil), only the performer sees the number. They name an example that
 // fits the number, the rest of the team picks a number together (`aim` is
-// shared live) and locks it in. Exact = 3 points, 1 off = 2, 2 off = 1.
+// shared live) and locks it in. Exact = 2 points, 1 off = 1.
 // After `rounds` turns per team the Partie ends (0 = open end).
 //
 // turn: { id, team, performer, cat, lo, hi, own, swaps, phase clue|guess|show,
@@ -18,7 +18,7 @@ const SWAPS = 3;
 const push = { title: "🌡️ Boizometer startet", body: "Wie geil ist das auf einer Skala von 1 bis 10? Schnapp dir dein Handy." };
 
 const lib = () => require(`${__hooks}/party_lib.js`);
-const ptsFor = (d) => Math.max(0, 3 - Math.abs(d));
+const ptsFor = (d) => Math.max(0, 2 - Math.abs(d));
 
 function pickCategory(ctx, skip) {
   const all = require(`${__hooks}/skala_cats.js`).SKALA_CATS;
