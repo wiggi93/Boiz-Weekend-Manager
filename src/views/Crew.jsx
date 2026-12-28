@@ -47,7 +47,7 @@ export function CrewView({ members, statsMap, event, competitions, matches, jeop
                 <div className="ww-crew-name">{u.displayName || u.email}{u.id === myId && <span className="ww-you">Du</span>}
                   {partnerIn(couples, u.id) && <span className="cpl-with">💞 {nameOf(partnerIn(couples, u.id))}</span>}
                 </div>
-                <div className="ww-crew-pts">{points} pkt</div>
+                <div className="ww-crew-pts">{points} Pkt</div>
               </button>
               {food && <div className="ww-crew-line"><b>Essen:</b> {food}</div>}
               {drink && <div className="ww-crew-line"><b>Trinken:</b> {drink}</div>}
@@ -80,7 +80,7 @@ function MyEventWishes({ membership, onSave, eventName }) {
       </button>
       {!open && !hasWishes && (
         <p className="ww-muted" style={{ fontSize: 12, margin: '4px 2px 0' }}>
-          Noch keine Wünsche — tippe zum Hinzufügen, was du auf {eventName} essen/trinken willst.
+          Was möchtest du essen und trinken? Tippen zum Eintragen.
         </p>
       )}
       {!open && hasWishes && (

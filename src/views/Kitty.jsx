@@ -164,7 +164,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
       {expenses.length === 0 && (
         <div className="ww-kitty-empty">
           <div style={{ fontSize: 32 }}>💰</div>
-          <div>Noch keine Ausgaben — tippe + um eine einzutragen.</div>
+          <div>Noch keine Ausgaben. Wer etwas ausgelegt hat, trägt es mit + ein.</div>
         </div>
       )}
 
@@ -236,7 +236,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
       <div className="ww-kitty-done">
         <div className="ww-section-head"><h3>Wer ist fertig?</h3></div>
         {allDone ? (
-          <div className="ww-kitty-alldone">✅ Alle fertig — ihr könnt jetzt ausgleichen! 💸</div>
+          <div className="ww-kitty-alldone">Alle sind fertig, ihr könnt ausgleichen 💸</div>
         ) : (
           <div className="ww-muted" style={{ fontSize: 12, marginBottom: 8 }}>
             {doneCount} von {users.length} haben alles eingereicht. Erst ausgleichen, wenn alle fertig sind.
@@ -305,7 +305,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
           <label className="ww-label">Wie aufteilen?</label>
           <p className="ww-muted" style={{ fontSize: 11, marginTop: -4 }}>
             Standard: alle teilen gleich. Tippe auf <b>=</b>, um jemandem einen festen
-            Betrag (<b>€</b>) oder Prozentsatz (<b>%</b>) zu geben — der Rest wird
+            Betrag (<b>€</b>) oder Prozentsatz (<b>%</b>) zu geben, der Rest wird
             gleichmäßig auf die anderen verteilt.
           </p>
           <div className="ww-kitty-splits">
@@ -336,7 +336,7 @@ export function KittyView({ me, kitty, members, admin, onPatch }) {
           </div>
           {overAllocated && (
             <div className="ww-err" style={{ marginTop: 8 }}>
-              ⚠️ Die festen Anteile ergeben {allocated.toFixed(2)} € — mehr als die
+              ⚠️ Die festen Anteile ergeben {allocated.toFixed(2)} €, das ist mehr als die
               Ausgabe ({parsedAmount.toFixed(2)} €). Die anderen zahlen dann nichts.
             </div>
           )}

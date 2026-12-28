@@ -17,7 +17,7 @@ export function PollsView({ me, admin, members, polls, pollVotes, onCreate, onUp
   return (
     <div className="ww-polls">
       <p className="ww-muted" style={{ fontSize: 13, marginBottom: 12 }}>
-        Umfragen fürs Event — funktionieren auch bevor das Event gestartet ist.
+        Fragt die Runde, auch schon vor dem Start.
       </p>
 
       {admin && !creating && (

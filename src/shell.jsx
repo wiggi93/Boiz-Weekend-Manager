@@ -3,7 +3,7 @@ import { Check, KeyRound, Plus, ChevronDown, ChevronLeft, Bell, LayoutGrid } fro
 import { createPortal } from 'react-dom';
 import { GAME_MODULES } from './modules.js';
 import { isHost } from './api.js';
-import { formatEventDates } from './lib/format.js';
+import { failText, formatEventDates, statusLabel } from './lib/format.js';
 import { NAV_MS, prefersReducedMotion, useSwipeBack } from './ui.jsx';
 
 export function JoinForm({ onSubmit }) {
@@ -13,7 +13,7 @@ export function JoinForm({ onSubmit }) {
   const submit = async () => {
     setBusy(true); setErr('');
     try { await onSubmit(code); }
-    catch (e) { setErr('Code ungültig.'); }
+    catch (e) { setErr('Diesen Code gibt es nicht. Schau noch mal genau hin.'); }
     finally { setBusy(false); }
   };
   return (
@@ -60,16 +60,13 @@ export function CreateEventForm({ onSubmit }) {
       : { date, endDate: endDate || date };
     try { await onSubmit({ name: name.trim(), ...payload, modules }); }
     catch (e) {
-      const detail = e?.response?.data
-        ? Object.entries(e.response.data).map(([k, v]) => `${k}: ${v.message}`).join(' / ')
-        : (e?.response?.message || e?.message || 'Unbekannter Fehler');
-      setErr(`${e?.status || ''} ${detail}`);
+      setErr(failText(e, 'Das Event konnte nicht angelegt werden'));
     } finally { setBusy(false); }
   };
   return (
     <div>
       <label className="ww-label">Name</label>
-      <input className="ww-input" value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="z.B. Boiz Sommer-Wochenende" />
+      <input className="ww-input" value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="z. B. Silvester bei uns" />
       <div className="ww-daterange-head">
         <label className="ww-label" style={{ margin: 0 }}>Wann?</label>
         <button
@@ -83,17 +80,17 @@ export function CreateEventForm({ onSubmit }) {
       </div>
       {openEnded ? (
         <p className="ww-muted" style={{ fontSize: 11, marginTop: 2 }}>
-          Läuft unbegrenzt — z.B. für tägliche Spiele im selben Event.
+          Das Event läuft einfach weiter, zum Beispiel für eure Stammrunde.
         </p>
       ) : (
         <div className="ww-daterange">
           <div className="ww-daterange-field">
-            <span className="ww-daterange-cap">VON</span>
+            <span className="ww-daterange-cap">Von</span>
             <input className="ww-input ww-input-date" type="date" value={date} onChange={e => onStartChange(e.target.value)} />
           </div>
           <span className="ww-daterange-sep">→</span>
           <div className="ww-daterange-field">
-            <span className="ww-daterange-cap">BIS</span>
+            <span className="ww-daterange-cap">Bis</span>
             <input className="ww-input ww-input-date" type="date" value={endDate} min={date || undefined} onChange={e => setEndDate(e.target.value)} />
           </div>
         </div>
@@ -134,7 +131,7 @@ export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, s
         </button>
       ) : (
         <button className={`ab-switch ${switcherOpen ? 'open' : ''}`} onClick={onOpenSwitcher}
-          aria-haspopup="menu" aria-expanded={!!switcherOpen} aria-label={`${event.name} — Event wechseln`}>
+          aria-haspopup="menu" aria-expanded={!!switcherOpen} aria-label={`${event.name}, Event wechseln`}>
           <span className="ab-switch-name">{event.name}</span>
           <span className="ab-switch-chev-wrap">
             <ChevronDown size={16} className="ab-switch-chev" />
@@ -259,7 +256,7 @@ export function EventSwitcher({ me, memberships, currentId, unreadByEvent = {}, 
                     <span className="es-main">
                       <span className="es-name">{ev.name}</span>
                       <span className="es-sub">
-                        {ev.active ? <span className="es-live">Live</span> : <span>Pausiert</span>}
+                        {ev.active ? <span className="es-live">Live</span> : <span>{statusLabel(ev)}</span>}
                         {formatEventDates(ev) ? ` · ${formatEventDates(ev)}` : ''}
                       </span>
                     </span>

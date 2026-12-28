@@ -69,7 +69,7 @@ export function SkalaView({ me, row, members, admin, event, toast, onRefresh }) 
           </div>
         </div>
         <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={games[games.length - 1]} busy={busy}
-          soloHint="Zusammen: Ihr spielt als ein Team und sammelt gemeinsam Punkte, geht auch zu zweit. Gibt keine Leaderboard-Punkte."
+          soloHint="Zusammen: Ihr spielt als ein Team und sammelt gemeinsam Punkte, geht auch zu zweit. Zählt nicht für die Rangliste."
           onStart={(teams) => act('startGame', { teams, rounds }, 'Partie gestartet 🌡️')} />
       </PartyLobby>
     );
@@ -167,7 +167,7 @@ export function SkalaView({ me, row, members, admin, event, toast, onRefresh }) 
       {admin && (
         <div className="gg-host-row">
           {turn.phase !== 'show' && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen? Der Nächste aus dem Team ist dran.')) act('skip', { turnId: turn.id }, 'Zug übersprungen'); }}>Zug überspringen</button>}
-          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach Punkten, das gibt Leaderboard-Punkte.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach Punkten, danach gibt es Punkte für die Rangliste.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
 

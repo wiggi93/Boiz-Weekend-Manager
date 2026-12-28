@@ -107,7 +107,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
         {admin ? (
           <>
             <GgTeamSetup members={members} usersById={usersById} event={event} lastGame={lastGame} busy={busy} maxTeams={4}
-              soloHint={`Zusammen: Einer gibt die Hinweise, ${members.length === 2 ? 'der andere rät' : 'die anderen raten'}. 9 Wörter finden, 2 Fallen meiden, ${limit} Züge Zeit. Gibt keine Leaderboard-Punkte, ideal zu zweit.`}
+              soloHint={`Zusammen: Einer gibt die Hinweise, ${members.length === 2 ? 'der andere rät' : 'die anderen raten'}. 9 Wörter finden, 2 Fallen meiden, ${limit} Züge Zeit. Zählt nicht für die Rangliste, ideal zu zweit.`}
               onStart={(teams) => {
                 if (teams.length > 4) { toast('Höchstens 4 Teams'); return; }
                 act('startGame', { teams, turnsPerTeam: limit, local }, 'Partie gestartet 🗝️');
@@ -170,7 +170,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
             })}
           </>
         )}
-        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>}
+        {admin && <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte für die Rangliste</button>}
         {settingsOpen && <GgPointsSettings title="BoizNames · Punkte" gg={sw} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
       </div>
     );
@@ -305,7 +305,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
       {admin && (
         <div className="gg-host-row">
           {turn && <button className="gg-link" disabled={busy} onClick={() => { if (confirm('Diesen Zug überspringen?')) act('skip', {}, 'Zug übersprungen'); }}>Zug überspringen</button>}
-          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach übrigen Wörtern, das gibt Leaderboard-Punkte.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
+          <button className="gg-link danger" disabled={busy} onClick={() => { if (confirm(coop ? 'Partie beenden?' : 'Partie jetzt beenden? Platzierung nach übrigen Wörtern, danach gibt es Punkte für die Rangliste.')) act('finishGame', {}, 'Partie beendet 🏁'); }}>Partie beenden</button>
         </div>
       )}
 

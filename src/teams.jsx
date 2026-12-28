@@ -221,7 +221,7 @@ export function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart
       <div className="gg-hint">
         {picked ? `${usersById[picked]?.displayName || '?'} ausgewählt: tipp auf das Team, in das ${usersById[picked]?.displayName || 'die Person'} soll.`
           : problem ? <span className="gg-setup-problem">⚠️ {problem}</span>
-          : teams.length === 1 ? (soloHint || 'Zusammen: Ihr spielt als ein Team und versucht, möglichst oft dasselbe zu schreiben. Gibt keine Leaderboard-Punkte, ideal zu zweit.')
+          : teams.length === 1 ? (soloHint || 'Zusammen: Ihr spielt als ein Team und versucht, möglichst oft dasselbe zu schreiben. Zählt nicht für die Rangliste, ideal zu zweit.')
           : 'Zum Umsetzen: erst die Person antippen, dann das Team.'}
       </div>
       <button className="ww-big-cta" disabled={!!problem || !teams.length || busy} onClick={() => onStart(teams.filter(t => t.members.length))}>
@@ -231,12 +231,12 @@ export function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart
   );
 }
 
-export function GgPointsSettings({ gg, onClose, onSave, title = 'Gleich gedacht · Punkte' }) {
+export function GgPointsSettings({ gg, onClose, onSave, title = 'Punkte für die Rangliste' }) {
   const [pts, setPts] = useState((Array.isArray(gg?.pointsPerPosition) ? gg.pointsPerPosition : [5, 3, 2, 1]).join(', '));
   return (
     <ModuleSettingsDrawer title={title} onClose={onClose}>
       <p className="ww-muted" style={{ fontSize: 14, marginTop: 0 }}>
-        Am Ende einer Partie bekommt jeder aus einem Team Leaderboard-Punkte nach dem Platz des Teams. Gleichstand teilt sich den besseren Platz.
+        Am Ende einer Partie bekommen alle aus einem Team diese Punkte für die Rangliste. Bei Gleichstand gilt für beide der bessere Platz.
       </p>
       <label className="ww-label">Punkte in der Rangliste für Platz 1, 2, 3 …</label>
       <input className="ww-input" value={pts} onChange={e => setPts(e.target.value)} inputMode="numeric" />

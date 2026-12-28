@@ -64,25 +64,6 @@
   
 }
 
-.ww-grain {
-  position: fixed; inset: 0; pointer-events: none; z-index: 100;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  /* No mix-blend-mode: blend modes force expensive offscreen compositing on
-     iOS and cost scroll FPS. Plain low-opacity noise looks the same here. */
-  opacity: 0.22;
-}
-
-.ww-tag {
-  display: inline-block;
-  font-family: var(--font);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: var(--amber);
-  padding: 4px 8px;
-  border: 1px solid var(--amber);
-  border-radius: 6px;
-}
-
 .ww-title-huge {
   font-size: clamp(40px, 11vw, 64px);
   line-height: 0.95;
@@ -131,30 +112,6 @@
 }
 .ww-auth-scroll::-webkit-scrollbar { display: none; }
 .ww-auth-header { padding: 12px 0 20px; }
-.ww-date-row { display: flex; align-items: center; gap: 6px; color: var(--muted); font-family: var(--font); font-size: 12px; letter-spacing: 0.04em; }
-.ww-auth-prompt {
-  font-family: var(--font); font-weight: 800;
-  font-size: 18px;
-  letter-spacing: -0.01em;
-  color: var(--muted);
-  margin-bottom: 16px;
-}
-
-.ww-user-grid { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
-.ww-user-card {
-  display: grid; grid-template-columns: 56px 1fr 24px; align-items: center; gap: 16px;
-  background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-  padding: 14px 16px; cursor: pointer; color: var(--text);
-  transition: transform 0.15s, border-color 0.15s, background 0.15s;
-  text-align: left;
-}
-.ww-user-card:hover { background: var(--card-2); border-color: var(--amber); transform: translateX(2px); }
-.ww-user-emoji { font-size: 32px; line-height: 1; }
-.ww-user-name { font-family: var(--font); font-weight: 800; font-size: 18px; letter-spacing: -0.01em; }
-.ww-user-chev { color: var(--muted); }
-
-.ww-divider { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--muted-2); font-family: var(--font); font-size: 12px; letter-spacing: 0.04em; }
-.ww-divider::before, .ww-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 
 .ww-big-cta {
   width: 100%;
@@ -174,13 +131,6 @@
 
 /* ============ Form ============ */
 .ww-form-wrap { padding: 24px 20px; }
-.ww-back {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: none; color: var(--muted);
-  font-family: var(--font); font-size: 12px; letter-spacing: 0.04em;
-  cursor: pointer; padding: 4px 0; margin-bottom: 12px;
-}
-.ww-back:hover { color: var(--text); }
 .ww-label {
   display: flex; align-items: center; gap: 6px;
   font-family: var(--font); font-size: 12px; letter-spacing: 0.04em;
@@ -222,18 +172,6 @@
 .ww-text-btn:hover { color: var(--red); }
 
 /* ============ Top bar ============ */
-.ww-topbar {
-  flex: 0 0 auto;
-  z-index: 20;
-  background: rgba(14, 7, 10, 0.82); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--border);
-  padding: max(14px, env(safe-area-inset-top)) 20px 14px;
-  display: flex; align-items: center; justify-content: space-between;
-}
-.ww-topbar-left { display: flex; align-items: center; gap: 12px; }
-.ww-me-emoji { font-size: 32px; }
-.ww-me-hi { font-family: var(--font); font-size: 12px; letter-spacing: 0.04em; color: var(--muted); }
-.ww-me-name { font-family: var(--font); font-weight: 800; font-size: 18px; letter-spacing: -0.01em; line-height: 1; }
 .ww-icon-btn {
   background: var(--card); border: 1px solid var(--border);
   color: var(--text); width: 36px; height: 36px; border-radius: 12px;
@@ -257,10 +195,6 @@
 .ww-main::-webkit-scrollbar { display: none; }
 
 /* ============ Dashboard ============ */
-.ww-event-banner {
-  padding: 8px 0 20px;
-  margin-bottom: 4px;
-}
 
 @keyframes pop {
   0% { transform: scale(0.85); opacity: 0.6; }
@@ -361,12 +295,6 @@
   font-family: var(--font); font-weight: 800; font-size: 16px;
   color: var(--amber);
 }
-.ww-crew-mini {
-  display: flex; gap: 12px;
-  font-family: var(--font); font-size: 12px;
-  color: var(--muted); margin-bottom: 8px;
-}
-.ww-crew-mini span { display: inline-flex; align-items: center; gap: 4px; }
 .ww-crew-line {
   font-size: 13px; line-height: 1.4; margin-top: 4px;
   color: var(--text);
@@ -379,15 +307,6 @@
 .ww-crew-line.warn b { color: var(--red); }
 
 /* ============ Danger zone ============ */
-.ww-danger {
-  margin-top: 36px; padding: 16px; border: 1px dashed var(--border-2);
-  border-radius: 14px; background: rgba(239,68,68,0.03);
-}
-.ww-danger-head {
-  display: flex; align-items: center; gap: 6px;
-  font-family: var(--font); font-size: 12px;
-  letter-spacing: 0.04em; color: var(--red); margin-bottom: 12px;
-}
 .ww-danger-btn {
   width: 100%; text-align: left;
   background: var(--card); border: 1px solid var(--border-2);
@@ -405,35 +324,6 @@
 .ww-danger-btn.red:hover { background: var(--red); color: white; }
 
 /* ============ Bottom nav ============ */
-.ww-bottomnav {
-  position: absolute; bottom: 0; left: 0; right: 0;
-  background: rgba(14, 7, 10, 0.88); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  display: grid; grid-template-columns: repeat(3, 1fr);
-  /* iPhone: don't stack the full home-indicator inset UNDER the buttons — that
-     produced a huge dead black band. Overlap most of it; the buttons still sit
-     comfortably above the indicator. */
-  padding: 6px 10px max(4px, calc(env(safe-area-inset-bottom) - 16px));
-  z-index: 20;
-}
-.ww-nav-btn {
-  background: none; border: none; color: var(--muted);
-  padding: 7px 4px 6px; cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  font-family: var(--font); font-size: 12px;
-  letter-spacing: 0.04em;
-  border-radius: 12px;
-  transition: color 0.15s, background 0.15s;
-  position: relative;
-}
-.ww-nav-btn.active { color: var(--amber); background: rgba(var(--accent-rgb), 0.12); }
-.ww-nav-btn.active::before {
-  content: '';
-  position: absolute; top: 0; left: 32%; right: 32%; height: 2px;
-  background: var(--amber); border-radius: 0 0 2px 2px;
-}
-.ww-nav-btn-danger:hover, .ww-nav-btn-danger:active { color: #ef4444; background: rgba(239,68,68,0.08); }
-.ww-auth--with-nav .ww-auth-scroll { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 
 /* ============ Toast ============ */
 .ww-toast {
@@ -520,21 +410,8 @@
 }
 
 /* ============ Admin badge ============ */
-.ww-admin-badge {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 8px; padding: 2px 6px; border-radius: 3px;
-  background: rgba(var(--accent-rgb), 0.15); color: var(--amber);
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em; vertical-align: middle;
-}
 
 /* ============ User mgmt ============ */
-.ww-user-mgmt { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.ww-user-mgmt-row {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 12px; padding: 8px 10px;
-}
 .ww-user-mgmt-emoji { font-size: 20px; }
 .ww-user-mgmt-name {
   flex: 1; font-family: var(--font); font-size: 13px;
@@ -555,17 +432,6 @@
   font-family: var(--font); font-weight: 800;
   font-size: 26px; letter-spacing: -0.01em;
   text-align: center;
-}
-
-.ww-code-box {
-  display: flex; align-items: center; gap: 14px;
-  background: var(--card); border: 1px solid var(--amber);
-  border-radius: 14px; padding: 14px 18px; margin: 14px 0 20px;
-}
-.ww-code-val {
-  flex: 1;
-  font-family: var(--font); font-weight: 800;
-  font-size: 22px; letter-spacing: -0.01em; color: var(--amber);
 }
 
 .ww-modules {
@@ -601,34 +467,6 @@
   padding: 1px 4px; border-radius: 6px;
 }
 
-.ww-pause-badge {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 8px; padding: 2px 6px; border-radius: 3px;
-  background: rgba(239,68,68,0.15); color: var(--red);
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em; vertical-align: middle;
-}
-
-.ww-waiting {
-  display: flex; flex-direction: column; align-items: center; text-align: center;
-  padding: 40px 24px; gap: 18px;
-}
-.ww-waiting-icon { color: var(--amber); opacity: 0.6; animation: bob 1.8s ease-in-out infinite; }
-
-.ww-admin-event-card {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 14px; padding: 4px;
-}
-.ww-admin-event-main {
-  flex: 1; display: grid; grid-template-columns: 56px 1fr; gap: 14px;
-  align-items: center;
-  background: none; border: none; color: var(--text);
-  padding: 10px 12px; cursor: pointer; text-align: left;
-}
-.ww-admin-event-main:hover { background: var(--card-2); border-radius: 12px; }
-.ww-admin-event-actions { display: flex; flex-direction: column; gap: 4px; padding-right: 6px; }
-
 .ww-big-cta.green {
   background: var(--green); color: #0a0a0b;
 }
@@ -643,11 +481,6 @@
 
 /* ============ Team rosters / assignment (team split, jeopardy teams) ============ */
 
-.ww-flunky-roster { display: flex; flex-direction: column; gap: 4px; }
-.ww-flunky-player { font-size: 12px; }
-
-.ww-flunky-controls { display: flex; gap: 6px; margin-top: 10px; }
-
 .ww-flunky-assign { display: flex; flex-direction: column; gap: 6px; }
 .ww-flunky-assign-row {
   display: flex; align-items: center; gap: 8px;
@@ -658,43 +491,8 @@
 .ww-mini-btn.active { background: var(--amber); color: var(--on-accent); border-color: var(--amber); }
 
 /* ============ Home wrapper ============ */
-.ww-home { display: flex; flex-direction: column; gap: 0; }
 
 /* ============ Module tabs (horizontal scroll) ============ */
-.ww-mod-tabs {
-  display: flex; align-items: stretch; gap: 6px;
-  margin: 10px -20px 14px;
-  padding: 4px 20px 8px;
-  position: sticky; top: 0; z-index: 10;
-  background: var(--bg);
-  box-shadow: 0 6px 8px -8px rgba(0,0,0,0.6);
-}
-.ww-mod-tabs-scroll {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex; gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.ww-mod-tabs-scroll::-webkit-scrollbar { display: none; }
-.ww-mod-tab {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex; align-items: center; gap: 6px;
-  background: var(--card); border: 1px solid var(--border);
-  color: var(--muted); padding: 8px 14px;
-  border-radius: 99px;
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-.ww-mod-tab:hover { border-color: var(--border-2); }
-.ww-mod-tab.active {
-  background: var(--amber); color: var(--on-accent); border-color: var(--amber);
-}
-.ww-mod-tab-icon { font-size: 14px; }
 
 /* ============ Module header (title + gear) ============ */
 .ww-mod-header {
@@ -709,10 +507,6 @@
 .ww-icon-btn-sm { width: 30px; height: 30px; }
 
 /* ============ Module toggles in event settings ============ */
-.ww-module-toggles {
-  display: flex; flex-direction: column; gap: 6px;
-  margin: 8px 0 14px;
-}
 .ww-module-toggle {
   display: flex; align-items: center; gap: 12px;
   background: var(--card); border: 2px solid var(--border);
@@ -791,30 +585,10 @@
    drawer body sits where the padding says it does (no "cut off" feel). */
 .ww-drawer-body > *:first-child { margin-top: 0; }
 .ww-drawer-body > p:first-child { padding-top: 0; }
-.ww-drawer-back {
-  display: inline-flex; align-items: center; gap: 6px;
-  background: none; border: none; color: var(--muted);
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em;
-  cursor: pointer; padding: 4px 8px 4px 0; margin: 0 0 10px;
-}
-.ww-drawer-back:hover { color: var(--text); }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slideup { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
 /* ============ Small inline icon buttons ============ */
-
-.ww-icon-del {
-  width: 22px; height: 22px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: var(--muted);
-  border: 1px solid var(--border); border-radius: 12px;
-  cursor: pointer;
-  transition: color .12s, background .12s, border-color .12s;
-}
-.ww-icon-del:hover, .ww-icon-del:focus-visible {
-  background: var(--red); color: white; border-color: var(--red);
-}
 
 .ww-mini-btn.green { color: var(--green); }
 .ww-mini-btn.green:hover { background: var(--green); color: white; }
@@ -890,82 +664,12 @@
 .ww-icon-btn.active:hover { background: var(--amber-2); }
 
 /* ============ Role picker (3 segments) + host badge ============ */
-.ww-host-badge {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 8px; padding: 2px 6px; border-radius: 3px;
-  background: rgba(34,197,94,0.15); color: var(--green);
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em; vertical-align: middle;
-}
-
-.ww-role-pick {
-  display: flex; gap: 0;
-  background: var(--card-2); border: 1px solid var(--border);
-  border-radius: 12px; padding: 2px;
-}
-.ww-role-btn {
-  background: none; border: none; color: var(--muted);
-  padding: 4px 8px; cursor: pointer;
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em;
-  border-radius: 3px;
-  min-width: 22px;
-}
-.ww-role-btn:hover { color: var(--text); }
-.ww-role-btn.active { background: var(--amber); color: var(--on-accent); font-weight: 700; }
 
 /* Per-event host badge (distinct from global HOST role) */
-.ww-event-host-badge {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-left: 8px; padding: 2px 6px; border-radius: 3px;
-  background: rgba(255, 194, 75, 0.16); color: var(--gold);
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em; vertical-align: middle;
-}
 
 /* ============ Custom modules ============ */
 
-.ww-entrant-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 8px; margin-bottom: 6px;
-}
-.ww-entrant-card {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 14px; padding: 10px 12px;
-  display: flex; flex-direction: column; gap: 6px;
-}
-.ww-entrant-card.mine { background: rgba(var(--accent-rgb), 0.06); }
-.ww-entrant-head {
-  display: flex; align-items: center; justify-content: space-between;
-}
-.ww-entrant-name {
-  font-family: var(--font); font-weight: 800;
-  font-size: 13px; letter-spacing: -0.01em;
-}
-.ww-entrant-score {
-  font-family: var(--font); font-weight: 800;
-  font-size: 21px; line-height: 1; color: var(--amber);
-}
-
-.ww-set-picker {
-  display: grid; gap: 4px;
-  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
-  width: 100%;
-}
-
 /* Plus-tab in module strip + create-form "add custom" card */
-.ww-mod-tab-add {
-  border-style: dashed;
-  color: var(--amber);
-  background: transparent;
-}
-.ww-mod-tab-add:hover { background: rgba(var(--accent-rgb), 0.1); }
-
-.ww-mod-card-add {
-  border-style: dashed; color: var(--amber);
-  background: transparent;
-}
-.ww-mod-card-add:hover { background: rgba(var(--accent-rgb), 0.08); }
 
 /* ============ Jeopardy ============ */
 .ww-jeo-board {
@@ -1205,107 +909,15 @@
 }
 
 /* ============ Event code card (host share prompt) ============ */
-.ww-event-code-card {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 12px;
-  background: rgba(var(--accent-rgb), 0.08);
-  border: 1px solid var(--amber);
-  border-radius: 8px;
-  padding: 10px 14px;
-  margin: 0 0 14px;
-  color: var(--text);
-  cursor: pointer;
-  width: 100%;
-  font-family: inherit;
-  text-align: left;
-  transition: transform 0.08s, background 0.08s;
-  -webkit-tap-highlight-color: transparent;
-}
-.ww-event-code-card:hover { background: rgba(var(--accent-rgb), 0.14); }
-.ww-event-code-card:active { transform: scale(0.99); }
-.ww-event-code-card-label {
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em; color: var(--muted);
-}
-.ww-event-code-card-val {
-  font-family: var(--font); font-weight: 800;
-  font-size: 21px; line-height: 1; letter-spacing: -0.01em; color: var(--amber);
-}
-.ww-event-code-card-cta {
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em;
-  background: var(--amber); color: var(--on-accent);
-  padding: 8px 12px; border-radius: 12px;
-  white-space: nowrap;
-}
 
 /* ============ Tab-strip group labels (Spiele / Tools) ============ */
-.ww-mod-tabs-label {
-  flex: 0 0 auto;
-  display: inline-flex; align-items: center;
-  font-family: var(--font);
-  font-size: 12px; letter-spacing: 0.04em;
-  color: var(--muted-2);
-  padding: 0 6px 0 10px;
-  white-space: nowrap;
-  user-select: none;
-}
-.ww-mod-tab.tool {
-  border-style: dashed;
-}
-.ww-mod-tab.tool.active {
-  border-style: solid;
-}
 
 /* ============ Tools button + drawer list ============ */
-.ww-tools-btn {
-  flex: 0 0 auto;
-  border-style: dashed;
-  color: var(--muted);
-  padding: 8px 12px;
-}
-.ww-tools-btn .ww-mod-tab-icon { font-size: 16px; }
-.ww-tools-btn.active {
-  border-style: solid;
-  background: rgba(var(--accent-rgb), 0.12);
-  color: var(--amber);
-}
-
-.ww-tools-list {
-  display: flex; flex-direction: column;
-  gap: 8px; margin-top: 12px;
-}
-.ww-tools-item {
-  display: flex; align-items: center; gap: 14px;
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 14px 16px;
-  color: var(--text); cursor: pointer; text-align: left;
-  font-family: inherit;
-  transition: transform 0.08s, border-color 0.08s, background 0.08s;
-  -webkit-tap-highlight-color: transparent;
-}
-.ww-tools-item:hover, .ww-tools-item.active {
-  border-color: var(--amber);
-  background: rgba(var(--accent-rgb), 0.06);
-}
-.ww-tools-item:active { transform: scale(0.99); }
-.ww-tools-item-icon { font-size: 24px; line-height: 1; }
-.ww-tools-item-name {
-  flex: 1;
-  font-family: var(--font); font-weight: 800;
-  font-size: 14px; letter-spacing: -0.01em;
-}
 
 /* ============ Kitty / module panel wrapper ============ */
 .ww-mod-panel { display: flex; flex-direction: column; }
 
 /* ============ Notification permission banner ============ */
-.ww-notif-banner {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding: 12px 16px; border-radius: 8px;
-  background: rgba(var(--accent-rgb), 0.08); border: 1px solid rgba(var(--accent-rgb), 0.3);
-  margin: 12px 0 0;
-}
 .ww-notif-banner-ok {
   font-size: 12px; color: var(--muted);
   display: flex; align-items: center; gap: 6px;
@@ -1324,11 +936,6 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ============ Mod-Card variant: read-only tool (always available) ============ */
-.ww-mod-card-tool {
-  cursor: default !important;
-  opacity: 0.92;
-}
-.ww-mod-card-tool:active { transform: none; }
 
 /* ============ 5 Schnelle Fragen ============ */
 .ww-schnelle {
@@ -1417,14 +1024,6 @@
 .ww-mywishes-form { margin-top: 6px; }
 .ww-mywishes-form .ww-big-cta { margin-top: 12px; }
 
-.ww-profile-hint {
-  background: rgba(var(--accent-rgb), 0.08); border: 1px solid var(--border);
-  border-left: 3px solid var(--amber);
-  border-radius: 14px; padding: 10px 12px; margin: 14px 0 6px;
-  font-size: 12px; line-height: 1.5; color: var(--muted);
-}
-.ww-profile-hint b { color: var(--text); }
-
 /* ============ Polls / Umfragen ============ */
 .ww-poll-composer {
   background: var(--card); border: 1px solid var(--amber);
@@ -1474,7 +1073,6 @@
   background: var(--card-2); border-radius: 14px; padding: 8px 10px;
 }
 .ww-poll-answer b { color: var(--amber); font-weight: 600; }
-.ww-waiting-polls { width: 100%; margin-top: 22px; text-align: left; }
 
 /* ============ 5 Schnelle — Frage-Metadaten ============ */
 .ww-schnelle-meta {
@@ -1521,21 +1119,6 @@
 }
 
 /* ============ Lobby: avatar in header (profile/logout entry) ============ */
-.ww-lobby-top {
-  display: flex; align-items: flex-start; gap: 12px;
-}
-.ww-avatar-btn {
-  flex-shrink: 0;
-  width: 46px; height: 46px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 24px; line-height: 1;
-  background: var(--card); border: 1px solid var(--border);
-  cursor: pointer; margin-top: 4px;
-  transition: border-color 0.12s, transform 0.08s;
-  -webkit-tap-highlight-color: transparent;
-}
-.ww-avatar-btn:active { transform: scale(0.94); }
-.ww-avatar-btn.active { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.3); }
 
 /* ============ Programm / Zeitplan ============ */
 .ww-sched-day { margin-top: 16px; }
@@ -1604,15 +1187,6 @@
 .ww-pending-emoji { font-size: 48px; }
 .ww-pending-title { font-family: var(--font); font-weight: 800; font-size: 21px; letter-spacing: -0.01em; margin: 0; }
 .ww-pending-text { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
-.ww-pending-badge {
-  margin-left: 6px; font-size: 12px; letter-spacing: 0.04em;
-  background: var(--amber); color: var(--on-accent); padding: 1px 5px; border-radius: 3px;
-  font-family: var(--font); vertical-align: middle;
-}
-.ww-pending-block {
-  border: 1px solid var(--amber); border-radius: 14px; padding: 12px;
-  margin-bottom: 14px; background: rgba(var(--accent-rgb), 0.06);
-}
 
 /* ============ Event date-range picker ============ */
 .ww-daterange-head {
@@ -1717,44 +1291,8 @@
 .ww-verify-text { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0; }
 
 /* ============ "oder" divider (jeopardy surprise) ============ */
-.ww-or-divider {
-  display: flex; align-items: center; gap: 10px;
-  margin: 4px 0 14px; color: var(--muted-2);
-  font-family: var(--font); font-size: 12px; letter-spacing: 0.04em;
-}
-.ww-or-divider::before, .ww-or-divider::after {
-  content: ''; flex: 1; height: 1px; background: var(--border);
-}
 
 /* ============ Challenges module ============ */
-.ww-challenges { display: flex; flex-direction: column; }
-.ww-chal-modes { display: flex; gap: 6px; }
-.ww-chal-modes .ww-auth-tab { flex: 1; padding: 8px 4px; font-size: 12px; }
-.ww-chal-card {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-}
-.ww-chal-card.done { border-color: rgba(34,197,94,0.4); }
-.ww-chal-card.failed { border-color: rgba(239,68,68,0.4); }
-.ww-chal-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ww-chal-who { font-size: 13px; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-.ww-chal-who b { color: var(--text); }
-.ww-chal-reward {
-  font-family: var(--font); font-weight: 800; font-size: 16px; color: var(--green);
-  flex-shrink: 0; letter-spacing: -0.01em;
-}
-.ww-chal-penalty-badge {
-  font-family: var(--font); font-weight: 800; font-size: 16px; color: var(--red);
-  flex-shrink: 0; letter-spacing: -0.01em;
-}
-.ww-chal-text { font-size: 15px; line-height: 1.4; }
-.ww-chal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.ww-chal-fail { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.ww-chal-penalty { width: 70px; padding: 6px 8px; text-align: center; }
-.ww-chal-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ww-chal-status { font-size: 12px; letter-spacing: 0.04em; font-family: var(--font); }
-.ww-chal-status.done { color: var(--green); }
-.ww-chal-status.failed { color: var(--red); }
 
 /* ============ Kitty: done-status + externals ============ */
 .ww-kitty-done { margin-top: 18px; }
@@ -1806,16 +1344,6 @@
 .ww-jeo-typed b { color: var(--text); }
 
 /* ============ Unread / "something new" indicators ============ */
-.ww-unread-dot {
-  position: absolute; top: 4px; right: 6px;
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--red);
-  box-shadow: 0 0 0 2px var(--bg);
-  pointer-events: none;
-}
-.ww-mod-tab.active .ww-unread-dot { box-shadow: 0 0 0 2px var(--amber); }
-.ww-nav-icon-wrap { position: relative; display: inline-flex; }
-.ww-unread-dot.nav { top: -3px; right: -5px; width: 8px; height: 8px; box-shadow: 0 0 0 2px var(--bg); }
 
 /* ============ Jeopardy spicy-mode compliment overlay ============ */
 .ww-compliment {
@@ -1862,78 +1390,16 @@
 .ww-jeo-regen:disabled { opacity: 0.6; cursor: default; }
 
 /* ============ Challenges: secret / photo / random ============ */
-.ww-chal-toggles { display: flex; gap: 8px; margin-top: 10px; }
-.ww-chal-toggle {
-  flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  padding: 9px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
-}
-.ww-chal-toggle.on { background: rgba(var(--accent-rgb), 0.14); border-color: var(--amber); color: var(--amber); }
-.ww-chal-label-row { display: flex; align-items: center; justify-content: space-between; }
-.ww-chal-roll {
-  display: inline-flex; align-items: center; gap: 5px; margin-top: 14px;
-  background: var(--card-2); border: 1px solid var(--border); border-radius: 14px;
-  color: var(--text); padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
-}
-.ww-chal-roll:hover { border-color: var(--amber); color: var(--amber); }
-.ww-chal-badges { display: flex; gap: 6px; margin: 2px 0 6px; flex-wrap: wrap; }
-.ww-chal-badge { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
-.ww-chal-badge.secret { background: rgba(255, 194, 75, 0.16); color: var(--gold); }
-.ww-chal-badge.photo { background: rgba(6,182,212,0.18); color: #22d3ee; }
-.ww-chal-badge.group { background: rgba(34,197,94,0.18); color: #4ade80; }
 
 /* ============ Group challenge (one combined card) ============ */
 /* Compose form: pick which co-players take part */
-.ww-chal-group-pick { display: flex; flex-direction: column; }
-.ww-chal-group-members { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.ww-chal-member {
-  padding: 7px 11px; border-radius: 999px; cursor: pointer; font-size: 13px;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
-}
-.ww-chal-member.on { background: rgba(34,197,94,0.16); border-color: #4ade80; color: #4ade80; font-weight: 600; }
 
 /* Combined card: per-participant rows with their own photo + verdict */
-.ww-chal-card.group { border-color: #4ade80; }
-.ww-chal-entries { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.ww-chal-entry {
-  padding: 10px; border-radius: 10px;
-  background: var(--card-2); border: 1px solid var(--border);
-}
-.ww-chal-entry.done { border-color: rgba(34,197,94,0.55); }
-.ww-chal-entry.failed { border-color: rgba(239,68,68,0.5); }
-.ww-chal-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.ww-chal-entry-name { font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.ww-chal-entry-status { font-size: 15px; }
-.ww-chal-entry-status.done { color: #4ade80; }
-.ww-chal-entry-status.failed { color: #f87171; }
-.ww-chal-entry-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 
 /* Standalone "Geheim" toggle (single mode only) + Fotobeweis checkbox */
-.ww-chal-toggle.solo { width: 100%; justify-content: center; }
-.ww-chal-check {
-  display: flex; align-items: center; gap: 9px; margin-top: 10px;
-  font-size: 14px; cursor: pointer; user-select: none;
-}
-.ww-chal-check input { width: 18px; height: 18px; accent-color: var(--amber); cursor: pointer; }
 
 /* ============ Challenge group voting ============ */
-.ww-chal-card.voting { border-color: var(--amber); }
-.ww-chal-card.judging { border-color: var(--gold); }
-.ww-chal-vote { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
-.ww-chal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.ww-chal-chip {
-  min-width: 38px; padding: 8px 10px; border-radius: 8px; cursor: pointer;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--text);
-  font-family: var(--font); font-weight: 700; font-size: 14px;
-}
-.ww-chal-chip.sel { background: rgba(var(--accent-rgb), 0.22); border-color: var(--amber); color: var(--amber); }
-.ww-chal-judge { display: flex; gap: 8px; }
-.ww-chal-judge .ww-mini-btn { flex: 1; justify-content: center; padding: 9px; }
 .ww-mini-btn.sel { outline: 2px solid currentColor; outline-offset: -2px; }
-.ww-chal-votestat {
-  margin-top: 8px; font-size: 12px; color: var(--muted);
-  font-family: var(--font);
-}
 
 /* ============ Onboarding gate (email + approval, parallel) ============ */
 .ww-onb-steps { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 4px; text-align: left; }
@@ -1954,18 +1420,6 @@
 .ww-bonus-val b { color: var(--amber); font-family: var(--font); }
 
 /* Challenge photo proof */
-.ww-chal-photo { display: block; margin-top: 10px; }
-.ww-chal-photo img {
-  width: 100%; max-height: 320px; object-fit: cover;
-  border-radius: 8px; border: 1px solid var(--border); display: block;
-}
-.ww-chal-photo-upload {
-  display: flex; align-items: center; justify-content: center; gap: 6px;
-  margin-top: 10px; padding: 14px; border-radius: 8px; cursor: pointer;
-  border: 1px dashed var(--amber); color: var(--amber);
-  background: rgba(var(--accent-rgb), 0.08); font-size: 13px; font-weight: 600;
-}
-.ww-chal-photo-upload:active { transform: scale(0.99); }
 
 /* ============ Sheet overlay (bell) ============ */
 .ww-sheet-overlay {
@@ -1975,38 +1429,14 @@
 }
 
 /* ============ Challenges: prominent open list + collapsible create ============ */
-.ww-challenges { display: flex; flex-direction: column; }
-.ww-collapse-head {
-  width: 100%; display: flex; align-items: center; justify-content: space-between;
-  background: none; border: none; color: var(--text); cursor: pointer; padding: 0;
-}
-.ww-collapse-head h3 { font-family: var(--font); font-weight: 800; letter-spacing: -0.01em; font-size: 14px; }
-.ww-chal-active { border: 1px solid var(--amber); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.08); }
-.ww-chal-card.highlight { animation: ww-chal-pulse 2.4s ease; }
 @keyframes ww-chal-pulse {
   0%, 100% { box-shadow: none; border-color: var(--border); }
   15%, 60% { box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.35); border-color: var(--amber); }
 }
 
 /* Photo proof: camera vs gallery options side by side */
-.ww-chal-photo-actions { display: flex; gap: 8px; margin-top: 10px; }
-.ww-chal-photo-actions .ww-chal-photo-upload { margin-top: 0; flex: 1; padding: 12px; }
 
 /* ============ Event invites ============ */
-.ww-invite-block { margin-bottom: 14px; }
-.ww-invite-card {
-  display: flex; align-items: center; gap: 10px; justify-content: space-between;
-  padding: 12px; border-radius: 10px; margin-bottom: 8px;
-  background: rgba(var(--accent-rgb), 0.10); border: 1px solid var(--amber);
-}
-.ww-invite-info { min-width: 0; }
-.ww-invite-name { font-weight: 700; font-size: 15px; }
-.ww-invite-by { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.ww-invite-actions { display: flex; gap: 6px; flex-shrink: 0; }
-.ww-invite-chip {
-  display: inline-block; font-size: 12px; padding: 3px 8px; border-radius: 14px;
-  background: var(--card-2); border: 1px solid var(--border); color: var(--muted);
-}
 
 /* ============================================================
    Design refresh 2.0 — geometry & polish overrides
@@ -2019,18 +1449,13 @@
 .ww-auth-tabs { border-radius: 13px; padding: 3px; background: rgba(255, 255, 255, 0.04); }
 .ww-auth-tab { border-radius: 10px; }
 .ww-auth-tab.active { background: rgba(255, 245, 236, 0.18); color: var(--text); box-shadow: none; }
-.ww-user-card, .ww-code-box, .ww-pending-card, .ww-crew-card,
-.ww-chal-card, .ww-invite-card,
-.ww-module-toggle, .ww-drawer { border-radius: 16px; }
+.ww-pending-card, .ww-crew-card, .ww-module-toggle, .ww-drawer { border-radius: 16px; }
 .ww-mini-btn { border-radius: 10px; }
 .ww-icon-btn { border-radius: 12px; }
-.ww-mod-tab { border-radius: 12px; }
 .ww-jeo-cell { border-radius: 10px; }
 
-.ww-tag { border-radius: 8px; background: rgba(var(--accent-rgb), 0.10); border-color: rgba(var(--accent-rgb), 0.45); }
-
 /* Cards get a hint of depth instead of flat borders */
-.ww-user-card, .ww-crew-card, .ww-chal-card{
+.ww-crew-card {
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 6px 18px -12px rgba(0, 0, 0, 0.8);
 }
 
@@ -2041,7 +1466,7 @@
 
 /* Cleaner taps on iOS + snappier buttons everywhere */
 * { -webkit-tap-highlight-color: transparent; }
-button, .ww-nav-btn, .ww-mod-tab { touch-action: manipulation; }
+button { touch-action: manipulation; }
 
 /* ============ Offline banner (toggled via body.is-offline, see main.jsx) ============ */
 .ww-offline-banner {
@@ -2059,18 +1484,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 @keyframes ww-offline-in { from { opacity: 0; transform: translateX(-50%) translateY(-8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 
 /* ============ Invite section: make it discoverable ============ */
-.ww-invite-section {
-  border: 1px solid rgba(var(--accent-rgb), 0.45);
-  background: rgba(var(--accent-rgb), 0.06);
-  border-radius: 16px; padding: 12px 14px;
-}
-.ww-invite-section .ww-collapse-head h3 { color: var(--amber); }
-.ww-invite-count {
-  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
-  background: var(--amber); color: var(--on-accent); font-size: 12px; font-weight: 800;
-  display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--font); letter-spacing: 0;
-}
 
 /* ============ Kassensturz: individuelle Aufteilung ============ */
 .ww-kitty-splits { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
@@ -3008,7 +2421,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .gg-past svg { color: var(--muted-2); }
 
 .gg-team-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-.gg-setup-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
 .gg-setup-person {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 12px;
   background: var(--card-2); border: 1.5px solid var(--border); color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
@@ -3461,3 +2873,11 @@ button.ab-chip.pause { min-height: 34px; padding: 0 14px; border: none; font: in
 @media (prefers-reduced-motion: reduce) { .mb .spark { animation: none; } }
 /* Light reflections only where an evening begins, never behind game text. */
 .nv-layer:has(> .ab-page > .mb-hang), .nv-layer:has(.wt) { background: var(--lights) no-repeat, var(--bg); background-attachment: local; }
+.ww-crash { position: fixed; inset: 0; overflow: auto; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 24px; background: var(--lights) no-repeat, var(--bg); color: var(--text); font-family: var(--font); }
+.ww-crash p { margin: 0; color: var(--muted); line-height: 1.5; }
+.ww-crash details { color: var(--muted); font-size: 13px; }
+.ww-crash pre { white-space: pre-wrap; font-size: 12px; }
+.jeo-past { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 6px 8px 14px; background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.jeo-past-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jeo-past-main b { font-size: 15px; }
+.jeo-past-main span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

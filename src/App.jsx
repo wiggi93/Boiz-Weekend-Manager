@@ -20,7 +20,7 @@ import { isFlagsCategory, pickFlagRound } from './flagsBank.js';
 import {
   chatKeyOf, NO_PEOPLE, loadGroupRead, saveGroupRead, loadDmRead, saveDmRead, stashSharedLink, takeSharedLink,
 } from './lib/chat.js';
-import { msgTime } from './lib/format.js';
+import { failText, msgTime } from './lib/format.js';
 import { isJeoColorCat, PARTY_KINDS, partyInfo } from './lib/points.js';
 import {
   TopBar, NavStack, EventSwitcher, TabBar, MORE_TITLES, MORE_PAGES, GAME_PAGES, TAB_TITLES, NAV_INIT,
@@ -211,10 +211,10 @@ export default function App() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     const icon = `${window.location.origin}${import.meta.env.BASE_URL}pwa-192x192.png`;
     const isStart = kind === 'start';
-    const title = isStart ? 'Event gestartet! 🍻' : 'Event pausiert ⏸';
+    const title = isStart ? 'Es geht los 🪩' : 'Kurze Pause';
     const body = isStart
-      ? `${eventName} ist jetzt aktiv — es geht los! 🎉`
-      : `${eventName} wurde pausiert. Stand wird festgehalten.`;
+      ? `„${eventName}“ läuft. Komm rein!`
+      : `„${eventName}“ macht Pause. Alle Punkte bleiben.`;
     const opts = { body, icon, badge: icon, tag: `event-${kind}`, renotify: true };
     try {
       const sw = await navigator.serviceWorker?.ready;
@@ -686,7 +686,7 @@ export default function App() {
     if (!prev) return;
     jeoGenSeenRef.current = null;
     const landed = (jeopardy?.rounds || []).some(r => r.jobId === prev.id);
-    if (landed && prev.by === me?.id) showToast('Die Runde ist da 🎤 Viel Spaß!');
+    if (landed && prev.by === me?.id) showToast('Die Jeopardy-Runde ist fertig 🎤');
   }, [jeopardy?.gen, jeopardy?.rounds, me?.id]);
 
   useEffect(() => { if (lobbyView === 'admin') refreshAllEvents(); }, [lobbyView, refreshAllEvents]);
@@ -914,7 +914,7 @@ export default function App() {
     // only a genuine 400 (wrong credentials / not verified) fails fast.
     let lastErr;
     for (let attempt = 0; attempt < 3; attempt++) {
-      try { await login(email, password); showToast('Eingeloggt 🍻'); return; }
+      try { await login(email, password); showToast('Schön, dass du da bist 🪩'); return; }
       catch (e) {
         lastErr = e;
         const status = e?.status || 0;
@@ -924,7 +924,7 @@ export default function App() {
     }
     throw lastErr;
   };
-  const onRegister = async (data) => { await register(data); showToast('Fast fertig — bestätige deine E-Mail 📧'); };
+  const onRegister = async (data) => { await register(data); showToast('Fast fertig. Bestätige noch deine E-Mail.'); };
   // Re-fetch the auth record so the onboarding gate flips to ✓ live when the
   // email gets confirmed or an admin approves (no manual reload).
   const refreshAuth = useCallback(async () => {
@@ -933,14 +933,14 @@ export default function App() {
   const onLogout = () => {
     logout(); setCurrentEventId(null); setMyMemberships([]);
     navReset(); setLobbyView('list'); setAuthView('login');
-    showToast('Tschüss 👋');
+    showToast('Abgemeldet. Bis bald 👋');
   };
 
   const onJoin = async (code) => {
     const ev = await joinByCode(code);
     await refreshMemberships();
     setCurrentEventId(ev.id); navReset(); setLobbyView('list');
-    showToast(`In "${ev.name}" eingecheckt 🚪`);
+    showToast(`Du bist bei „${ev.name}“ dabei`);
   };
   const onAcceptInvite = async (invite) => {
     try {
@@ -948,8 +948,8 @@ export default function App() {
       setMyInvites(prev => prev.filter(i => i.id !== invite.id));
       await refreshMemberships();
       setCurrentEventId(invite.event); navReset(); setLobbyView('list');
-      showToast('Beigetreten 🍻');
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
+      showToast('Du bist dabei 🪩');
+    } catch (e) { showToast(failText(e)); }
   };
   const onDeclineInvite = async (inviteId) => {
     setMyInvites(prev => prev.filter(i => i.id !== inviteId));
@@ -970,7 +970,7 @@ export default function App() {
     const nextEv = { ...cur, ...patch };
     eventRef.current = nextEv; setCurrentEvent(nextEv);
     try { await updateEvent(cur.id, patch); if (!quiet) showToast('Gespeichert ✓'); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onToggleActive = async () => {
@@ -979,9 +979,9 @@ export default function App() {
     const next = !cur.active;
     const nextEv = { ...cur, active: next };
     eventRef.current = nextEv; setCurrentEvent(nextEv);
-    showToast(next ? 'Event aktiv ▶' : 'Event pausiert ⏸');
+    showToast(next ? 'Das Event läuft' : 'Das Event ist pausiert');
     try { await updateEvent(cur.id, { active: next }); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onToggleModule = async (id) => {
@@ -992,12 +992,12 @@ export default function App() {
     const nextEv = { ...cur, modules: nextMods };
     eventRef.current = nextEv; setCurrentEvent(nextEv);
     try { await updateEvent(cur.id, { modules: nextMods }); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onResetCounters = async () => {
     if (!currentEvent) return;
-    if (!await appConfirm('Alle Wettkampf-Ergebnisse und Bonuspunkte dieses Events löschen?', { title: 'Zurücksetzen?', okLabel: 'Zurücksetzen' })) return;
+    if (!await appConfirm('Alle Wettkampf-Ergebnisse und Bonuspunkte in diesem Event werden gelöscht. Das lässt sich nicht rückgängig machen.', { title: 'Ergebnisse löschen?', okLabel: 'Löschen' })) return;
     try {
       const ids = matches.map(m => m.id);
       setMatches([]);
@@ -1007,10 +1007,10 @@ export default function App() {
         return next;
       });
       await Promise.all([resetEventStats(currentEvent.id), ...ids.map(id => deleteMatch(id))]);
-      showToast('Ergebnisse zurückgesetzt 🔄');
+      showToast('Ergebnisse gelöscht');
     } catch (e) {
       console.warn('reset', e);
-      showToast('Zurücksetzen fehlgeschlagen 😬');
+      showToast(failText(e, 'Löschen hat nicht geklappt'));
       refreshCurrentEvent();
     }
   };
@@ -1023,7 +1023,7 @@ export default function App() {
       setCurrentEventId(null);
       await refreshMemberships();
       showToast('Event verlassen');
-    } catch (e) { showToast('Konnte nicht verlassen'); }
+    } catch (e) { showToast(failText(e)); }
   };
 
   const onSaveProfile = async (patch) => {
@@ -1032,7 +1032,7 @@ export default function App() {
   };
   const onSaveNotifPrefs = async (prefs) => {
     try { await updateMyProfile(me.id, { notifPrefs: prefs }); }
-    catch (_) { showToast('Konnte nicht speichern 😬'); }
+    catch (_) { showToast('Nicht gespeichert. Versuch es noch mal.'); }
   };
 
   // ---- Chat ----
@@ -1053,7 +1053,7 @@ export default function App() {
       });
     } catch (e) {
       setList(prev => prev.map(x => x.id === tmp.id ? { ...x, failed: true } : x));
-      showToast(e?.status === 400 && e?.response?.message ? e.response.message : 'Nachricht nicht gesendet');
+      showToast(e?.status === 400 && e?.response?.message ? e.response.message : 'Nicht gesendet. Tipp auf die Nachricht, um es noch mal zu versuchen.');
     }
   };
   const onRetryMessage = (m) => {
@@ -1065,7 +1065,7 @@ export default function App() {
     setList(prev => prev.filter(x => x.id !== m.id));
     if (String(m.id).startsWith('tmp-')) return;
     try { await deleteMessage(m.id); }
-    catch (_) { setList(prev => [...prev, m].sort((x, y) => msgTime(x) - msgTime(y))); showToast('Konnte nicht löschen'); }
+    catch (_) { setList(prev => [...prev, m].sort((x, y) => msgTime(x) - msgTime(y))); showToast('Löschen hat nicht geklappt'); }
   };
   const onReactMessage = async (m, emoji) => {
     const setList = listFor(m);
@@ -1102,7 +1102,7 @@ export default function App() {
         let who = null;
         try { who = await pb.collection('users').getOne(link.friend, { requestKey: null }); } catch (_) {}
         if (!who) { showToast('Der Freundes-Link passt zu keinem Konto'); return; }
-        if (await appConfirm(`${who.displayName || 'Dieser Person'} eine Freundschaftsanfrage schicken?`, { title: 'Freund hinzufügen?', destructive: false, okLabel: 'Anfragen' })) onFriend('request', who.id);
+        if (await appConfirm(`${who.displayName || 'Dieser Person'} eine Freundschaftsanfrage schicken?`, { title: 'Anfrage schicken?', destructive: false, okLabel: 'Anfragen' })) onFriend('request', who.id);
       }
     })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1116,18 +1116,18 @@ export default function App() {
         allowText: !!allowText, closed: false,
         createdBy: me.id,
       });
-      showToast('Umfrage erstellt 📊');
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
+      showToast('Umfrage läuft');
+    } catch (e) { showToast(failText(e)); }
   };
   const onPollUpdate = async (id, patch) => {
     setPolls(prev => prev.map(p => p.id === id ? { ...p, ...patch } : p));
     try { await updatePoll(id, patch); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
   const onPollDelete = async (id) => {
-    if (!(await appConfirm('Umfrage wirklich löschen?'))) return;
+    if (!(await appConfirm('Alle Stimmen gehen verloren.', { title: 'Umfrage löschen?' }))) return;
     try { await deletePoll(id); setPolls(prev => prev.filter(p => p.id !== id)); showToast('Umfrage gelöscht'); }
-    catch (e) { showToast('Fehler 😬'); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); }
   };
   const onVote = async (pollId, vote) => {
     // optimistic local upsert
@@ -1137,7 +1137,7 @@ export default function App() {
       const copy = [...prev]; copy[idx] = { ...copy[idx], ...vote }; return copy;
     });
     try { await castVote(pollId, vote); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   // ---- Challenges (peer dares) ----
@@ -1155,24 +1155,24 @@ export default function App() {
         const takers = (participants || []).filter(Boolean);
         if (takers.length === 0) return;
         await createGroupChallenge({ eventId: currentEventId, participants: takers, text, reward, isPhoto });
-        showToast(`👥 Gruppen-Challenge an ${takers.length} 🎯`);
+        showToast(`Challenge an ${takers.length} Leute gestellt 🎯`);
         return;
       }
       const targets = (toUsers || []).filter(Boolean);
       if (targets.length === 0) return;
       await createChallenge({ eventId: currentEventId, toUser: targets[0], text, reward, secret, isPhoto });
       showToast(secret ? '🤫 Geheime Challenge gestellt' : 'Challenge gestellt 🎯');
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); }
+    } catch (e) { showToast(failText(e)); }
   };
   const onChallengeResolve = async (id, patch) => {
     setChallenges(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c));
     try { await updateChallenge(id, patch); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
   const onChallengeDelete = async (id) => {
-    if (!(await appConfirm('Challenge wirklich löschen?'))) return;
+    if (!(await appConfirm('Sie verschwindet für alle, samt Punkten.', { title: 'Challenge löschen?' }))) return;
     try { await deleteChallenge(id); setChallenges(prev => prev.filter(c => c.id !== id)); showToast('Challenge gelöscht'); }
-    catch (e) { showToast('Fehler 😬'); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); }
   };
   const onChallengeVote = async (challengeId, phase, value) => {
     const meId = me.id;
@@ -1184,20 +1184,20 @@ export default function App() {
       const copy = [...prev]; copy[idx] = { ...copy[idx], ...patch }; return copy;
     });
     try { await castChallengeVote(challengeId, currentEventId, phase, value); }
-    catch (e) { showToast('Vote fehlgeschlagen 😬'); listChallengeVotes(currentEventId).then(setChallengeVotes).catch(() => {}); }
+    catch (e) { showToast('Deine Stimme kam nicht an. Versuch es noch mal.'); listChallengeVotes(currentEventId).then(setChallengeVotes).catch(() => {}); }
   };
   const onChallengePhoto = async (challengeId, file) => {
     try {
       const rec = await uploadChallengePhoto(challengeId, file);
       setChallenges(prev => prev.map(c => c.id === challengeId ? { ...c, photo: rec.photo } : c));
       showToast('Fotobeweis hochgeladen 📸');
-    } catch (e) { showToast(`Upload fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`); }
+    } catch (e) { showToast(failText(e, 'Das Foto kam nicht an')); }
   };
   // ---- Group-challenge entries (per participant) ----
   const onEntryResolve = async (id, patch) => {
     setChallengeEntries(prev => prev.map(en => en.id === id ? { ...en, ...patch } : en));
     try { await updateChallengeEntry(id, patch); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
   // Uploading the proof reports the entry in the same step.
   const onEntryPhoto = async (entryId, file) => {
@@ -1206,7 +1206,7 @@ export default function App() {
       const rec = await uploadChallengeEntryPhoto(entryId, file, open);
       setChallengeEntries(prev => prev.map(en => en.id === entryId ? { ...en, photo: rec.photo, status: rec.status } : en));
       showToast(open ? 'Foto ist da, Challenge gemeldet 📸' : 'Foto ausgetauscht 📸');
-    } catch (e) { showToast(`Upload fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`); }
+    } catch (e) { showToast(failText(e, 'Das Foto kam nicht an')); }
   };
 
   // ---- Couples ----
@@ -1216,25 +1216,25 @@ export default function App() {
       const list = await setCouple(currentEventId, user, partner);
       if (eventRef.current) { const ev = { ...eventRef.current, couples: list }; eventRef.current = ev; setCurrentEvent(ev); }
       return true;
-    } catch (e) { showToast(e?.message || 'Das hat nicht geklappt 😬'); return false; }
+    } catch (e) { showToast(e?.message || 'Das hat nicht geklappt. Versuch es noch mal.'); return false; }
   };
 
   // ---- Host: manual point adjustment ----
   const onSetBonus = async (statsId, userId, bonus) => {
-    if (!statsId) { showToast('Keine Stats-Zeile für diesen Spieler'); return; }
+    if (!statsId) { showToast('Für diese Person gibt es hier noch keine Punkte'); return; }
     setStatsMap(m => ({ ...m, [userId]: { ...(m[userId] || {}), bonus } }));
     try { await setStatsBonus(statsId, bonus); }
-    catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); refreshCurrentEvent(); }
+    catch (e) { showToast(failText(e)); refreshCurrentEvent(); }
   };
 
   // Event-specific wishes saved on my membership row for the current event.
   const onSaveMyWishes = async (patch) => {
     const mine = eventMembers.find(m => m.expand?.user?.id === me.id || m.user === me.id);
-    if (!mine) { showToast('Mitgliedschaft nicht gefunden'); return; }
+    if (!mine) { showToast('Du bist in diesem Event nicht dabei'); return; }
     // optimistic
     setEventMembers(prev => prev.map(m => m.id === mine.id ? { ...m, ...patch } : m));
     try { await updateMembership(mine.id, patch); showToast('Wünsche gespeichert ✓'); }
-    catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onJeopardyPatch = async (patch) => {
@@ -1248,7 +1248,7 @@ export default function App() {
     jeopardyWriteRef.current = Date.now(); // mark dirty so the poll backs off
     jeopardyRef.current = nextJ; setJeopardy(nextJ);
     try { await updateJeopardy(cur.id, patch); jeopardyWriteRef.current = Date.now(); }
-    catch (e) { console.warn('jeopardy update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { console.warn('jeopardy update', e); showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onJeopardyGenerate = async (categories, opts = {}) => {
@@ -1284,12 +1284,12 @@ export default function App() {
     try {
       const boards = opts.boards === 2 ? 2 : 1;
       const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise, boards, split: boards === 2 ? Number(opts.split) || 0 : 0 });
-      if (res?.instant) showToast('Neue Runde ⚡ aus dem Fragen-Katalog');
-      else showToast('Fragen werden im Hintergrund generiert ⏳');
+      if (res?.instant) showToast('Die Runde ist startklar ⚡');
+      else showToast('Fragen werden geschrieben. Du bekommst Bescheid, wenn die Runde fertig ist.');
       const fresh = await getJeopardy(currentEventId).catch(() => null);
       if (fresh) { jeopardyRef.current = fresh; setJeopardy(fresh); }
     } catch (e) {
-      showToast(`Runde konnte nicht starten: ${e?.message?.slice?.(0, 90) || e}`);
+      showToast(failText(e, 'Die Runde konnte nicht starten'));
     }
   };
 
@@ -1349,7 +1349,7 @@ export default function App() {
     const nextK = { ...cur, ...patch };
     kittyRef.current = nextK; setKitty(nextK);
     try { await updateKitty(cur.id, patch); }
-    catch (e) { console.warn('kitty update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { console.warn('kitty update', e); showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   const onSchnellePatch = async (patch) => {
@@ -1361,7 +1361,7 @@ export default function App() {
     const nextS = { ...cur, ...patch };
     schnelleFragenRef.current = nextS; setSchnelleFragen(nextS);
     try { await updateSchnelleFragen(cur.id, patch); }
-    catch (e) { console.warn('schnelle update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { console.warn('schnelle update', e); showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   // ---- Schedule / Programm ----
@@ -1374,7 +1374,7 @@ export default function App() {
     const next = { ...cur, ...patch };
     scheduleRef.current = next; setSchedule(next);
     try { await updateSchedule(cur.id, patch); }
-    catch (e) { console.warn('schedule update', e); showToast('Fehler 😬'); refreshCurrentEvent(); }
+    catch (e) { console.warn('schedule update', e); showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
 
   // ---- Wettkämpfe ----
@@ -1383,12 +1383,12 @@ export default function App() {
       const rec = await createCompetition({ eventId: currentEventId, ...data });
       setCompetitions(prev => prev.some(c => c.id === rec.id) ? prev : [...prev, rec]);
       return rec;
-    } catch (e) { showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`); return null; }
+    } catch (e) { showToast(failText(e)); return null; }
   };
   const onCompetitionPatch = async (id, patch) => {
     setCompetitions(prev => prev.map(c => c.id === id ? { ...c, ...patch } : c));
     try { await updateCompetition(id, patch); }
-    catch (e) { showToast('Speichern fehlgeschlagen 😬'); refreshCurrentEvent(); }
+    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
   };
   const onCompetitionDelete = async (id) => {
     const comp = competitions.find(c => c.id === id);
@@ -1396,7 +1396,7 @@ export default function App() {
     setCompetitions(prev => prev.filter(c => c.id !== id));
     setMatches(prev => prev.filter(m => m.competition !== id));
     try { await deleteCompetition(id); showToast('Wettkampf gelöscht'); return true; }
-    catch (e) { showToast('Löschen fehlgeschlagen 😬'); refreshCurrentEvent(); return false; }
+    catch (e) { showToast('Löschen hat nicht geklappt. Versuch es noch mal.'); refreshCurrentEvent(); return false; }
   };
   // Optimistic: the result shows instantly under a temp id and is swapped for
   // the server record when it lands (or rolled back on failure).
@@ -1404,7 +1404,7 @@ export default function App() {
     if (editId) {
       setMatches(prev => prev.map(m => m.id === editId ? { ...m, ...data } : m));
       try { await updateMatch(editId, data); showToast('Ergebnis geändert ✓'); }
-      catch (e) { showToast('Speichern fehlgeschlagen 😬'); refreshCurrentEvent(); }
+      catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
       return;
     }
     const tmpId = `tmp-${Date.now()}`;
@@ -1418,15 +1418,15 @@ export default function App() {
       showToast('Ergebnis eingetragen ✓');
     } catch (e) {
       setMatches(prev => prev.filter(m => m.id !== tmpId));
-      showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+      showToast(failText(e));
     }
   };
   const onMatchDelete = async (id) => {
-    if (!await appConfirm('Dieses Ergebnis löschen?', { title: 'Ergebnis löschen?', okLabel: 'Löschen' })) return;
+    if (!await appConfirm('Die Punkte daraus verschwinden.', { title: 'Ergebnis löschen?', okLabel: 'Löschen' })) return;
     const before = matches;
     setMatches(prev => prev.filter(m => m.id !== id));
     try { await deleteMatch(id); }
-    catch (e) { setMatches(before); showToast('Löschen fehlgeschlagen 😬'); }
+    catch (e) { setMatches(before); showToast('Löschen hat nicht geklappt. Versuch es noch mal.'); }
   };
 
   // ---- Render ----
@@ -1518,9 +1518,9 @@ export default function App() {
           onJoin={onJoin} onCreate={onCreateEvent} onLogout={onLogout}
           onSaveProfile={onSaveProfile}
           onDeleteEvent={async (id) => {
-            if (!await appConfirm('Event wirklich löschen?', { title: 'Event löschen?' })) return;
+            if (!await appConfirm('Chat, Punkte, Fotos und Spiele sind dann für alle weg.', { title: 'Event löschen?' })) return;
             try { await deleteEvent(id); await refreshAllEvents(); showToast('Event gelöscht'); }
-            catch (e) { showToast(`Löschen fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`); }
+            catch (e) { showToast(failText(e, 'Löschen hat nicht geklappt')); }
           }}
           onToggleActiveAdmin={async (id, next) => {
             await updateEvent(id, { active: next }); await refreshAllEvents();
@@ -1530,13 +1530,10 @@ export default function App() {
             setAllUsers(prev => prev.map(u => u.id === id ? { ...u, role } : u));
             try {
               await setUserRole(id, role);
-              showToast(`Rolle: ${role.toUpperCase()}`);
+              showToast(`Rolle geändert: ${{ member: 'Gast', host: 'Host', admin: 'Admin' }[role]}`);
               await refreshAllUsers();
             } catch (e) {
-              const detail = e?.response?.data
-                ? Object.entries(e.response.data).map(([k, v]) => `${k}: ${v.message}`).join(' / ')
-                : (e?.response?.message || e?.message || 'unbekannt');
-              showToast(`Fehler: ${e?.status || ''} ${detail}`);
+              showToast(failText(e));
               await refreshAllUsers();
             }
           }}
@@ -1544,10 +1541,10 @@ export default function App() {
             setAllUsers(prev => prev.map(u => u.id === id ? { ...u, approved } : u));
             try {
               await setUserApproved(id, approved);
-              showToast(approved ? 'User freigeschaltet ✓' : 'Freigabe entzogen');
+              showToast(approved ? 'Freigeschaltet ✓' : 'Nicht mehr freigeschaltet');
               await refreshAllUsers();
             } catch (e) {
-              showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+              showToast(failText(e));
               await refreshAllUsers();
             }
           }}
@@ -1555,21 +1552,21 @@ export default function App() {
             setAllUsers(prev => prev.map(u => u.id === id ? { ...u, verified } : u));
             try {
               await setUserVerified(id, verified);
-              showToast(verified ? 'E-Mail manuell verifiziert ✓' : 'Verifizierung entzogen');
+              showToast(verified ? 'E-Mail bestätigt ✓' : 'E-Mail gilt nicht mehr als bestätigt');
               await refreshAllUsers();
             } catch (e) {
-              showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+              showToast(failText(e));
               await refreshAllUsers();
             }
           }}
           onDeleteUser={async (id) => {
-            if (!await appConfirm('User wirklich löschen? Gilt global, alle Events.', { title: 'User löschen?' })) return;
+            if (!await appConfirm('Das Konto verschwindet mit allen Punkten aus allen Events.', { title: 'Konto löschen?' })) return;
             try {
               await deleteUser(id);
-              showToast('User gelöscht');
+              showToast('Konto gelöscht');
               await refreshAllUsers();
             } catch (e) {
-              showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+              showToast(failText(e));
               await refreshAllUsers();
             }
           }}
@@ -1694,7 +1691,7 @@ export default function App() {
           onSave={onSaveEvent} onToggleActive={onToggleActive}
           onResetCounters={onResetCounters}
           onDeleteEvent={async () => {
-            if (!await appConfirm('Event endgültig löschen?', { title: 'Event löschen?' })) return;
+            if (!await appConfirm('Chat, Punkte, Fotos und Spiele sind dann für alle weg.', { title: 'Event löschen?' })) return;
             const id = currentEvent.id;
             // Leave the settings page first so a stale currentEvent can't
             // crash it mid-delete.
@@ -1705,13 +1702,13 @@ export default function App() {
               await refreshMemberships();
               showToast('Event gelöscht');
             } catch (e) {
-              showToast(`Löschen fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`);
+              showToast(failText(e, 'Löschen hat nicht geklappt'));
             }
           }}
           onKickMember={async (memberId) => {
-            if (!await appConfirm('User wirklich aus diesem Event entfernen?', { title: 'Aus Event entfernen?' })) return;
-            try { await kickMember(memberId); showToast('Aus Event entfernt'); }
-            catch (e) { showToast('Konnte nicht entfernen 😬'); }
+            if (!await appConfirm('Die Person kann mit dem Code wieder beitreten.', { title: 'Aus dem Event entfernen?', okLabel: 'Entfernen' })) return;
+            try { await kickMember(memberId); showToast('Entfernt'); }
+            catch (e) { showToast(failText(e)); }
           }}
           onToggleEventHost={async (userId, makeHost) => {
             const cur = Array.isArray(currentEvent.hostUsers) ? currentEvent.hostUsers : [];
@@ -1722,9 +1719,9 @@ export default function App() {
             eventRef.current = nextEv; setCurrentEvent(nextEv);
             try {
               await updateEvent(currentEvent.id, { hostUsers: next });
-              showToast(makeHost ? 'Zum Event-Host gemacht 👑' : 'Event-Host-Rolle entzogen');
+              showToast(makeHost ? 'Ist jetzt Host in diesem Event 👑' : 'Ist kein Host mehr');
             } catch (e) {
-              showToast(`Fehler: ${e?.status || ''} ${e?.message || ''}`);
+              showToast(failText(e));
               refreshCurrentEvent();
             }
           }}
@@ -1737,7 +1734,7 @@ export default function App() {
   const renderRoot = (t) => {
     if (waiting && !['chat', 'more', 'challenges'].includes(t)) return (
       <WaitingScreen event={currentEvent} me={me} polls={polls} pollVotes={pollVotes} onVote={onVote} schedule={schedule}
-        challenges={modules.includes('challenges') ? challenges : []} challengeEntries={challengeEntries} onGo={openPage} />
+        challenges={modules.includes('challenges') ? challenges : []} challengeEntries={challengeEntries} onGo={openSection} />
     );
     if (t === 'games') return (
       <GamesView
@@ -1791,7 +1788,7 @@ export default function App() {
       {switcher}
       <NavStack key={view} pages={pages} onPop={navPop} scrollMemo={scrollMemo} memoPrefix={`${view}:`} />
       {moduleSettingsOpen === 'jeopardy' && admin && (
-        <ModuleSettingsDrawer title="🎤 Jeopardy — Einstellungen" onClose={() => setModuleSettingsOpen(null)}>
+        <ModuleSettingsDrawer title="🎤 Jeopardy" onClose={() => setModuleSettingsOpen(null)}>
           <JeopardyLiveSettings jeopardy={jeopardy} members={eventMembers} onPatch={onJeopardyPatch} onGenerate={onJeopardyGenerate} />
         </ModuleSettingsDrawer>
       )}

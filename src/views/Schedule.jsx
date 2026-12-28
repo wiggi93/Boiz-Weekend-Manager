@@ -79,7 +79,7 @@ export function ScheduleView({ schedule, admin, onPatch, eventStart, eventEnd })
 
       {entries.length === 0 && eventDays.length === 0 && (
         <div className="ww-empty" style={{ marginTop: 14 }}>
-          {admin ? 'Noch nichts geplant — füge den ersten Programmpunkt hinzu.' : 'Der Host hat noch kein Programm eingetragen.'}
+          {admin ? 'Noch nichts geplant. Trag den ersten Programmpunkt ein.' : 'Der Host hat noch kein Programm eingetragen.'}
         </div>
       )}
 

@@ -144,7 +144,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
           </>
         )}
         {admin && (
-          <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte fürs Leaderboard einstellen</button>
+          <button className="gg-link" style={{ alignSelf: 'center' }} onClick={() => setSettingsOpen(true)}>Punkte für die Rangliste</button>
         )}
         {settingsOpen && <GgPointsSettings gg={gg} onClose={() => setSettingsOpen(false)} onSave={(arr) => act('setPoints', { pointsPerPosition: arr }, 'Gespeichert')} />}
       </div>
@@ -220,7 +220,7 @@ export function GleichGedachtView({ me, gg, members, admin, event, toast, onRefr
                 <button className="ww-mini-btn" onClick={rollCat} aria-label="Zufällige Kategorie">🎲</button>
               </div>
               <button className="ww-big-cta" disabled={busy} onClick={startRound}><span>{cat.trim() ? 'Runde starten' : 'Zufällige Kategorie'}</span></button>
-              <button className="gg-link" disabled={busy} onClick={() => { if (confirm(!rounds.length ? 'Partie ohne gespielte Runde verwerfen?' : (game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie beenden? Die Teams bekommen ihre Leaderboard-Punkte.')) act('finishGame', {}, rounds.length ? 'Partie beendet 🏁' : 'Partie verworfen'); }}>Partie beenden</button>
+              <button className="gg-link" disabled={busy} onClick={() => { if (confirm(!rounds.length ? 'Partie ohne gespielte Runde verwerfen?' : (game.teams || []).length < 2 ? 'Partie beenden?' : 'Partie beenden? Die Teams bekommen ihre Punkte für die Rangliste.')) act('finishGame', {}, rounds.length ? 'Partie beendet 🏁' : 'Partie verworfen'); }}>Partie beenden</button>
             </div>
           ) : (
             <div className="gg-wait"><span className="ww-spinner" /> Warte auf die {rounds.length ? 'nächste' : 'erste'} Kategorie …</div>

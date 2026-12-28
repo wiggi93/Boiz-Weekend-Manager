@@ -96,3 +96,21 @@ export function formatEventDates(ev) {
   }
   return formatDate(date || endDate);
 }
+
+// What went wrong, for a toast: no status codes, our own (German) server
+// messages as they are.
+export function failText(e, what = 'Das hat nicht geklappt') {
+  if ((typeof navigator !== 'undefined' && navigator.onLine === false) || e?.status === 0) return 'Keine Verbindung. Versuch es gleich noch mal.';
+  const msg = e?.response?.message || '';
+  if (e?.status === 400 && msg && !/^(failed|something|the re|an error|only|missing|invalid)/i.test(msg)) return msg;
+  if (e?.status === 403) return 'Das darfst du hier nicht.';
+  if (e?.status === 413) return 'Die Datei ist zu groß.';
+  return `${what}. Versuch es noch mal.`;
+}
+
+export function statusLabel(ev) {
+  if (ev?.active) return 'Live';
+  const last = String(ev?.endDate || ev?.date || '').slice(0, 10);
+  if (!last) return 'Pausiert';
+  return last < localISODay(new Date()) ? 'Vorbei' : String(ev.date || last).slice(0, 10) > localISODay(new Date()) ? 'Geplant' : 'Pausiert';
+}

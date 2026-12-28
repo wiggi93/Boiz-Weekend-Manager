@@ -23,8 +23,8 @@ export function OnboardingGate({ me, onLogout, onRefresh }) {
 
   const resend = async () => {
     setBusy(true); setMsg('');
-    try { await requestVerification(me.email); setMsg('✓ Bestätigungs-Mail erneut verschickt — schau auch im Spam-Ordner.'); }
-    catch (_) { setMsg('Konnte Mail gerade nicht senden — versuch es gleich nochmal.'); }
+    try { await requestVerification(me.email); setMsg('✓ Mail ist unterwegs. Schau auch im Spam-Ordner.'); }
+    catch (_) { setMsg('Die Mail ging nicht raus. Versuch es gleich noch mal.'); }
     finally { setBusy(false); }
   };
 
@@ -42,15 +42,15 @@ export function OnboardingGate({ me, onLogout, onRefresh }) {
     <div className="ww-pending">
       <div className="ww-pending-card">
         <div className="ww-pending-emoji">🎉</div>
-        <h2 className="ww-pending-title">Fast geschafft, {me.displayName || 'Boi'}!</h2>
-        <p className="ww-pending-text">Zwei Dinge fehlen noch — beides läuft parallel:</p>
+        <h2 className="ww-pending-title">Fast geschafft, {me.displayName || 'du'}!</h2>
+        <p className="ww-pending-text">Zwei Dinge fehlen noch, die Reihenfolge ist egal:</p>
 
         <div className="ww-onb-steps">
           <Step done={!needsEmail} icon="📧" head="E-Mail bestätigen">
-            {needsEmail ? <>Link an <b>{me.email}</b> — klick ihn an.</> : 'Bestätigt.'}
+            {needsEmail ? <>Link an <b>{me.email}</b> geschickt. Tipp ihn an.</> : 'Bestätigt.'}
           </Step>
-          <Step done={!needsApproval} icon="🛡️" head="Admin-Freigabe">
-            {needsApproval ? 'Ein Admin muss dich noch freischalten.' : 'Freigegeben.'}
+          <Step done={!needsApproval} icon="🛡️" head="Freischalten lassen">
+            {needsApproval ? 'Ein Admin weiß Bescheid und schaltet dich frei.' : 'Erledigt.'}
           </Step>
         </div>
 
@@ -63,7 +63,7 @@ export function OnboardingGate({ me, onLogout, onRefresh }) {
           </>
         )}
         <p className="ww-pending-text" style={{ fontSize: 12, marginTop: 12, opacity: 0.8 }}>
-          Sobald beides ✅ ist, geht's automatisch los — die Seite aktualisiert sich selbst.
+          Danach geht es hier von selbst weiter.
         </p>
         <button className="ww-text-btn" onClick={onLogout}><LogOut size={14} /> Abmelden</button>
       </div>
@@ -89,7 +89,7 @@ export function ResetPasswordScreen({ token, onDone }) {
       try { logout(); } catch (_) {} // reset invalidates sessions → sign in fresh
       setDone(true);
     } catch (_) {
-      setErr('Link ungültig oder abgelaufen — fordere einen neuen Reset-Link an.');
+      setErr('Der Link ist abgelaufen. Lass dir beim Anmelden einen neuen schicken.');
     } finally { setBusy(false); }
   };
 
@@ -99,8 +99,8 @@ export function ResetPasswordScreen({ token, onDone }) {
         <div className="ww-pending-card">
           <div className="ww-pending-emoji">✅</div>
           <h2 className="ww-pending-title">Passwort geändert!</h2>
-          <p className="ww-pending-text">Log dich jetzt mit deinem neuen Passwort ein.</p>
-          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>Zum Login</span></button>
+          <p className="ww-pending-text">Melde dich jetzt damit an.</p>
+          <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>Zum Anmelden</span></button>
         </div>
       </div>
     );
@@ -111,12 +111,12 @@ export function ResetPasswordScreen({ token, onDone }) {
       <div className="ww-pending-card">
         <div className="ww-pending-emoji">🔑</div>
         <h2 className="ww-pending-title">Neues Passwort</h2>
-        <p className="ww-pending-text">Wähle ein neues Passwort (min. 8 Zeichen).</p>
+        <p className="ww-pending-text">Mindestens 8 Zeichen.</p>
         <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> Neues Passwort</label>
         <input className="ww-input" type="password" autoComplete="new-password" placeholder="••••••••" value={pw} onChange={e => setPw(e.target.value)} />
         <label className="ww-label" style={{ textAlign: 'left' }}><Lock size={12} /> Noch einmal</label>
         <input className="ww-input" type="password" autoComplete="new-password" placeholder="••••••••" value={pw2} onChange={e => setPw2(e.target.value)} />
-        {pw2 && pw !== pw2 && <div className="ww-err" style={{ marginTop: 6 }}>Passwörter stimmen nicht überein.</div>}
+        {pw2 && pw !== pw2 && <div className="ww-err" style={{ marginTop: 6 }}>Die beiden Passwörter sind verschieden.</div>}
         {err && <div className="ww-err" style={{ marginTop: 6 }}>{err}</div>}
         <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy} style={{ marginTop: 10 }}>
           {busy ? <span className="ww-spinner" /> : <Check size={18} />}<span>Passwort speichern</span>
@@ -156,17 +156,17 @@ export function VerifyConfirmScreen({ token, loggedIn, onRefresh, onDone }) {
           <h2 className="ww-pending-title">E-Mail bestätigt!</h2>
           <p className="ww-pending-text">
             {loggedIn
-              ? 'Geschafft — sobald auch die Admin-Freigabe da ist, geht’s automatisch los.'
-              : 'Du kannst dich jetzt einloggen.'}
+              ? 'Sobald dich ein Admin freigeschaltet hat, geht es los.'
+              : 'Du kannst dich jetzt anmelden.'}
           </p>
           <button className="ww-big-cta" onClick={onDone}><Check size={18} /><span>Weiter</span></button>
         </>)}
         {state === 'err' && (<>
           <div className="ww-pending-emoji">⚠️</div>
-          <h2 className="ww-pending-title">Link ungültig oder abgelaufen</h2>
+          <h2 className="ww-pending-title">Dieser Link gilt nicht mehr</h2>
           <p className="ww-pending-text">
-            Der Bestätigungslink ist abgelaufen oder wurde schon benutzt. Log dich
-            ein und fordere im nächsten Schritt eine neue Mail an.
+            Vielleicht hast du ihn schon benutzt. Melde dich
+            an, dort kannst du dir eine neue Mail schicken lassen.
           </p>
           <button className="ww-big-cta" onClick={onDone}><span>Weiter</span></button>
         </>)}
@@ -188,12 +188,12 @@ export function AuthScreen({ view, setView, onLogin, onRegister, sessionExpired 
           <h1 className="ww-title-huge">Boiz</h1>
           <p className="ww-muted">
             {sessionExpired
-              ? 'Deine Sitzung ist abgelaufen — logg dich neu ein, dann sind deine Events wieder da.'
-              : 'Logg dich ein oder mach einen Account.'}
+              ? 'Du warst lange nicht da. Melde dich neu an, dann ist alles wieder da.'
+              : 'Events mit Freunden: Spiele, Challenges, Chat.'}
           </p>
         </div>
         <div className="ww-auth-tabs">
-          <button className={`ww-auth-tab ${view === 'login' ? 'active' : ''}`} onClick={() => setView('login')}>Login</button>
+          <button className={`ww-auth-tab ${view === 'login' ? 'active' : ''}`} onClick={() => setView('login')}>Anmelden</button>
           <button className={`ww-auth-tab ${view === 'register' ? 'active' : ''}`} onClick={() => setView('register')}>Neu hier</button>
         </div>
       </div>
@@ -220,9 +220,9 @@ function LoginForm({ onSubmit }) {
       // PocketBase returns the verification-gate message in the response
       const msg = e?.response?.message || e?.message || '';
       if (/bestätige|verif/i.test(msg)) {
-        setErr('E-Mail noch nicht bestätigt — schau in deine Inbox (auch Spam).');
+        setErr('Deine E-Mail ist noch nicht bestätigt. Schau in dein Postfach, auch im Spam.');
       } else {
-        setErr('Login fehlgeschlagen — falsche Daten?');
+        setErr('E-Mail oder Passwort stimmt nicht.');
       }
     }
     finally { setBusy(false); }
@@ -232,9 +232,9 @@ function LoginForm({ onSubmit }) {
     setBusy(true); setResetMsg('');
     try {
       await requestPasswordReset(email.trim());
-      setResetMsg('✓ E-Mail verschickt — folge dem Link zum Zurücksetzen.');
+      setResetMsg('✓ Mail ist unterwegs. Über den Link darin setzt du ein neues Passwort.');
     } catch (e) {
-      setResetMsg('Konnte keine E-Mail verschicken (E-Mail evtl. unbekannt).');
+      setResetMsg('Die Mail ging nicht raus. Stimmt die Adresse?');
     } finally { setBusy(false); }
   };
 
@@ -245,10 +245,10 @@ function LoginForm({ onSubmit }) {
         <input className="ww-input" type="email" autoComplete="email" placeholder="deine@email.de" value={email} onChange={e => setEmail(e.target.value)} />
         {resetMsg && <div className={resetMsg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'} style={{ marginTop: 8 }}>{resetMsg}</div>}
         <button className={`ww-big-cta ${email.includes('@') && !busy ? '' : 'disabled'}`} onClick={doReset} disabled={!email.includes('@') || busy}>
-          {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>Reset-Link senden</span>
+          {busy ? <span className="ww-spinner" /> : <Mail size={18} />}<span>Link für neues Passwort senden</span>
         </button>
         <button className="ww-text-btn" onClick={() => { setResetMode(false); setResetMsg(''); }}>
-          <ArrowLeft size={14} /> zurück zum Login
+          <ArrowLeft size={14} /> Zurück
         </button>
       </div>
     );
@@ -262,7 +262,7 @@ function LoginForm({ onSubmit }) {
       <input className="ww-input" type="password" autoComplete="current-password" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
-        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'Einloggen…' : 'Einloggen'}</span>
+        {busy ? <span className="ww-spinner" /> : <Check size={20} />}<span>{busy ? 'Moment …' : 'Anmelden'}</span>
       </button>
       <button className="ww-text-btn" onClick={() => { setResetMode(true); setErr(''); }} style={{ color: 'var(--muted)' }}>
         Passwort vergessen?
@@ -293,13 +293,13 @@ function RegisterForm({ onSubmit, onGoLogin }) {
     } catch (e) {
       setErr(e?.response?.data
         ? Object.values(e.response.data).map(v => v.message).join(' / ')
-        : 'Registrierung fehlgeschlagen');
+        : 'Das Konto konnte nicht angelegt werden. Vielleicht gibt es die E-Mail schon?');
     } finally { setBusy(false); }
   };
   const resend = async () => {
     setResendMsg('');
-    try { await requestVerification(email.trim()); setResendMsg('✓ Bestätigungs-Mail erneut verschickt.'); }
-    catch (_) { setResendMsg('Konnte Mail nicht erneut senden.'); }
+    try { await requestVerification(email.trim()); setResendMsg('✓ Mail ist unterwegs.'); }
+    catch (_) { setResendMsg('Die Mail ging nicht raus.'); }
   };
 
   if (done) {
@@ -309,14 +309,14 @@ function RegisterForm({ onSubmit, onGoLogin }) {
         <h3 className="ww-verify-title">Bestätige deine E-Mail</h3>
         <p className="ww-verify-text">
           Wir haben dir einen Link an <b>{email.trim()}</b> geschickt. Klick ihn an,
-          danach kannst du dich einloggen. (Schau auch im Spam-Ordner.)
+          danach kannst du dich anmelden. Schau auch im Spam-Ordner.
         </p>
         <p className="ww-verify-text" style={{ color: 'var(--muted-2)', fontSize: 12 }}>
-          Danach muss dich noch ein Admin freischalten, bevor du loslegen kannst.
+          Ein Admin schaltet dich dann noch frei.
         </p>
         {resendMsg && <div className={resendMsg.startsWith('✓') ? 'ww-notif-banner-ok' : 'ww-err'} style={{ marginTop: 4 }}>{resendMsg}</div>}
         <button className="ww-big-cta" onClick={onGoLogin} style={{ marginTop: 12 }}>
-          <Check size={18} /><span>Zum Login</span>
+          <Check size={18} /><span>Zum Anmelden</span>
         </button>
         <button className="ww-text-btn" onClick={resend}>Mail erneut senden</button>
       </div>
@@ -334,7 +334,7 @@ function RegisterForm({ onSubmit, onGoLogin }) {
       <EmojiAvatarPicker value={emoji} onPick={setEmoji} />
       {err && <div className="ww-err">{err}</div>}
       <button className={`ww-big-cta ${valid && !busy ? '' : 'disabled'}`} onClick={submit} disabled={!valid || busy}>
-        {busy ? <span className="ww-spinner" /> : <UserPlus size={20} />}<span>{busy ? 'Erstelle…' : 'Account erstellen'}</span>
+        {busy ? <span className="ww-spinner" /> : <UserPlus size={20} />}<span>{busy ? 'Moment …' : 'Konto anlegen'}</span>
       </button>
     </div>
   );

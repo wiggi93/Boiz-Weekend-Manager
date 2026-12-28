@@ -24,7 +24,7 @@ document.addEventListener('dblclick', (e) => e.preventDefault());
 // reaching the server rather than silently getting "something went wrong".
 const offlineEl = document.createElement('div');
 offlineEl.className = 'ww-offline-banner';
-offlineEl.textContent = '📡 Offline — Änderungen kommen gerade nicht an';
+offlineEl.textContent = 'Kein Netz. Änderungen kommen gerade nicht an.';
 document.body.appendChild(offlineEl);
 const syncOnlineState = () => document.body.classList.toggle('is-offline', !navigator.onLine);
 window.addEventListener('online', syncOnlineState);
@@ -71,9 +71,9 @@ const currentBundle = (() => {
 const notifyNewVersion = async () => {
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const title = '✨ Neue Version verfügbar';
+    const title = 'Neue Version von Boiz';
     const opts = {
-      body: 'Tippe, um Boiz Weekend Manager zu aktualisieren.',
+      body: 'Tippen zum Aktualisieren.',
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
       tag: 'app-update',
@@ -100,10 +100,10 @@ const showBanner = () => {
     'box-shadow:0 8px 24px rgba(0,0,0,.3)', 'cursor:pointer',
     'display:flex', 'align-items:center', 'gap:8px',
   ].join(';');
-  banner.textContent = '✨ Neue Version — tippen zum Laden';
+  banner.textContent = 'Neue Version laden';
   banner.addEventListener('click', async () => {
     // Visual feedback so the user doesn't tap twice during the cache wipe.
-    banner.textContent = '⏳ Lädt neue Version…';
+    banner.textContent = 'Lädt …';
     banner.style.pointerEvents = 'none';
     // Nuke everything cached and let the next load fetch fresh.
     // (updateSW alone wasn't reliable: if the SW had no "waiting" worker

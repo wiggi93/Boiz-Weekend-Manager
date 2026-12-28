@@ -86,7 +86,7 @@ export function GamesView({
         <div className="ab-empty">
           <div className="ab-empty-emoji">🎲</div>
           <h3>Noch keine Spiele an</h3>
-          <p>{admin ? 'Tippe oben auf „Verwalten“ und schalte Wettkämpfe, Jeopardy oder 5 Schnelle ein.' : 'Der Host hat noch keine Spiele eingeschaltet.'}</p>
+          <p>{admin ? 'Schalte oben unter „Verwalten“ die Spiele ein, die ihr spielen wollt.' : 'Der Host hat noch keine Spiele eingeschaltet.'}</p>
         </div>
       ) : (
         <div className="ab-game-list">
