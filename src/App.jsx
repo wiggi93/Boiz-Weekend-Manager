@@ -11,12 +11,15 @@ import {
   getWzGames, getSchedule, updateSchedule, ensureSchedule, listPolls, createPoll, updatePoll, deletePoll,
   listPollVotes, castVote, listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
   listChallengeVotes, castChallengeVote, uploadChallengePhoto, listChallengeEntries, updateChallengeEntry,
-  uploadChallengeEntryPhoto, setCouple, listMessages, sendMessage, deleteMessage, listInbox, markInboxRead,
+  uploadChallengeEntryPhoto, setCouple, listMessages, listDms, subscribeDms, sendMessage, deleteMessage,
+  reactMessage, getPeople, friendAction, subscribeFriends, listInbox, markInboxRead,
   deleteInboxItem, subscribeInbox, ensurePushSubscription, subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
 } from './api.js';
 import { moduleById, GAME_MODULES } from './modules.js';
 import { isFlagsCategory, pickFlagRound } from './flagsBank.js';
-import { chatKeyOf } from './lib/chat.js';
+import {
+  chatKeyOf, NO_PEOPLE, loadGroupRead, saveGroupRead, loadDmRead, saveDmRead, stashSharedLink, takeSharedLink,
+} from './lib/chat.js';
 import { msgTime } from './lib/format.js';
 import { isJeoColorCat, PARTY_KINDS, partyInfo } from './lib/points.js';
 import {
@@ -27,12 +30,16 @@ import {
   _initConfirm, appConfirm, BootScreen, PageHeader, ModuleSettingsDrawer, NotAllowed, ConfirmDialog, Toast,
 } from './ui.jsx';
 import { ChallengesView } from './views/Challenges.jsx';
-import { ChatView, InboxPanel } from './views/Chat.jsx';
+import { ChatView } from './views/Chat.jsx';
+import { FriendsView } from './views/Friends.jsx';
+import { InboxPanel } from './views/Inbox.jsx';
 import { Lobby } from './views/Lobby.jsx';
 import { StartView } from './views/Start.jsx';
 import { GamesView, MoreView } from './views/Tabs.jsx';
 import { lazyView, preloadViews } from './lazyView.jsx';
 import './App.css';
+
+stashSharedLink();
 
 // Loaded on demand (and preloaded once the app is idle).
 const OnboardingGate = lazyView(() => import('./views/Auth.jsx'), 'OnboardingGate');
@@ -64,6 +71,21 @@ const ChessClockView = lazyView(() => import('./views/ChessClock.jsx'), 'ChessCl
 // Root
 // ============================================================
 
+// An arriving message replaces its optimistic tmp- twin; reactions and
+// deletions are applied in place.
+function applyMessage(setter, ev) {
+  const rec = ev.record;
+  setter(prev => {
+    if (ev.action === 'delete') return prev.filter(x => x.id !== rec.id);
+    const i = prev.findIndex(x => x.id === rec.id);
+    if (i !== -1) { const copy = [...prev]; copy[i] = { ...copy[i], ...rec }; return copy; }
+    if (ev.action === 'update') return prev;
+    const t = prev.findIndex(x => String(x.id).startsWith('tmp-') && !x.failed && x.sender === rec.sender && (x.to || '') === (rec.to || '') && x.text === rec.text);
+    const twin = t === -1 ? null : prev[t];
+    return [...prev.filter((_, k) => k !== t), twin?.localPhoto ? { ...rec, localPhoto: twin.localPhoto } : rec];
+  });
+}
+
 export default function App() {
   const [booted, setBooted] = useState(false);
   // Bumping this tears down + rebuilds every realtime subscription. Used to
@@ -84,6 +106,9 @@ export default function App() {
   const [myMemberships, setMyMemberships] = useState([]);
   const [myInvites, setMyInvites] = useState([]);
   const [currentEventId, setCurrentEventId] = useState(null);
+  const keepLobbyRef = useRef(false); // launched by a link that belongs to the lobby
+  const eventIdRef = useRef(null);
+  useEffect(() => { eventIdRef.current = currentEventId; }, [currentEventId]);
   const [currentEvent, setCurrentEvent] = useState(null);
   const eventRef = useRef(null);
   useEffect(() => { eventRef.current = currentEvent; }, [currentEvent]);
@@ -126,7 +151,11 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [inboxFresh, setInboxFresh] = useState(() => new Set()); // ids that were unread when the bell opened
-  const [chatRead, setChatRead] = useState({}); // { convKey: ms } — last read per conversation (this device)
+  const [dms, setDms] = useState([]); // direct messages, across all events
+  const [people, setPeople] = useState(NO_PEOPLE); // friends, requests, people from shared events
+  const [groupRead, setGroupRead] = useState(0); // last read (ms) on this device: this event's group chat …
+  const [dmRead, setDmRead] = useState({}); // … and { userId: ms } per direct conversation
+  const [lobbyThread, setLobbyThread] = useState(null); // open conversation outside of an event
   const [allEvents, setAllEvents] = useState([]);
   const [allUsers, setAllUsers] = useState([]);
   // Event navigation, iOS style: a bottom tab plus one page stack per tab.
@@ -152,6 +181,22 @@ export default function App() {
   const [confirmDlg, setConfirmDlg] = useState(null);
 
   useEffect(() => { if (booted) preloadViews(); }, [booted]);
+
+  // Launching the app lands in the event you last had open while it's running;
+  // leaving to the overview forgets it.
+  const launchedRef = useRef(false);
+  useEffect(() => {
+    if (!booted || !me?.id) return;
+    const key = `boiz_last_event_${me.id}`;
+    try {
+      if (!launchedRef.current) {
+        launchedRef.current = true;
+        const last = localStorage.getItem(key);
+        if (!currentEventId && last && !keepLobbyRef.current && myMemberships.some(m => m.expand?.event?.id === last && m.expand.event.active)) { setCurrentEventId(last); return; }
+      }
+      if (currentEventId) localStorage.setItem(key, currentEventId); else localStorage.removeItem(key);
+    } catch (_) {}
+  }, [booted, me?.id, currentEventId, myMemberships]);
 
   // Wire the confirm singleton to this component's state.
   useEffect(() => { _initConfirm(setConfirmDlg); return () => _initConfirm(null); }, []);
@@ -220,6 +265,14 @@ export default function App() {
         if (goto === 'users') { setCurrentEventId(null); setLobbyView('users'); return true; }
         // Invitation link → land in the lobby list where the invite card shows.
         if (params.get('invite')) { setCurrentEventId(null); setLobbyView('list'); return true; }
+        // Direct messages and friends exist in and outside of an event: stay
+        // where we are.
+        const who = params.get('chat');
+        if ((goto === 'chat' && who) || goto === 'friends') {
+          if (eventIdRef.current) openSection(goto, goto === 'chat' ? who : null);
+          else { setLobbyView(goto); setLobbyThread(goto === 'chat' ? who : null); }
+          return true;
+        }
         return false;
       }
       setCurrentEventId(evId);
@@ -240,6 +293,7 @@ export default function App() {
     // Cold launch: consume the deep link from the URL, then clean it up so a
     // reload doesn't re-apply it.
     if (applyDeepLink(new URLSearchParams(window.location.search))) {
+      keepLobbyRef.current = true;
       window.history.replaceState({}, '', window.location.pathname);
     }
     const onMsg = (e) => {
@@ -312,7 +366,7 @@ export default function App() {
       setCompetitions(snap.competitions || []); setMatches(snap.matches || []);
       setSchedule(snap.schedule || null); setPolls(snap.polls || []); setPollVotes(snap.pollVotes || []);
       setChallenges(snap.challenges || []); setChallengeVotes(snap.challengeVotes || []); setChallengeEntries(snap.challengeEntries || []);
-      setMessages(snap.messages || []);
+      setMessages((snap.messages || []).filter(m => !m.to));
       return;
     } catch (_) {
       // Older backend, not a member (site admin peeking), deleted event, or a
@@ -510,7 +564,7 @@ export default function App() {
     if (collection === 'challenge_entries') { upsert(setChallengeEntries); return; }
 
     // Chat: an arriving message replaces its optimistic tmp- twin.
-    if (collection === 'messages') { upsert(setMessages, false, m => `${m.sender}|${m.to || ''}|${m.text}`); return; }
+    if (collection === 'messages') { applyMessage(setMessages, ev); return; }
 
     if (collection === 'event_members') {
       // Members need expand=user; refetch members list once (one HTTP call,
@@ -767,43 +821,55 @@ export default function App() {
     }
   };
   const onNotifClick = (n) => { setNotifOpen(false); if (n?.url) applyDeepLink(n.url); };
+  const onNotifClear = () => {
+    const ids = inbox.map(n => n.id);
+    setInbox([]);
+    Promise.all(ids.map(id => deleteInboxItem(id).catch(() => null)));
+  };
   const onNotifDelete = async (id) => {
     setInbox(prev => prev.filter(x => x.id !== id));
     try { await deleteInboxItem(id); } catch (_) {}
   };
 
-  // ---- Chat: unread per conversation, remembered per device ----
-  const chatReadKey = currentEventId && me?.id ? `boiz_chatread_${currentEventId}_${me.id}` : null;
+  // ---- Friends + direct messages: independent of the open event ----
+  const refreshPeople = useCallback(async () => {
+    if (!pb.authStore.isValid) { setPeople(NO_PEOPLE); return; }
+    try { setPeople(await getPeople()); } catch (_) {}
+  }, []);
+  const refreshDms = useCallback(async () => {
+    if (!pb.authStore.isValid) { setDms([]); return; }
+    try { const list = await listDms(); setDms(prev => [...list, ...prev.filter(m => m.failed)]); } catch (_) {}
+  }, []);
+  useEffect(() => { refreshPeople(); }, [refreshPeople, me?.id, myMemberships.length, eventMembers.length]);
+  useEffect(() => { refreshDms(); setDmRead(me?.id ? loadDmRead(me.id) : {}); }, [refreshDms, me?.id, rtEpoch]);
   useEffect(() => {
-    if (!chatReadKey) { setChatRead({}); return; }
-    try { setChatRead(JSON.parse(localStorage.getItem(chatReadKey) || '{}') || {}); } catch { setChatRead({}); }
-  }, [chatReadKey]);
-  const markChatRead = useCallback((key, at) => {
-    setChatRead(prev => {
-      if ((prev[key] || 0) >= at) return prev;
-      const next = { ...prev, [key]: at };
-      try { if (chatReadKey) localStorage.setItem(chatReadKey, JSON.stringify(next)); } catch (_) {}
-      return next;
-    });
-  }, [chatReadKey]);
+    if (!me?.id) return undefined;
+    const subs = [subscribeFriends(() => refreshPeople()), subscribeDms((ev) => applyMessage(setDms, ev))];
+    return () => { subs.forEach(p => p.then(fn => { try { fn(); } catch (_) {} })); };
+  }, [me?.id, rtEpoch, refreshPeople]);
+
+  // ---- Chat: unread per conversation, remembered per device ----
+  useEffect(() => { setGroupRead(currentEventId && me?.id ? loadGroupRead(currentEventId, me.id) : 0); }, [currentEventId, me?.id]);
   const chatUnreadBy = useMemo(() => {
     const out = {};
     if (!me?.id) return out;
-    for (const m of messages) {
-      if (m.sender === me.id) continue;
-      const key = chatKeyOf(m, me.id);
-      if (msgTime(m) > (chatRead[key] || 0)) out[key] = (out[key] || 0) + 1;
-    }
+    for (const m of messages) if (m.sender !== me.id && msgTime(m) > groupRead) out.all = (out.all || 0) + 1;
+    for (const m of dms) if (m.sender !== me.id && msgTime(m) > (dmRead[m.sender] || 0)) out[m.sender] = (out[m.sender] || 0) + 1;
     return out;
-  }, [messages, chatRead, me?.id]);
+  }, [messages, dms, groupRead, dmRead, me?.id]);
   const chatUnread = Object.values(chatUnreadBy).reduce((a, b) => a + b, 0);
+  const { all: _group, ...dmUnreadBy } = chatUnreadBy;
   // Reading a conversation keeps it read while new messages stream in.
+  const chatMessages = useMemo(() => [...messages, ...dms], [messages, dms]);
+  const threadOnScreen = currentEventId ? (view === 'chat' ? chatOpen : null) : (lobbyView === 'chat' ? lobbyThread : null);
   useEffect(() => {
-    if (view !== 'chat' || !chatOpen || !me?.id) return;
-    let last = 0;
-    for (const m of messages) if (chatKeyOf(m, me.id) === chatOpen) last = Math.max(last, msgTime(m));
-    if (last) markChatRead(chatOpen, last);
-  }, [view, chatOpen, messages, me?.id, markChatRead]);
+    if (!threadOnScreen || !me?.id) return;
+    const group = threadOnScreen === 'all';
+    const last = (group ? messages : dms).reduce((t, m) => (group || chatKeyOf(m, me.id) === threadOnScreen ? Math.max(t, msgTime(m)) : t), 0);
+    if (!last) return;
+    if (group) { if (last > groupRead) { setGroupRead(last); saveGroupRead(currentEventId, me.id, last); } return; }
+    if (last > (dmRead[threadOnScreen] || 0)) { const next = { ...dmRead, [threadOnScreen]: last }; setDmRead(next); saveDmRead(me.id, next); }
+  }, [threadOnScreen, messages, dms, groupRead, dmRead, currentEventId, me?.id]);
 
   // Home-screen icon badge (installed PWA, iOS 16.4+ / Chromium).
   useEffect(() => {
@@ -893,8 +959,9 @@ export default function App() {
   const onCreateEvent = async (data) => {
     const ev = await createEvent(data);
     await refreshMemberships();
-    setCurrentEventId(ev.id); navReset(); setLobbyView('list');
-    showToast(`Event "${ev.name}" erstellt — Code ${ev.code}`);
+    setCurrentEventId(ev.id); setLobbyView('list');
+    setNav({ tab: 'more', stacks: { ...NAV_INIT.stacks, more: [{ p: 'invite' }] } });
+    showToast('Event angelegt. Wen lädst du ein?');
   };
 
   const onSaveEvent = async (patch, { quiet = false } = {}) => {
@@ -969,27 +1036,77 @@ export default function App() {
   };
 
   // ---- Chat ----
-  const onSendMessage = async (to, text) => {
-    const tmp = { id: `tmp-${Date.now()}`, event: currentEventId, sender: me.id, to: to || '', text, created: new Date().toISOString() };
-    setMessages(prev => [...prev, tmp]);
+  const listFor = (m) => (m.to ? setDms : setMessages);
+  const onSendMessage = async (to, text, photo = null) => {
+    if (!text && !photo) return;
+    const tmp = {
+      id: `tmp-${Date.now()}-${Math.random()}`, event: to ? '' : currentEventId, sender: me.id, to: to || '', text, created: new Date().toISOString(),
+      ...(photo ? { file: photo, localPhoto: URL.createObjectURL(photo) } : {}),
+    };
+    const setList = listFor(tmp);
+    setList(prev => [...prev, tmp]);
     try {
-      const rec = await sendMessage({ eventId: currentEventId, to, text });
-      setMessages(prev => {
-        const rest = prev.filter(x => x.id !== tmp.id);
-        return rest.some(x => x.id === rec.id) ? rest : [...rest, rec];
+      const rec = await sendMessage({ eventId: tmp.event, to, text, photo });
+      setList(prev => {
+        const rest = prev.filter(x => x.id !== tmp.id && x.id !== rec.id);
+        return [...rest, tmp.localPhoto ? { ...rec, localPhoto: tmp.localPhoto } : rec];
       });
-    } catch (_) {
-      setMessages(prev => prev.map(x => x.id === tmp.id ? { ...x, failed: true } : x));
-      showToast('Nachricht nicht gesendet 😬');
+    } catch (e) {
+      setList(prev => prev.map(x => x.id === tmp.id ? { ...x, failed: true } : x));
+      showToast(e?.status === 400 && e?.response?.message ? e.response.message : 'Nachricht nicht gesendet');
     }
   };
-  const onDeleteMessage = async (id) => {
-    if (String(id).startsWith('tmp-')) { setMessages(prev => prev.filter(x => x.id !== id)); return; }
-    const before = messages;
-    setMessages(prev => prev.filter(x => x.id !== id));
-    try { await deleteMessage(id); }
-    catch (_) { setMessages(before); showToast('Konnte nicht löschen'); }
+  const onRetryMessage = (m) => {
+    listFor(m)(prev => prev.filter(x => x.id !== m.id));
+    onSendMessage(m.to, m.text, m.file || null);
   };
+  const onDeleteMessage = async (m) => {
+    const setList = listFor(m);
+    setList(prev => prev.filter(x => x.id !== m.id));
+    if (String(m.id).startsWith('tmp-')) return;
+    try { await deleteMessage(m.id); }
+    catch (_) { setList(prev => [...prev, m].sort((x, y) => msgTime(x) - msgTime(y))); showToast('Konnte nicht löschen'); }
+  };
+  const onReactMessage = async (m, emoji) => {
+    const setList = listFor(m);
+    const put = (reactions) => setList(prev => prev.map(x => x.id === m.id ? { ...x, reactions } : x));
+    const next = { ...(m.reactions || {}) };
+    if (next[me.id] === emoji) delete next[me.id]; else next[me.id] = emoji;
+    put(next);
+    try { put((await reactMessage(m.id, emoji)).reactions); }
+    catch (_) { put(m.reactions || {}); showToast('Das hat nicht geklappt'); }
+  };
+
+  // ---- Friends ----
+  const onFriend = async (action, uid) => {
+    try {
+      const r = await friendAction(action, uid);
+      if (r.status === 'sent') showToast('Anfrage verschickt 👋');
+      else if (r.status === 'accepted') showToast('Ihr seid jetzt befreundet 🤝');
+      await refreshPeople();
+    } catch (e) { showToast(e?.response?.message || 'Das hat nicht geklappt'); }
+  };
+
+  // A shared link (join code or friend request) opened on this device, maybe
+  // before the account existed.
+  const ready = booted && !!me?.id && !!me.verified && (!!me.approved || me.role === 'admin');
+  useEffect(() => {
+    if (!ready) return;
+    const link = takeSharedLink();
+    if (!link) return;
+    (async () => {
+      if (link.code) {
+        try { await onJoin(link.code); } catch (_) { showToast('Der Code aus dem Link passt zu keinem Event'); }
+      }
+      if (link.friend && link.friend !== me.id) {
+        let who = null;
+        try { who = await pb.collection('users').getOne(link.friend, { requestKey: null }); } catch (_) {}
+        if (!who) { showToast('Der Freundes-Link passt zu keinem Konto'); return; }
+        if (await appConfirm(`${who.displayName || 'Dieser Person'} eine Freundschaftsanfrage schicken?`, { title: 'Freund hinzufügen?', destructive: false, okLabel: 'Anfragen' })) onFriend('request', who.id);
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   // ---- Polls ----
   const onPollCreate = async ({ question, options, allowText }) => {
@@ -1370,17 +1487,36 @@ export default function App() {
     );
   }
 
+  const admin = !!currentEvent && isEventAdmin(me, currentEvent);
+  const usersById = { ...people.users };
+  for (const m of eventMembers) if (m.expand?.user) usersById[m.expand.user.id] = m.expand.user;
+  usersById[me.id] = me;
+  const notifPanel = notifOpen ? (
+    <InboxPanel
+      items={inbox} fresh={inboxFresh} usersById={usersById}
+      eventNames={Object.fromEntries(myMemberships.filter(m => m.expand?.event).map(m => [m.expand.event.id, m.expand.event.name]))}
+      currentEvent={currentEventId ? currentEvent : null} admin={admin && !!currentEventId}
+      invites={myInvites} incoming={people.incoming}
+      onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite} onFriend={onFriend}
+      onSettings={() => { setNotifOpen(false); if (currentEventId) openSection('profile'); else setLobbyView('profile'); }}
+      onClose={() => setNotifOpen(false)} onOpen={onNotifClick} onDelete={onNotifDelete} onClear={onNotifClear}
+    />
+  ) : null;
+
   if (!currentEventId) {
     return (
       <div className="ww-app">
+        {notifPanel}
         <Lobby
+          people={people} usersById={usersById} dms={dms} unreadBy={dmUnreadBy} thread={lobbyThread} setThread={setLobbyThread}
+          onSend={onSendMessage} onRetry={onRetryMessage} onReact={onReactMessage} onDeleteMessage={onDeleteMessage} onFriend={onFriend}
+          notifUnread={inboxUnread} onOpenNotifs={openNotifs} scrollMemo={scrollMemo} onSavePrefs={onSaveNotifPrefs}
           me={me} memberships={myMemberships} allEvents={allEvents} allUsers={allUsers}
           view={lobbyView} setView={setLobbyView}
           invites={myInvites} onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite}
           onPick={(id) => { setCurrentEventId(id); navReset(); }}
           onJoin={onJoin} onCreate={onCreateEvent} onLogout={onLogout}
           onSaveProfile={onSaveProfile}
-          onRefreshAll={refreshAllEvents}
           onDeleteEvent={async (id) => {
             if (!await appConfirm('Event wirklich löschen?', { title: 'Event löschen?' })) return;
             try { await deleteEvent(id); await refreshAllEvents(); showToast('Event gelöscht'); }
@@ -1446,24 +1582,9 @@ export default function App() {
 
   if (!currentEvent) return <BootScreen />;
 
-  const admin = isEventAdmin(me, currentEvent);
   const modules = currentEvent.modules || [];
 
-  const notifPanel = notifOpen ? (
-    <InboxPanel
-      items={inbox}
-      fresh={inboxFresh}
-      usersById={Object.fromEntries(eventMembers.filter(m => m.expand?.user).map(m => [m.expand.user.id, m.expand.user]))}
-      eventNames={Object.fromEntries(myMemberships.filter(m => m.expand?.event).map(m => [m.expand.event.id, m.expand.event.name]))}
-      currentEventId={currentEventId}
-      admin={admin}
-      onClose={() => setNotifOpen(false)}
-      onOpen={onNotifClick}
-      onDelete={onNotifDelete}
-    />
-  ) : null;
-
-  const exitEvent = () => { setSwitcherOpen(false); setCurrentEventId(null); navReset(); };
+  const exitEvent = () => { setSwitcherOpen(false); setCurrentEventId(null); navReset(); setLobbyView('list'); setLobbyThread(null); };
   const unreadByEvent = {};
   for (const n of inbox) if (!n.read && n.event) unreadByEvent[n.event] = (unreadByEvent[n.event] || 0) + 1;
   const otherEventsUnread = Object.entries(unreadByEvent).some(([id, n]) => id !== currentEventId && n > 0);
@@ -1478,32 +1599,16 @@ export default function App() {
     />
   ) : null;
   const topBarProps = {
-    event: currentEvent, notifUnread: inboxUnread, onOpenNotifs: openNotifs,
+    event: currentEvent, admin, onOpenSettings: () => openSection('settings'), notifUnread: inboxUnread, onOpenNotifs: openNotifs,
     onOpenSwitcher: () => setSwitcherOpen(o => !o), switcherOpen, switcherDot: otherEventsUnread,
   };
 
-  if (!currentEvent.active && !admin) {
-    return (
-      <div className="ww-app">
-        <TopBar {...topBarProps} />
-        {notifPanel}
-        {switcher}
-        <main className="ww-main">
-          <WaitingScreen
-            event={currentEvent} onLeave={onLeaveEvent}
-            me={me} polls={polls} pollVotes={pollVotes} onVote={onVote}
-            schedule={schedule} scheduleOn
-          />
-        </main>
-        {toast && <Toast toast={toast} />}
-        {confirmDlg && <ConfirmDialog {...confirmDlg} />}
-      </div>
-    );
-  }
-
+  // Not started yet: guests get the countdown, challenges ("photo from the way
+  // there"), the chat and the planning pages, but no games.
+  const waiting = !currentEvent.active && !admin;
   const tabs = [
     { k: 'start', label: 'Start', icon: <Home size={23} /> },
-    { k: 'games', label: 'Spiele', icon: <Gamepad2 size={23} />, dot: gamesUnread },
+    ...(waiting ? [] : [{ k: 'games', label: 'Spiele', icon: <Gamepad2 size={23} />, dot: gamesUnread }]),
     ...(modules.includes('challenges') ? [{ k: 'challenges', label: 'Challenges', icon: <Target size={23} />, dot: challengesUnread }] : []),
     { k: 'chat', label: 'Chat', icon: <MessageCircle size={23} />, badge: view === 'chat' && !chatOpen ? 0 : chatUnread },
     { k: 'more', label: 'Mehr', icon: <LayoutGrid size={23} />, dot: moreUnread },
@@ -1580,13 +1685,13 @@ export default function App() {
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
     if (p === 'team_split') return <TeamSplitView event={currentEvent} members={eventMembers} admin={admin} onSaveEvent={onSaveEvent} />;
     if (p === 'chessclock') return <ChessClockView />;
+    if (p === 'friends') return <FriendsView me={me} people={people} onAct={onFriend} onChat={(id) => openSection('chat', id)} />;
     if (p === 'invite') return <InviteView event={currentEvent} admin={admin} />;
     if (p === 'profile') return <ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSaveNotifPrefs} onLogout={onLogout} />;
     if (p === 'settings') return admin
       ? <EventSettingsView
           event={currentEvent} me={me} members={eventMembers}
           onSave={onSaveEvent} onToggleActive={onToggleActive}
-          onToggleModule={onToggleModule}
           onResetCounters={onResetCounters}
           onDeleteEvent={async () => {
             if (!await appConfirm('Event endgültig löschen?', { title: 'Event löschen?' })) return;
@@ -1630,6 +1735,10 @@ export default function App() {
 
   // Root page of each tab (with its own large title).
   const renderRoot = (t) => {
+    if (waiting && !['chat', 'more', 'challenges'].includes(t)) return (
+      <WaitingScreen event={currentEvent} me={me} polls={polls} pollVotes={pollVotes} onVote={onVote} schedule={schedule}
+        challenges={modules.includes('challenges') ? challenges : []} challengeEntries={challengeEntries} onGo={openPage} />
+    );
     if (t === 'games') return (
       <GamesView
         admin={admin} modules={modules} onOpen={openPage} onToggleModule={onToggleModule} isUnread={isUnread}
@@ -1644,14 +1753,14 @@ export default function App() {
     );
     if (t === 'chat') return (
       <ChatView
-        me={me} event={currentEvent} members={eventMembers} messages={messages}
+        me={me} event={currentEvent} members={eventMembers} usersById={usersById} people={people} messages={chatMessages}
         unreadBy={chatUnreadBy} open={chatOpen} onOpen={(k) => navPush({ p: 'thread', id: k })} onBack={navPop}
-        onSend={onSendMessage} onDelete={onDeleteMessage}
+        onSend={onSendMessage} onRetry={onRetryMessage} onReact={onReactMessage} onDelete={onDeleteMessage} onFriends={() => openPage('friends')}
       />
     );
     if (t === 'more') return (
       <MoreView me={me} admin={admin} members={eventMembers} onOpen={openPage}
-        isUnread={isUnread} onSwitchEvent={() => setSwitcherOpen(true)} onLogout={onLogout} />
+        isUnread={isUnread} requests={people.incoming.length} onLeave={currentEvent.createdBy === me.id ? null : onLeaveEvent} />
     );
     return (
       <StartView
@@ -1666,7 +1775,7 @@ export default function App() {
 
   // The chat thread is a full-screen layer of its own (it follows the
   // keyboard), so it isn't one of the stack's pages.
-  const stackPages = navStack.filter(r => r.p !== 'thread');
+  const stackPages = navStack.filter(r => r.p !== 'thread' && !(waiting && GAME_PAGES.includes(r.p)));
   const pages = [
     { key: 'root', title: TAB_TITLES[view], node: renderRoot(view) },
     ...stackPages.map((r, i) => ({ key: `${i}:${r.p}`, title: pageTitle(r.p), node: <div className="ab-page pushed">{renderPage(r.p)}</div> })),

@@ -196,12 +196,12 @@ onRecordAfterCreateSuccess((e) => {
     const eventId = rec.get("event");
     let name = "Jemand", emoji = "";
     try { const u = e.app.findRecordById("users", sender); name = u.get("displayName") || name; emoji = u.get("emoji") || ""; } catch (_) {}
-    const text = String(rec.get("text") || "").slice(0, 180);
+    const text = String(rec.get("text") || "").slice(0, 180) || "📷 Foto";
     if (to) {
       lib.notify(e.app, {
-        users: [to], event: eventId, category: "message", actor: sender, inbox: false,
+        users: [to], category: "message", actor: sender, inbox: false,
         title: `💬 ${emoji ? emoji + " " : ""}${name}`, body: text,
-        url: `/?event=${eventId}&goto=chat&chat=${sender}`, tag: `msg-${eventId}-${sender}`,
+        url: `/?goto=chat&chat=${sender}`, tag: `msg-${sender}`,
       });
     } else {
       let evName = "Gruppe";
@@ -216,14 +216,3 @@ onRecordAfterCreateSuccess((e) => {
   e.next();
 }, "messages");
 
-// A DM may only go to someone in the same event (the create rule already
-// checks the sender's own membership).
-onRecordCreateRequest((e) => {
-  const to = e.record.get("to");
-  if (to) {
-    let ok = false;
-    try { e.app.findFirstRecordByFilter("event_members", `event = "${e.record.get("event")}" && user = "${to}"`); ok = true; } catch (_) {}
-    if (!ok) throw new BadRequestError("Die Person ist nicht in diesem Event.");
-  }
-  e.next();
-}, "messages");
