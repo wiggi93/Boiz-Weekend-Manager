@@ -57,6 +57,7 @@ routerAdd("GET", "/api/boiz/snapshot", (e) => {
     ggGames: first("gg_games"),
     swGames: first("sw_games"),
     wzGames: first("wz_games"),
+    party: list("party_games", "event = {:ev}"),
     competitions: list("competitions", "event = {:ev}", "created"),
     matches: list("competition_matches", "event = {:ev}", "-created"),
     schedule: first("schedule"),
