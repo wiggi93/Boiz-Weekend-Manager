@@ -679,7 +679,58 @@ function colorGuesses(tx, q, qkey) {
   return { list: rows.map(r => { const c = parseObj(r, "color") || {}; return { u: r.getString("user"), hex: c.hex || "000000" }; }), rows };
 }
 
-// Save (or change) my guess; reveals right away once everybody has guessed.
+// ---- Watching live ----
+// Who may see the colours still being dialed: everybody who has handed in,
+// plus members of the event who don't play this round.
+function colorViewers(tx, j, players, done) {
+  const out = done.slice();
+  try {
+    for (const m of tx.findRecordsByFilter("event_members", "event = {:ev}", "", 500, 0, { ev: j.getString("event") })) {
+      const u = m.getString("user");
+      if (players.indexOf(u) === -1 && out.indexOf(u) === -1) out.push(u);
+    }
+  } catch (_) {}
+  return out;
+}
+const liveRows = (tx, qkey) => { try { return tx.findRecordsByFilter("jeo_color_live", "qkey = {:k}", "", 200, 0, { k: qkey }); } catch (_) { return []; } };
+function newLiveRow(tx, j, qkey, user) {
+  const row = new Record(tx.findCollectionByNameOrId("jeo_color_live"));
+  row.set("event", j.getString("event"));
+  row.set("qkey", qkey);
+  row.set("user", user);
+  return row;
+}
+
+// The colour a player is dialing right now (sent a few times per second).
+function colorLive(app, o) {
+  let res = null;
+  app.runInTransaction((tx) => {
+    const qkey = `${o.roundId}:${o.qi}`;
+    let row = null;
+    try { row = tx.findFirstRecordByFilter("jeo_color_live", "qkey = {:k} && user = {:u}", { k: qkey, u: o.actor }); } catch (_) {}
+    if (row && row.getBool("done")) { res = { error: "Du hast schon abgegeben.", status: 400 }; return; }
+    if (!row) {
+      // Only the first call reads the (large) game state.
+      let j;
+      try { j = tx.findFirstRecordByFilter("jeopardy", "event = {:ev}", { ev: o.eventId }); }
+      catch (_) { res = { error: "Kein Spiel gefunden.", status: 404 }; return; }
+      const t = colorTile(j, o.roundId, o.qi);
+      if (t.error) { res = { error: t.error, status: 400 }; return; }
+      const players = colorPlayers(j, t.round), done = t.q.colorDone || [];
+      if (players.indexOf(o.actor) === -1) { res = { error: "Du spielst in dieser Runde nicht mit.", status: 403 }; return; }
+      if (t.q.color.shown || done.indexOf(o.actor) !== -1) { res = { error: "Hier ist nichts mehr einzustellen.", status: 400 }; return; }
+      row = newLiveRow(tx, j, qkey, o.actor);
+      row.set("viewers", colorViewers(tx, j, players, done));
+    }
+    row.set("hex", rgbToHex(hsbToRgb(o.h, o.s, o.b)));
+    tx.save(row);
+    res = { ok: true };
+  });
+  return res;
+}
+
+// Hand in my guess. It is final: from now on I watch the others. Once
+// everybody has handed in, all guesses are shown.
 function colorGuess(app, o) {
   let res = null;
   app.runInTransaction((tx) => {
@@ -689,22 +740,30 @@ function colorGuess(app, o) {
     const players = colorPlayers(j, t.round);
     if (players.indexOf(o.actor) === -1) { res = { error: "Du spielst in dieser Runde nicht mit.", status: 403 }; return; }
     if (t.q.color.shown) { res = { error: "Die Tipps sind schon aufgedeckt.", status: 400 }; return; }
-    const rgb = hsbToRgb(o.h, o.s, o.b);
+    const hex = rgbToHex(hsbToRgb(o.h, o.s, o.b));
     const qkey = `${o.roundId}:${o.qi}`;
-    let row;
-    try { row = tx.findFirstRecordByFilter("jeo_color_guesses", "qkey = {:k} && user = {:u}", { k: qkey, u: o.actor }); }
-    catch (_) {
-      row = new Record(tx.findCollectionByNameOrId("jeo_color_guesses"));
-      row.set("event", j.getString("event"));
-      row.set("qkey", qkey);
-      row.set("user", o.actor);
-    }
-    row.set("color", { h: Math.round(Number(o.h) || 0), s: Math.round(Number(o.s) || 0), b: Math.round(Number(o.b) || 0), hex: rgbToHex(rgb) });
+    let had = null;
+    try { had = tx.findFirstRecordByFilter("jeo_color_guesses", "qkey = {:k} && user = {:u}", { k: qkey, u: o.actor }); } catch (_) {}
+    if (had) { res = { error: "Du hast schon abgegeben. Ändern geht nicht mehr.", status: 400 }; return; }
+    const row = new Record(tx.findCollectionByNameOrId("jeo_color_guesses"));
+    row.set("event", j.getString("event"));
+    row.set("qkey", qkey);
+    row.set("user", o.actor);
+    row.set("color", { h: Math.round(Number(o.h) || 0), s: Math.round(Number(o.s) || 0), b: Math.round(Number(o.b) || 0), hex });
     tx.save(row);
     const done = (t.q.colorDone || []).filter(u => u !== o.actor).concat([o.actor]);
     t.q.colorDone = done;
     j.set("rounds", t.rounds);
     tx.save(j);
+    // My colour is fixed, and I may watch everybody else's from now on.
+    const viewers = colorViewers(tx, j, players, done);
+    const live = liveRows(tx, qkey);
+    if (!live.some(r => r.getString("user") === o.actor)) live.push(newLiveRow(tx, j, qkey, o.actor));
+    for (const r of live) {
+      if (r.getString("user") === o.actor) { r.set("hex", hex); r.set("done", true); }
+      r.set("viewers", viewers);
+      tx.save(r);
+    }
     res = { ok: true, all: players.every(u => done.indexOf(u) !== -1) };
   });
   if (res && res.all) colorShow(app, o);
@@ -724,7 +783,7 @@ function colorShow(app, o) {
     t.q.color.shown = g.list;
     j.set("rounds", t.rounds);
     tx.save(j);
-    for (const r of g.rows) tx.delete(r);
+    for (const r of g.rows.concat(liveRows(tx, `${o.roundId}:${o.qi}`))) tx.delete(r);
     res = { ok: true };
   });
   return res;
@@ -770,7 +829,7 @@ function colorReveal(app, o) {
     q.reopened = false;
     j.set("rounds", t.rounds);
     tx.save(j);
-    for (const r of rows) tx.delete(r);
+    for (const r of rows.concat(liveRows(tx, `${o.roundId}:${o.qi}`))) tx.delete(r);
     res = { ok: true };
   });
   return res;
@@ -782,9 +841,11 @@ function startRound(app, o) {
   const people = peopleOf(o.jrec, o.actor);
   const taken = eventAnswerKeys(o.jrec);
   // Secret colour guesses of tiles that were closed without a reveal.
-  try {
-    for (const r of app.findRecordsByFilter("jeo_color_guesses", "event = {:ev}", "", 500, 0, { ev: o.jrec.getString("event") })) app.delete(r);
-  } catch (_) {}
+  for (const col of ["jeo_color_guesses", "jeo_color_live"]) {
+    try {
+      for (const r of app.findRecordsByFilter(col, "event = {:ev}", "", 500, 0, { ev: o.jrec.getString("event") })) app.delete(r);
+    } catch (_) {}
+  }
 
   let categories = o.categories.slice();
   let aiCats = o.aiCategories.slice();
@@ -1083,5 +1144,5 @@ function jeoAuthOk(e, eventId) {
 
 module.exports = {
   parseArr, parseObj, jeoLint, jeoAuthOk, catKey, ansKey,
-  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups, colorGuess, colorShow, colorReveal,
+  startRound, runPart, waitForJob, replaceQuestion, internalToken, categoryGroups, colorGuess, colorLive, colorShow, colorReveal,
 };

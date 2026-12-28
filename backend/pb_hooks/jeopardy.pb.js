@@ -116,6 +116,16 @@ routerAdd("POST", "/api/jeopardy/color", (e) => {
   return e.json(200, { ok: true, revealed: !!r.all });
 });
 
+// Farbgedächtnis: the colour I'm dialing, for those who have handed in.
+routerAdd("POST", "/api/jeopardy/color-live", (e) => {
+  if (!e.auth) return e.unauthorizedError("auth required", null);
+  const data = new DynamicModel({ eventId: "", roundId: "", qi: -1, h: 0, s: 0, b: 0 });
+  e.bindBody(data);
+  const r = require(`${__hooks}/jeopardy_lib.js`).colorLive(e.app, { eventId: data.eventId, actor: e.auth.id, roundId: data.roundId, qi: Number(data.qi), h: data.h, s: data.s, b: data.b });
+  if (r.error) return e.json(r.status || 400, { status: r.status || 400, message: r.error, data: {} });
+  return e.json(200, { ok: true });
+});
+
 // Farbgedächtnis, host only: step "show" uncovers everybody's guess (before
 // all have guessed), step "reveal" scores them and books the points.
 routerAdd("POST", "/api/jeopardy/color-reveal", (e) => {

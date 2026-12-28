@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useMemo, useId, useCallback } from 'react';
-import { Check, Plus, Trash2, Eye, Sparkles } from 'lucide-react';
+import { Check, Plus, Trash2, Sparkles } from 'lucide-react';
 import {
   jeoColorImageUrls, addJeoColorImage, pb, listJeoColorImages, deleteJeoColorImage, jeoColorGuess, jeoColorReveal,
-  getMyJeoColorGuess,
+  getMyJeoColorGuess, jeoColorLive, listJeoColorLive, subscribeJeoColorLive,
 } from '../api.js';
 import {
   hexToRgb, fillMasked, toLab, selectSimilar, brush, finishMask, dominantColor, isColorful,
@@ -375,39 +375,103 @@ export function JeoColorResult({ q, teams, usersById, me }) {
   );
 }
 
-// Open colour tile: everybody guesses on their own phone.
+// While others may be watching: send the colour I'm dialing, at most four
+// times a second and only when it changed.
+function useColorBroadcast(active, val, send) {
+  const ref = useRef(null);
+  ref.current = { val, send };
+  useEffect(() => {
+    if (!active) return undefined;
+    let busy = false, sent = '', pauseUntil = 0;
+    const tick = async () => {
+      const { val: v, send: post } = ref.current;
+      const key = `${v.h}/${v.s}/${v.b}`;
+      if (busy || key === sent || Date.now() < pauseUntil) return;
+      busy = true;
+      try { await post(v); sent = key; } catch { pauseUntil = Date.now() + 2000; } finally { busy = false; }
+    };
+    tick();
+    const t = setInterval(tick, 250);
+    return () => clearInterval(t);
+  }, [active]);
+}
+
+// I'm done (or don't play): watch what the others are dialing.
+function JeoColorWatch({ q, qkey, players, done, me, mine, usersById, teams }) {
+  const [live, setLive] = useState({}); // userId → record
+  useEffect(() => {
+    let alive = true, unsub = null;
+    const put = (r) => setLive(m => (m[r.user] && m[r.user].updated > r.updated ? m : { ...m, [r.user]: r }));
+    const load = () => listJeoColorLive(qkey).then(l => { if (alive) l.forEach(put); });
+    subscribeJeoColorLive(qkey, (r) => { if (alive) put(r); }).then(u => { if (alive) { unsub = u; load(); } else u(); });
+    // Updates sent while the phone was locked are gone: read the current state.
+    const onShow = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onShow);
+    return () => { alive = false; document.removeEventListener('visibilitychange', onShow); unsub?.(); };
+  }, [qkey]);
+  const nm = (u) => usersById[u]?.displayName || '?';
+  const list = [...players].sort((a, b) => (a.id === me.id) - (b.id === me.id) || nm(a.id).localeCompare(nm(b.id)));
+  return (
+    <div className="jc-shown live">
+      {list.map(p => {
+        const mineCell = p.id === me.id;
+        const ready = mineCell || done.includes(p.id);
+        const hex = mineCell ? mine?.hex : live[p.id]?.hex;
+        const team = teams.find(t => (t.members || []).includes(p.id));
+        return (
+          <div key={p.id} className={`jc-shown-cell ${mineCell ? 'me' : ''}`}>
+            <JeoColorArt color={q.color} fill={hex || null} small />
+            <div className="jc-shown-name">{p.emoji || '🙂'} {mineCell ? 'Du' : nm(p.id)}</div>
+            {team && <div className="jc-shown-team">{team.name}</div>}
+            <div className={`jc-live-state ${ready ? 'ok' : ''}`}>{ready ? '✓ abgegeben' : 'stellt noch ein'}</div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// Open colour tile: everybody guesses on their own phone. Handing in is final;
+// from then on you watch the others live until the last one is done. Then all
+// colours are shown, and the host reveals the original.
 export function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams, usersById, onClose }) {
   const qkey = `${round.id}:${qi}`;
   const done = q.colorDone || [];
   const shown = q.color?.shown || null; // step 2: everybody's colour, no scores yet
   const iPlay = players.some(p => p.id === me.id);
-  const iDone = done.includes(me.id);
+  const [sent, setSent] = useState(false);
+  const iDone = sent || done.includes(me.id);
   const [val, setVal] = useState(() => ({ h: Math.floor(Math.random() * 360), s: 60, b: 80 }));
-  const [editing, setEditing] = useState(false);
   const [mine, setMine] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const nm = (u) => usersById[u]?.displayName || usersById[u]?.email?.split('@')[0] || '?';
   useEffect(() => {
     if (!iDone || shown) return;
+    setErr('');
     let alive = true;
-    getMyJeoColorGuess(qkey).then(r => { if (alive && r?.color) { setMine(r.color); setVal({ h: r.color.h, s: r.color.s, b: r.color.b }); } });
+    getMyJeoColorGuess(qkey).then(r => { if (alive && r?.color) setMine(r.color); });
     return () => { alive = false; };
   }, [qkey, iDone, shown]);
   const submit = async () => {
     setBusy(true); setErr('');
-    try { await jeoColorGuess(eventId, round.id, qi, val); setMine({ ...val, hex: hsbToHex(val.h, val.s, val.b) }); setEditing(false); }
+    try { await jeoColorGuess(eventId, round.id, qi, val); setMine({ ...val, hex: hsbToHex(val.h, val.s, val.b) }); setSent(true); }
     catch (e) { setErr(e.message || 'Fehler'); }
     finally { setBusy(false); }
   };
+  const missing = players.filter(p => !done.includes(p.id) && p.id !== me.id);
+  const missingNames = missing.map(p => nm(p.id)).join(', ').replace(/, ([^,]*)$/, ' und $1');
   const step = async (which) => {
-    if (which === 'show' && done.length < players.length && !await appConfirm(`Erst ${done.length} von ${players.length} haben abgegeben. Trotzdem die Tipps zeigen? Danach kann niemand mehr abgeben.`, { title: 'Tipps zeigen?', okLabel: 'Zeigen' })) return;
+    if (which === 'show' && !await appConfirm('Wer noch nicht abgegeben hat, bekommt hier keine Wertung.', { title: `Ohne ${missingNames} weitermachen?`, okLabel: 'Weiter', destructive: true })) return;
     setBusy(true); setErr('');
     try { await jeoColorReveal(eventId, round.id, qi, which); } catch (e) { setErr(e.message || 'Fehler'); } finally { setBusy(false); }
   };
-  const guessing = !shown && iPlay && (!iDone || editing);
+  const guessing = !shown && iPlay && !iDone;
+  // Somebody can see my colour: a player who is done, or a member who doesn't play.
+  const watched = done.length > 0 || Object.keys(usersById).length > players.length;
+  useColorBroadcast(guessing && watched && !busy, val, (v) => jeoColorLive(eventId, round.id, qi, v));
   const hex = hsbToHex(val.h, val.s, val.b);
   const name = q.color?.name || q.a;
-  const nm = (u) => usersById[u]?.displayName || usersById[u]?.email?.split('@')[0] || '?';
   const teamOf = (u) => teams.find(t => (t.members || []).includes(u));
   const shownSorted = shown ? [...shown].sort((a, b) => {
     const ta = teams.indexOf(teamOf(a.u)), tb = teams.indexOf(teamOf(b.u));
@@ -420,6 +484,7 @@ export function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams
         <div className="jc-name">{name}</div>
         <div className="jc-sub">{shown
           ? 'Das haben alle eingestellt. Gleich kommt das Original.'
+          : !guessing ? (iDone ? 'Deine Farbe steht. Schau zu, was die anderen einstellen.' : 'Du spielst hier nicht mit, kannst aber live zuschauen.')
           : 'Welche Farbe fehlt? Stell sie aus dem Gedächtnis ein. Alle spielen mit, das Team mit dem besten Schnitt bekommt die Punkte.'}</div>
       </div>
       {shown ? (
@@ -435,25 +500,19 @@ export function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams
           </div>
         ) : <div className="ww-muted" style={{ fontSize: 13, textAlign: 'center', margin: '10px 0' }}>Keiner hat abgegeben.</div>
       ) : (
-        <JeoColorArt color={q.color} fill={guessing ? hex : (iDone && mine ? mine.hex : null)} />
+        guessing ? <JeoColorArt color={q.color} fill={hex} />
+          : <JeoColorWatch q={q} qkey={qkey} players={players} done={done} me={me} mine={iDone ? mine : null} usersById={usersById} teams={teams} />
       )}
       {shown ? null : guessing ? (
         <>
           <JeoColorSliders value={val} onChange={setVal} />
           <button className="ww-big-cta green" disabled={busy} onClick={submit}>
-            <Check size={20} /><span>{iDone ? 'Änderung abgeben' : 'Farbe abgeben'}</span>
+            <Check size={20} /><span>Farbe abgeben</span>
           </button>
+          <p className="ww-muted jc-note">Danach kannst du nichts mehr ändern, aber den anderen live zuschauen.</p>
           <p className="ww-muted jc-note">Night Shift oder True Tone verfälschen die Farben. Am besten kurz ausschalten.</p>
         </>
-      ) : iDone ? (
-        <div className="jc-done">
-          {mine && <i style={{ background: `#${mine.hex}` }} />}
-          <span>✓ Abgegeben. Warte auf die anderen …</span>
-          <button className="gg-link" onClick={() => setEditing(true)}>Ändern</button>
-        </div>
-      ) : (
-        <div className="ww-muted" style={{ fontSize: 13, textAlign: 'center', margin: '10px 0' }}>Du spielst in dieser Runde nicht mit, schau einfach zu.</div>
-      )}
+      ) : null}
       {err && <div className="gg-setup-problem" style={{ textAlign: 'center', fontSize: 13 }}>⚠️ {err}</div>}
       {!shown && (
         <div className="jc-progress">
@@ -461,10 +520,8 @@ export function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams
           <div>{players.map(p => <span key={p.id} className={done.includes(p.id) ? 'on' : ''} title={p.displayName}>{p.emoji || '🍺'}</span>)}</div>
         </div>
       )}
-      {admin && !shown && (
-        <button className="ww-big-cta" disabled={busy} onClick={() => step('show')}>
-          <Eye size={20} /><span>Tipps zeigen</span>
-        </button>
+      {admin && !shown && !guessing && done.length > 0 && missing.length > 0 && (
+        <button className="gg-link jc-skip" disabled={busy} onClick={() => step('show')}>Ohne {missingNames} weitermachen</button>
       )}
       {admin && shown && (
         <button className="ww-big-cta green" disabled={busy} onClick={() => step('reveal')}>

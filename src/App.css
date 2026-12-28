@@ -2574,8 +2574,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jc-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 3px solid rgba(0,0,0,.45); box-shadow: 0 2px 6px rgba(0,0,0,.45); cursor: pointer; }
 .jc-slider::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: #fff; border: 3px solid rgba(0,0,0,.45); box-shadow: 0 2px 6px rgba(0,0,0,.45); cursor: pointer; }
 .jc-note { font-size: 12px; text-align: center; margin: 8px 0 0; }
-.jc-done { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 14px; margin: 6px 0; flex-wrap: wrap; }
-.jc-done i, .jc-target i, .jc-guess i, .jc-dot { display: inline-block; width: 26px; height: 26px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); flex-shrink: 0; }
+.jc-target i, .jc-guess i, .jc-dot { display: inline-block; width: 26px; height: 26px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); flex-shrink: 0; }
 .jc-dot { width: 12px; height: 12px; border-radius: 4px; vertical-align: -1px; }
 .jc-progress { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 14px 0 4px; font-size: 12px; color: var(--muted); }
 .jc-progress > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
@@ -2603,6 +2602,13 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .jc-shown-cell .jc-art.small.flag { width: 84px; height: 63px; border-radius: 6px; }
 .jc-shown-name { font-size: 12px; font-weight: 700; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jc-shown-team { font-size: 12px; color: var(--muted); }
+.jc-shown.live { grid-template-columns: 1fr 1fr; }
+.jc-shown.live .jc-art.small.logo { width: 116px; height: 116px; padding: 13px; border-radius: 18px; }
+.jc-shown.live .jc-art.small.flag { width: 132px; height: 99px; border-radius: 8px; }
+.jc-shown.live .jc-art.photo.small canvas { max-height: 130px; }
+.jc-live-state { font-size: 12px; font-weight: 700; color: var(--gold); }
+.jc-live-state.ok { color: var(--green); }
+.jc-skip { display: block; min-height: 44px; margin: 10px auto 0; }
 .jc-art.photo { width: fit-content; max-width: 100%; min-height: 120px; border-radius: 14px; overflow: hidden; box-shadow: 0 0 0 1px rgba(0,0,0,.15), 0 4px 14px rgba(0,0,0,.25); }
 .jc-art.photo canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: min(260px, 34dvh); }
 .jc-art.photo.small { min-height: 0; border-radius: 8px; box-shadow: none; }

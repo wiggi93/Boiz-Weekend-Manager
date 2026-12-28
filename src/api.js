@@ -377,6 +377,20 @@ async function jeoPost(path, body) {
 }
 export const jeoColorGuess = (eventId, roundId, qi, c) => jeoPost('/api/jeopardy/color', { eventId, roundId, qi, h: c.h, s: c.s, b: c.b });
 export const jeoColorReveal = (eventId, roundId, qi, step = 'reveal') => jeoPost('/api/jeopardy/color-reveal', { eventId, roundId, qi, step });
+// What the others are dialing right now. The server only hands out rows once
+// I have handed in myself (or don't play).
+export const jeoColorLive = (eventId, roundId, qi, c) => jeoPost('/api/jeopardy/color-live', { eventId, roundId, qi, h: c.h, s: c.s, b: c.b });
+export async function listJeoColorLive(qkey) {
+  try { return await pb.collection('jeo_color_live').getFullList({ filter: pb.filter('qkey = {:k}', { k: qkey }), requestKey: null }); }
+  catch { return []; }
+}
+export async function subscribeJeoColorLive(qkey, onRecord) {
+  try {
+    return await pb.collection('jeo_color_live').subscribe('*', (ev) => {
+      if (ev.action !== 'delete' && ev.record?.qkey === qkey) onRecord(ev.record);
+    }, { filter: pb.filter('qkey = {:k}', { k: qkey }) });
+  } catch { return () => {}; }
+}
 export async function getMyJeoColorGuess(qkey) {
   try {
     return await pb.collection('jeo_color_guesses').getFirstListItem(pb.filter('qkey = {:k}', { k: qkey }), { requestKey: null });
