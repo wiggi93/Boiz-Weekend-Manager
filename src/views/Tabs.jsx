@@ -142,7 +142,7 @@ export function MoreView({ me, admin, members, onOpen, isUnread = () => false, r
 
       <h2 className="ab-section-title">Dieses Event</h2>
       <div className="ab-group">
-        <ListRow icon="👥" title="Crew" sub="Wer da ist, Pärchen, Essenswünsche" value={members.length} onClick={() => onOpen('crew')} />
+        <ListRow icon="👥" title="Crew" sub="Wer da ist und Pärchen" value={members.length} onClick={() => onOpen('crew')} />
         {['schedule', 'kitty', 'polls', 'team_split', 'chessclock'].map(id => (
           <ListRow key={id} icon={tool(id).icon} title={MORE_TITLES[id]} dot={isUnread(id)} onClick={() => onOpen(id)} />
         ))}

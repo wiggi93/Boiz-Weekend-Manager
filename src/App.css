@@ -284,7 +284,7 @@
   border-radius: 14px; padding: 14px;
 }
 .ww-crew-card.me { border-color: var(--amber); background: rgba(var(--accent-rgb), 0.04); }
-.ww-crew-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.ww-crew-head { display: flex; align-items: center; gap: 12px; }
 .ww-crew-emoji { font-size: 28px; }
 .ww-crew-name {
   font-family: var(--font); font-weight: 800; font-size: 16px;
@@ -295,17 +295,6 @@
   font-family: var(--font); font-weight: 800; font-size: 16px;
   color: var(--amber);
 }
-.ww-crew-line {
-  font-size: 13px; line-height: 1.4; margin-top: 4px;
-  color: var(--text);
-}
-.ww-crew-line b {
-  font-family: var(--font); font-size: 12px;
-  font-weight: 700; letter-spacing: 0.04em;
-  color: var(--muted); margin-right: 6px;
-}
-.ww-crew-line.warn b { color: var(--red); }
-
 /* ============ Danger zone ============ */
 .ww-danger-btn {
   width: 100%; text-align: left;
@@ -609,7 +598,7 @@
 .ww-board-row.clickable:hover { background: var(--card-2); }
 .ww-crew-head.clickable {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
-  padding: 8px 6px; margin: -8px -6px 4px;
+  padding: 8px 6px; margin: -8px -6px;
   border-radius: 12px;
 }
 .ww-crew-head.clickable:hover { background: var(--card-2); }
@@ -652,11 +641,6 @@
   font-family: var(--font); font-weight: 800;
   letter-spacing: -0.01em; min-width: 50px; text-align: right;
 }
-.ww-detail-wish {
-  font-size: 13px; line-height: 1.4; padding: 3px 0;
-}
-.ww-detail-wish.warn { color: var(--red); }
-
 /* Active state for toggled icon buttons (gear when on settings) */
 .ww-icon-btn.active {
   background: var(--amber); color: var(--on-accent); border-color: var(--amber);
@@ -1005,24 +989,6 @@
 .ww-schnelle-nav-btn.primary:hover:not(:disabled) {
   background: #ffb84d; border-color: #ffb84d;
 }
-
-/* ============ My event wishes (Crew tab) + profile hint ============ */
-.ww-mywishes {
-  background: var(--card); border: 1px solid var(--border);
-  border-radius: 8px; padding: 12px 14px; margin-bottom: 16px;
-}
-.ww-mywishes-head {
-  display: flex; align-items: center; gap: 10px;
-  background: none; border: none; color: var(--text);
-  width: 100%; cursor: pointer; padding: 0; font-family: inherit;
-}
-.ww-mywishes-title {
-  flex: 1; text-align: left;
-  font-family: var(--font); font-weight: 800; font-size: 14px; letter-spacing: -0.01em;
-}
-.ww-mywishes-summary { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
-.ww-mywishes-form { margin-top: 6px; }
-.ww-mywishes-form .ww-big-cta { margin-top: 12px; }
 
 /* ============ Polls / Umfragen ============ */
 .ww-poll-composer {
@@ -1767,9 +1733,6 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
   flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
   font-size: 24px; background: rgba(255, 255, 255, 0.06);
 }
-.ab-card-icon.time { flex-basis: 56px; flex-direction: column; gap: 1px; line-height: 1.05; }
-.ab-card-icon.time b { font-size: 16px; font-weight: 800; }
-.ab-card-icon.time small { font-size: 12px; color: var(--muted); }
 .ab-game-icon { flex-basis: 52px; height: 52px; border-radius: 14px; font-size: 28px; }
 .ab-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .ab-card-title, .ab-game-name { font-size: 16px; font-weight: 700; line-height: 1.25; }
@@ -2881,3 +2844,21 @@ button.ab-chip.pause { min-height: 34px; padding: 0 14px; border: none; font: in
 .jeo-past-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .jeo-past-main b { font-size: 15px; }
 .jeo-past-main span { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ============ Programme on the start page ============ */
+.pc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.pc-dot { display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: var(--gold); vertical-align: middle; }
+.pc-all { min-height: 44px; margin: -12px 0; padding: 0 2px; background: none; border: none; color: var(--amber); font: inherit; font-size: 15px; cursor: pointer; }
+.pc-card { background: var(--card); border-radius: 18px; overflow: hidden; }
+.pc-main, .pc-rest { display: flex; flex-direction: column; width: 100%; background: none; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.pc-main { gap: 4px; padding: 16px; }
+.pc-main:active, .pc-rest:active { background: var(--card-2); }
+.pc-when { font-size: 14px; font-weight: 700; color: var(--gold); }
+.pc-title { font-size: 21px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.pc-sub { font-size: 14px; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+.pc-map { display: inline-flex; align-items: center; min-height: 40px; margin: -2px 16px 14px; padding: 0 14px; border-radius: 12px; background: rgba(255, 245, 236, 0.08); color: var(--text); font-size: 14px; font-weight: 700; text-decoration: none; }
+.pc-rest { gap: 10px; padding: 13px 16px 15px; border-top: 1px solid var(--border); }
+.pc-row { display: flex; gap: 12px; font-size: 15px; line-height: 1.3; }
+.pc-row-when { flex: 0 0 84px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pc-row-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.pc-more { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; color: var(--muted); }

@@ -1,13 +1,14 @@
 import { useMemo, useState, useContext } from 'react';
 import { ChevronRight, Trophy } from 'lucide-react';
 import {
-  greeting, fmtEur, nextScheduleEntry, formatScheduleDay, localISODay, formatEventDates,
+  greeting, fmtEur, formatEventDates,
 } from '../lib/format.js';
 import {
   JEO_GEN_STALE_MS, kittySettlement, swTurnInfo, WZ_MODE, wzTurnInfo, partyInfo, computeTotalPoints,
 } from '../lib/points.js';
 import { CouplesContext } from '../teams.jsx';
 import { PushHint } from './PushHint.jsx';
+import { ProgramCard } from './ProgramCard.jsx';
 import { MirrorBall, PageHeader, StatPill, rankBadge } from '../ui.jsx';
 
 // ============================================================
@@ -16,7 +17,7 @@ import { MirrorBall, PageHeader, StatPill, rankBadge } from '../ui.jsx';
 
 export function StartView({
   me, event, members, statsMap, competitions, matches, jeopardy, gg, sw, wz, party,
-  challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, modules,
+  challenges, challengeVotes, challengeEntries, kitty, polls, pollVotes, schedule, scheduleUnread, modules,
   onGo, onShowUserDetail,
 }) {
   const usersById = useMemo(() => {
@@ -128,12 +129,11 @@ export function StartView({
     return out;
   }, [me.id, modules, challenges, challengeVotes, challengeEntries, jeopardy, gg, sw, wz, party, polls, pollVotes, kitty, members, usersById]);
 
-  const next = nextScheduleEntry(schedule);
-
   return (
     <div className="ab-page">
       <MirrorBall size={70} hang />
       <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} subtitle={formatEventDates(event)} />
+      <ProgramCard schedule={schedule} unread={scheduleUnread} onOpen={() => onGo('schedule')} />
       <PushHint />
 
       {cards.length > 0 && (
@@ -151,23 +151,6 @@ export function StartView({
               </button>
             ))}
           </div>
-        </section>
-      )}
-
-      {next && (
-        <section className="ab-section">
-          <div className="ab-section-title">Als Nächstes</div>
-          <button className="ab-card" onClick={() => onGo('schedule')}>
-            <span className="ab-card-icon time">
-              <b>{next.time || '—'}</b>
-              <small>{next.day === localISODay(new Date()) ? 'heute' : formatScheduleDay(next.day).split(',')[0]}</small>
-            </span>
-            <span className="ab-card-main">
-              <span className="ab-card-title">{next.title}</span>
-              {next.location && <span className="ab-card-sub">📍 {next.location}</span>}
-            </span>
-            <ChevronRight size={18} className="ab-row-chev" />
-          </button>
         </section>
       )}
 
