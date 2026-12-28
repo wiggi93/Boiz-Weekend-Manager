@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Web-App zum Managen eines Jungs-Wochenendes — Anmeldung, Essens- und Getränkewünsche, Live-Counter und Leaderboard.",
+  "description": "Web-App zum Managen eines Jungs-Wochenendes — Spiele, Challenges, Programm, Chat und Rangliste.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

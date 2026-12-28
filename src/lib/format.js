@@ -8,15 +8,42 @@ export const greeting = () => {
 
 export const fmtEur = (n) => `${(Math.round(n * 100) / 100).toFixed(2).replace('.', ',')} €`;
 
-// Next upcoming schedule entry (today or later), or null.
-export function nextScheduleEntry(schedule) {
-  const list = Array.isArray(schedule?.entries) ? schedule.entries : [];
-  const now = new Date();
+// Cross-platform maps link: opens the maps app on mobile, web map on desktop.
+export const mapsUrl = (address) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+
+export const sortProgram = (entries) => (Array.isArray(entries) ? [...entries] : [])
+  .sort((a, b) => (a.day || '9999').localeCompare(b.day || '9999') || (a.time || '99').localeCompare(b.time || '99'));
+
+const entryStart = (e) => new Date(`${e.day}T${e.time || '00:00'}:00`);
+
+// What is on right now (started within the last 3 hours, nothing newer began)
+// and everything still ahead. Entries without a time count for their whole
+// day, entries without a day always count as still ahead.
+export function programNow(schedule, now = new Date()) {
+  const list = sortProgram(schedule?.entries);
   const today = localISODay(now);
-  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  return list
-    .filter(e => e.day && (e.day > today || (e.day === today && (!e.time || e.time >= hhmm))))
-    .sort((a, b) => (a.day || '').localeCompare(b.day || '') || (a.time || '').localeCompare(b.time || ''))[0] || null;
+  const upcoming = list.filter(e => !e.day || (e.time ? entryStart(e) > now : e.day >= today));
+  // Something with a time in the next hours beats today's entries without one.
+  const soon = upcoming.findIndex(e => e.day && e.time && entryStart(e) - now < 12 * 3600000);
+  if (soon > 0) upcoming.unshift(...upcoming.splice(soon, 1));
+  const last = list.filter(e => e.day && e.time && entryStart(e) <= now).pop();
+  return { current: last && now - entryStart(last) < 3 * 3600000 ? last : null, upcoming };
+}
+
+// "in 20 Min", "heute, 19:00 Uhr", "heute Nacht, 00:00 Uhr", "Do., 31. Dez., 19:00 Uhr"
+export function programWhen(e, now = new Date(), short = false) {
+  const clock = e.time ? (short ? e.time : `${e.time} Uhr`) : '';
+  if (!e.day) return clock || 'Zeit offen';
+  if (e.time && !short) {
+    const min = Math.ceil((entryStart(e) - now) / 60000);
+    if (min > 0 && min <= 60) return `in ${min} Min`;
+  }
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  let day;
+  if (e.day === localISODay(now)) day = short && clock ? '' : 'heute';
+  else if (e.day === localISODay(tomorrow)) day = e.time && e.time < '05:00' ? (short ? '' : 'heute Nacht') : 'morgen';
+  else day = entryStart(e).toLocaleDateString('de-DE', short ? { weekday: 'short' } : { weekday: 'short', day: 'numeric', month: 'short' });
+  return [day, clock].filter(Boolean).join(short ? ' ' : ', ');
 }
 
 export function msgTime(m) {

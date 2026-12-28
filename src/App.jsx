@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Home, Target, Gamepad2, LayoutGrid, MessageCircle } from 'lucide-react';
 import {
   pb, isSiteAdmin, isEventAdmin, login, register, logout, listAllEvents, getEvent, getEventSnapshot, createEvent,
-  updateEvent, deleteEvent, listMyMemberships, listEventMembers, joinByCode, leaveEvent, kickMember, updateMembership,
+  updateEvent, deleteEvent, listMyMemberships, listEventMembers, joinByCode, leaveEvent, kickMember,
   listMyInvites, acceptInvite, declineInvite, subscribeMyInvites, loadEventStats, setStatsBonus, resetEventStats,
   updateMyProfile, setUserRole, setUserApproved, setUserVerified, deleteUser, loadAllUsers, getJeopardy,
   updateJeopardy, ensureJeopardy, replaceJeopardyQuestion, startJeopardyRound, listCompetitions, createCompetition,
@@ -1227,16 +1227,6 @@ export default function App() {
     catch (e) { showToast(failText(e)); refreshCurrentEvent(); }
   };
 
-  // Event-specific wishes saved on my membership row for the current event.
-  const onSaveMyWishes = async (patch) => {
-    const mine = eventMembers.find(m => m.expand?.user?.id === me.id || m.user === me.id);
-    if (!mine) { showToast('Du bist in diesem Event nicht dabei'); return; }
-    // optimistic
-    setEventMembers(prev => prev.map(m => m.id === mine.id ? { ...m, ...patch } : m));
-    try { await updateMembership(mine.id, patch); showToast('Wünsche gespeichert ✓'); }
-    catch (e) { showToast('Nicht gespeichert. Versuch es noch mal.'); refreshCurrentEvent(); }
-  };
-
   const onJeopardyPatch = async (patch) => {
     let cur = jeopardyRef.current;
     if (!cur) {
@@ -1676,7 +1666,7 @@ export default function App() {
       <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
     );
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} admin={admin} onSetCouple={onSetCouple} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} admin={admin} onSetCouple={onSetCouple} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1764,7 +1754,7 @@ export default function App() {
         me={me} event={currentEvent} members={eventMembers} statsMap={statsMap}
         competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party}
         challenges={challenges} challengeVotes={challengeVotes} challengeEntries={challengeEntries}
-        kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} modules={modules}
+        kitty={kitty} polls={polls} pollVotes={pollVotes} schedule={schedule} scheduleUnread={isUnread('schedule')} modules={modules}
         onGo={openPage} onShowUserDetail={setDetailUserId}
       />
     );
@@ -1796,7 +1786,6 @@ export default function App() {
       {detailUserId && (
         <UserDetailDrawer
           user={(eventMembers.find(m => m.expand?.user?.id === detailUserId) || {}).expand?.user}
-          membership={eventMembers.find(m => m.expand?.user?.id === detailUserId)}
           stats={statsMap[detailUserId]}
           competitions={competitions} matches={matches}
           jeopardy={jeopardy}

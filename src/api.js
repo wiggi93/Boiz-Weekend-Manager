@@ -205,12 +205,6 @@ export async function declineInvite(inviteId) {
   return pb.collection('invites').update(inviteId, { status: 'declined' });
 }
 
-// Per-event wishes live on the membership row (event-specific, unlike the
-// profile-level general preferences on the user record).
-export async function updateMembership(memberRecordId, patch) {
-  return pb.collection('event_members').update(memberRecordId, patch);
-}
-
 // ---- Snapshot: everything for one event in a single request ----
 // Same records the individual list calls would return (the backend checks each
 // against its collection's listRule). Throws on an older backend / non-member,

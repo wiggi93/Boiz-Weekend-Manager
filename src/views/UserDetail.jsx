@@ -10,10 +10,8 @@ import { ModuleSettingsDrawer, DetailRow } from '../ui.jsx';
 // User detail drawer (point breakdown)
 // ============================================================
 
-export function UserDetailDrawer({ user, membership, stats, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
+export function UserDetailDrawer({ user, stats, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, isMe, admin, onSetBonus, onClose }) {
   if (!user) return null;
-  const evFood = membership?.foodWishes || '';
-  const evDrink = membership?.drinkWishes || '';
 
   // Wettkämpfe: wins / placements per competition this player took part in.
   const compBreakdown = (competitions || []).map(c => {
@@ -168,14 +166,6 @@ export function UserDetailDrawer({ user, membership, stats, competitions, matche
               return c ? <DetailRow key={en.id} label={`${c.couples ? '💞' : '👥'} ${c.text}`} pts={Number(c.reward) || 0} /> : null;
             })}
             <DetailRow label="Summe" pts={challengePts} bold />
-          </div>
-        )}
-
-        {(evFood || evDrink) && (
-          <div className="ww-detail-section">
-            <div className="ww-detail-section-head">🍽 Essen und Trinken</div>
-            {evFood && <div className="ww-detail-wish"><b>Essen:</b> {evFood}</div>}
-            {evDrink && <div className="ww-detail-wish"><b>Trinken:</b> {evDrink}</div>}
           </div>
         )}
 

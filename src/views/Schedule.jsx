@@ -1,16 +1,11 @@
 import { useState, useMemo } from 'react';
 import { Plus, X, Check } from 'lucide-react';
-import { localISODay, formatScheduleDay } from '../lib/format.js';
+import { localISODay, formatScheduleDay, mapsUrl, sortProgram } from '../lib/format.js';
 import { appConfirm, ModuleSettingsDrawer } from '../ui.jsx';
 
 // ============================================================
 // Programm / Zeitplan
 // ============================================================
-
-// Cross-platform maps link: opens the maps app on mobile, web map on desktop.
-function mapsUrl(address) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
-}
 
 // Enumerate ISO days (YYYY-MM-DD) from start to end inclusive. Open-ended
 // (no start) → []. End missing → just the single start day.
@@ -33,11 +28,7 @@ export function ScheduleView({ schedule, admin, onPatch, eventStart, eventEnd })
   const eventDays = useMemo(() => enumerateDays(eventStart, eventEnd), [eventStart, eventEnd]);
   const openEnded = !eventStart && !eventEnd;
 
-  const entries = useMemo(() => {
-    const list = Array.isArray(schedule?.entries) ? [...schedule.entries] : [];
-    list.sort((a, b) => (a.day || '').localeCompare(b.day || '') || (a.time || '').localeCompare(b.time || ''));
-    return list;
-  }, [schedule]);
+  const entries = useMemo(() => sortProgram(schedule?.entries), [schedule]);
 
   // group by day; for fixed-range events pre-seed every event day so the plan
   // mirrors the event's timeframe (empty days show a hint).
@@ -75,6 +66,10 @@ export function ScheduleView({ schedule, admin, onPatch, eventStart, eventEnd })
         <button className="ww-big-cta" style={{ marginTop: 0 }} onClick={() => setEditing({ day: eventDays[0] || '' })}>
           <Plus size={18} /><span>Programmpunkt</span>
         </button>
+      )}
+
+      {admin && entries.length === 0 && (
+        <p className="ab-hint">Sobald etwas drinsteht, sehen es alle oben auf der Startseite.</p>
       )}
 
       {entries.length === 0 && eventDays.length === 0 && (
@@ -140,7 +135,7 @@ function ScheduleEntryDrawer({ entry, onSave, onClose, eventDays = [], openEnded
       <input className="ww-input" value={title} onChange={e => setTitle(e.target.value)} maxLength={80} placeholder="z.B. Abendessen im Restaurant" />
       <div className="ww-grid2">
         <div>
-          <label className="ww-label">TAG</label>
+          <label className="ww-label">Tag</label>
           {useDropdown ? (
             <select className="ww-input" value={day} onChange={e => setDay(e.target.value)}>
               {dayOptions.map(d => <option key={d} value={d}>{formatScheduleDay(d)}</option>)}
