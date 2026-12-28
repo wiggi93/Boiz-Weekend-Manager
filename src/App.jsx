@@ -3891,7 +3891,7 @@ function loadJeoPic(color, max) {
   if (!jeoPicCache.has(key)) {
     const p = (async () => {
       const urls = color.rec ? await jeoColorImageUrls(color.rec, [color.image, color.mask])
-        : [`${color.src}.webp`, `${color.src}-mask.webp`].map(f => `${import.meta.env.BASE_URL}${f}`);
+        : [`${color.src}.webp?v=1`, `${color.src}-mask.webp?v=1`].map(f => `${import.meta.env.BASE_URL}${f}`);
       const [img, msk] = await Promise.all(urls.map(async (u) => {
         const r = await fetch(u);
         if (!r.ok) throw new Error(`Bild ${r.status}`);
