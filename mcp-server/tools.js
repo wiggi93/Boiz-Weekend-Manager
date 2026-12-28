@@ -16,6 +16,7 @@ export function registerTools(server, ctx) {
   // ---------- helpers ----------
   const MODULE_IDS = {
     competitions: 'Wettkämpfe', jeopardy: 'Jeopardy', schnelle_fragen: '5 Schnelle',
+    gleich_gedacht: 'Gleich gedacht', stichwort: 'BoizNames', wortzirkus: 'BoizTivity', skala: 'Boizometer', imposter: 'Imposter',
     schedule: 'Programm', challenges: 'Challenges',
   };
   const MODULE_ALIASES = {
@@ -23,6 +24,8 @@ export function registerTools(server, ctx) {
     sport: 'competitions', turnier: 'competitions', beerpong: 'competitions', padel: 'competitions', flunkyball: 'competitions',
     jeopardy: 'jeopardy', quiz: 'jeopardy',
     schnelle: 'schnelle_fragen', schnelle_fragen: 'schnelle_fragen', '5schnelle': 'schnelle_fragen',
+    gleichgedacht: 'gleich_gedacht', boiznames: 'stichwort', codenames: 'stichwort', boiztivity: 'wortzirkus', activity: 'wortzirkus',
+    boizometer: 'skala',
     programm: 'schedule', schedule: 'schedule', plan: 'schedule',
     challenges: 'challenges', challenge: 'challenges',
   };

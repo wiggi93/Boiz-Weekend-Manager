@@ -12,6 +12,7 @@ export const MODULES = [
   { id: 'stichwort',       name: 'BoizNames',        icon: '🗝️', available: true,  kind: 'game' },
   { id: 'wortzirkus',      name: 'BoizTivity',       icon: '🎪',  available: true,  kind: 'game' },
   { id: 'skala',           name: 'Boizometer',       icon: '🌡️', available: true,  kind: 'game' },
+  { id: 'imposter',        name: 'Imposter',         icon: '🕵️', available: true,  kind: 'game' },
   { id: 'challenges',      name: 'Challenges',       icon: '🎯',  available: true,  kind: 'game' },
   // --- Tools (Helpers, kein Scoring, immer verfügbar, NICHT in der Modulauswahl) ---
   { id: 'schedule',        name: 'Programm',         icon: '🗓️', available: true,  kind: 'tool' },
