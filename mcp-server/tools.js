@@ -661,7 +661,7 @@ export function registerTools(server, ctx) {
 
   server.registerTool('send_message', {
     title: 'Chat-Nachricht schreiben',
-    description: 'Schreibt im Event-Chat — an eine Person (Direktnachricht) oder in den Gruppenchat. Empfänger bekommen eine Push.',
+    description: 'Schreibt in den Gruppenchat eines Events oder, mit `to`, eine private Direktnachricht an jemanden aus dem Event. Empfänger bekommen eine Push.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
       text: z.string().describe('Die Nachricht'),
@@ -676,8 +676,8 @@ export function registerTools(server, ctx) {
       toId = resolveMemberNames(members, [to])[0];
       label = `Direktnachricht an ${members.find(m => m.id === toId)?.displayName || to}`;
     }
-    await pb.collection('messages').create({ event: ev.id, sender: me().id, to: toId, text: String(text).slice(0, 2000) });
-    return ok(`💬 ${label} in "${ev.name}":\n"${text}"`);
+    await pb.collection('messages').create({ event: toId ? '' : ev.id, sender: me().id, to: toId, text: String(text).slice(0, 2000) });
+    return ok(`💬 ${label}${toId ? '' : ` in "${ev.name}"`}:\n"${text}"`);
   }));
 
   // ---------- Challenges ----------

@@ -72,7 +72,7 @@ function formatDate(iso) {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
+    return d.toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
   } catch { return iso; }
 }
 
@@ -82,15 +82,15 @@ function formatDateShort(iso) {
   try {
     const d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
-    return d.toLocaleDateString('de-DE', { day: '2-digit', month: 'short' }).toUpperCase();
+    return d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
   } catch { return iso; }
 }
 
-// Human label for an event's timeframe. Open-ended (no dates) → "OHNE ENDE".
+// Human label for an event's timeframe. 
 export function formatEventDates(ev) {
   if (!ev) return '';
   const { date, endDate } = ev;
-  if (!date && !endDate) return 'OHNE ENDE';
+  if (!date && !endDate) return 'Ohne festes Datum';
   if (date && endDate && endDate !== date) {
     return `${formatDateShort(date)} – ${formatDateShort(endDate)}`;
   }

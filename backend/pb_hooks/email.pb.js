@@ -98,7 +98,7 @@ routerAdd("POST", "/api/broadcast", (e) => {
   }
 
   const evName = ev.get("name") || "Event";
-  const safeBody = String(data.body).replace(/\n/g, "<br>");
+  const safeBody = String(data.body).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>");
   const html =
     `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">` +
     `<h2 style="color:#7c5cff">🍺 ${evName}</h2>` +

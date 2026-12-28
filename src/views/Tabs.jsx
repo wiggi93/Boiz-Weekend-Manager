@@ -130,32 +130,28 @@ export function GamesView({
   );
 }
 
-export function MoreView({ me, admin, members, onOpen, isUnread = () => false, onSwitchEvent, onLogout }) {
-  const setOpen = onOpen;
+export function MoreView({ me, admin, members, onOpen, isUnread = () => false, requests = 0, onLeave }) {
   const tool = (id) => moduleById(id) || {};
   return (
     <div className="ab-page">
       <PageHeader title="Mehr" />
       <div className="ab-group">
-        <ListRow icon={<span className="ab-row-avatar">{me.emoji || '🍺'}</span>} title={me.displayName || me.email} sub="Profil, Avatar, Wünsche" onClick={() => setOpen('profile')} />
+        <ListRow icon={<span className="ab-row-avatar">{me.emoji || '🙂'}</span>} title={me.displayName || me.email} sub="Profil und Mitteilungen" onClick={() => onOpen('profile')} />
+        <ListRow icon="🤝" title="Freunde" value={requests ? <span className="fr-count">{requests}</span> : null} onClick={() => onOpen('friends')} />
       </div>
 
-      <div className="ab-section-title">Event</div>
+      <h2 className="ab-section-title">Dieses Event</h2>
       <div className="ab-group">
-        <ListRow icon="👥" title="Crew" value={members.length} onClick={() => setOpen('crew')} />
+        <ListRow icon="👥" title="Crew" sub="Wer da ist, Pärchen, Essenswünsche" value={members.length} onClick={() => onOpen('crew')} />
         {['schedule', 'kitty', 'polls', 'team_split', 'chessclock'].map(id => (
-          <ListRow key={id} icon={tool(id).icon} title={MORE_TITLES[id]} dot={isUnread(id)} onClick={() => setOpen(id)} />
+          <ListRow key={id} icon={tool(id).icon} title={MORE_TITLES[id]} dot={isUnread(id)} onClick={() => onOpen(id)} />
         ))}
       </div>
 
       <div className="ab-group">
-        <ListRow icon="✉️" title="Leute einladen" sub="Join-Code teilen" onClick={() => setOpen('invite')} />
-        {admin && <ListRow icon="⚙️" title="Event-Einstellungen" sub="Live schalten, Hosts, Ansagen" onClick={() => setOpen('settings')} />}
-      </div>
-
-      <div className="ab-group">
-        <ListRow icon="🔁" title="Event wechseln" onClick={onSwitchEvent} />
-        <ListRow icon={<LogOut size={18} />} title="Abmelden" danger chevron={false} onClick={onLogout} />
+        <ListRow icon="✉️" title="Einladen" sub={admin ? 'Freunde direkt oder per Link' : 'Link oder Code teilen'} onClick={() => onOpen('invite')} />
+        {admin && <ListRow icon="⚙️" title="Event-Einstellungen" sub="Starten, Ansagen, Datum, Hosts" onClick={() => onOpen('settings')} />}
+        {onLeave && <ListRow icon={<LogOut size={18} />} title="Event verlassen" danger chevron={false} onClick={onLeave} />}
       </div>
     </div>
   );

@@ -1,10 +1,10 @@
 import { Fragment, useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, Send, Check, X, CheckCheck } from 'lucide-react';
-import { sendAnnouncement } from '../api.js';
-import { chatKeyOf } from '../lib/chat.js';
-import { sameDay, msgTime, formatNotifTime } from '../lib/format.js';
-import { PageHeader, prefersReducedMotion, useSwipeBack } from '../ui.jsx';
+import { Camera, ChevronLeft, Send } from 'lucide-react';
+import { messagePhotoUrl } from '../api.js';
+import { chatKeyOf, REACTIONS } from '../lib/chat.js';
+import { sameDay, msgTime } from '../lib/format.js';
+import { PageHeader, PhotoViewer, prefersReducedMotion, useSwipeBack } from '../ui.jsx';
 
 function chatListTime(ms) {
   if (!ms) return '';
@@ -51,43 +51,48 @@ function useVisualViewport() {
   return vp;
 }
 
-export function ChatView({ me, event, members, messages, unreadBy, open, onOpen, onBack, onSend, onDelete }) {
-  const setOpen = onOpen;
-  const people = members.map(m => m.expand?.user).filter(u => u && u.id !== me.id);
-  const byId = Object.fromEntries(members.map(m => m.expand?.user).filter(Boolean).map(u => [u.id, u]));
+const nameOr = (u, fallback = 'Jemand') => u?.displayName || fallback;
+
+// `event` is empty in the lobby: then there are only direct messages.
+export function ChatView({ me, event, members = [], usersById, people, messages, unreadBy, open, onOpen, onBack, onSend, onRetry, onReact, onDelete, onFriends }) {
   const lastBy = {};
   for (const m of messages) lastBy[chatKeyOf(m, me.id)] = m; // messages are oldest → newest
   const preview = (m, group) => {
-    if (!m) return group ? 'Schreib was an alle' : 'Noch keine Nachrichten';
-    const who = m.sender === me.id ? 'Du' : (group ? (byId[m.sender]?.displayName || 'Jemand') : '');
-    return who ? `${who}: ${m.text}` : m.text;
+    if (!m) return 'Schreib was an alle';
+    const who = m.sender === me.id ? 'Du' : (group ? nameOr(usersById[m.sender]) : '');
+    const text = m.text || '📷 Foto';
+    return who ? `${who}: ${text}` : text;
   };
-  const dms = [...people].sort((a, b) =>
-    (msgTime(lastBy[b.id]) - msgTime(lastBy[a.id])) || (a.displayName || '').localeCompare(b.displayName || ''));
+  const dms = Object.keys(lastBy).filter(k => k !== 'all').sort((a, b) => msgTime(lastBy[b]) - msgTime(lastBy[a]));
+  // People to start a conversation with: friends first, then this event.
+  const quick = [...new Set([...people.friends, ...members.map(m => m.expand?.user?.id)])]
+    .filter(id => id && id !== me.id && usersById[id])
+    .sort((a, b) => people.friends.includes(b) - people.friends.includes(a) || nameOr(usersById[a]).localeCompare(nameOr(usersById[b])));
 
   let threadEl = null;
   if (open) {
-    const partner = open === 'all' ? null : byId[open];
+    const group = open === 'all';
+    const partner = group ? null : usersById[open];
     const thread = messages.filter(m => chatKeyOf(m, me.id) === open);
     threadEl = (
       <ChatThread key={open}
-        me={me} byId={byId} partner={partner} group={open === 'all'}
-        title={open === 'all' ? event.name : (partner ? partner.displayName : 'Unbekannt')}
-        subtitle={open === 'all' ? `${members.length} Leute` : ''}
-        avatar={open === 'all' ? '👥' : (partner?.emoji || '🙂')}
+        me={me} byId={usersById} partner={partner} group={group}
+        title={group ? event?.name : nameOr(partner, 'Unbekannt')}
+        subtitle={group ? `${members.length} Leute` : (people.friends.includes(open) ? 'Befreundet' : '')}
+        avatar={group ? '👥' : (partner?.emoji || '🙂')}
         messages={thread}
         backBadge={Object.entries(unreadBy).reduce((n, [k, v]) => n + (k === open ? 0 : v), 0)}
         onBack={onBack}
-        onSend={(text) => onSend(open === 'all' ? '' : open, text)}
-        onDelete={onDelete}
+        onSend={(text, photo) => onSend(group ? '' : open, text, photo)}
+        onRetry={onRetry} onReact={onReact} onDelete={onDelete}
       />
     );
   }
 
-  const Row = ({ k, avatar, title, m, group }) => {
+  const row = ({ k, avatar, title, m, group }) => {
     const unread = unreadBy[k] || 0;
     return (
-      <button className={`cv-row ${unread ? 'unread' : ''}`} onClick={() => setOpen(k)}>
+      <button key={k} className={`cv-row ${unread ? 'unread' : ''}`} onClick={() => onOpen(k)}>
         <span className="cv-avatar">{avatar}</span>
         <span className="cv-main">
           <span className="cv-top">
@@ -106,23 +111,61 @@ export function ChatView({ me, event, members, messages, unreadBy, open, onOpen,
   return (
     <div className="ab-page">
       {threadEl}
-      <PageHeader title="Chat" />
-      <div className="ab-group">
-        <Row k="all" avatar="👥" title={`Alle · ${event.name}`} m={lastBy.all} group />
-      </div>
-      {dms.length > 0 && (
+      <PageHeader title="Chat" right={<button className="ab-pill-btn" onClick={onFriends}>Freunde{people.incoming.length > 0 && <span className="fr-count">{people.incoming.length}</span>}</button>} />
+      {quick.length > 0 && (
+        <div className="cv-quick" data-noswipe>
+          {quick.map(id => (
+            <button key={id} onClick={() => onOpen(id)} aria-label={`${nameOr(usersById[id])} schreiben`}>
+              <span className={`cv-quick-av ${unreadBy[id] ? 'unread' : ''}`}>{usersById[id].emoji || '🙂'}</span>
+              <span className="cv-quick-name">{nameOr(usersById[id]).split(' ')[0]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {event && (
         <>
-          <h2 className="ab-section-title">Direkt</h2>
-          <div className="ab-group">
-            {dms.map(u => <Row key={u.id} k={u.id} avatar={u.emoji || '🙂'} title={u.displayName || 'Unbekannt'} m={lastBy[u.id]} />)}
-          </div>
+          <h2 className="ab-section-title">Event</h2>
+          <div className="ab-group">{row({ k: 'all', avatar: '👥', title: event.name, m: lastBy.all, group: true })}</div>
         </>
+      )}
+      <h2 className="ab-section-title">Direkt</h2>
+      {dms.length > 0 ? (
+        <div className="ab-group">
+          {dms.map(id => row({ k: id, avatar: usersById[id]?.emoji || '🙂', title: nameOr(usersById[id], 'Unbekannt'), m: lastBy[id] }))}
+        </div>
+      ) : (
+        <p className="ab-hint">{quick.length ? 'Tipp oben auf jemanden, um eine Unterhaltung zu starten.' : 'Füg Freunde hinzu, dann könnt ihr euch hier schreiben.'}</p>
       )}
     </div>
   );
 }
 
-function ChatThread({ me, byId, partner, group, title, subtitle, avatar, messages, backBadge, onBack, onSend, onDelete }) {
+// A chat photo: protected file, so the address is fetched when it's shown.
+function ChatPhoto({ msg, onLoad }) {
+  const [src, setSrc] = useState(msg.localPhoto || null);
+  const [full, setFull] = useState(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (msg.localPhoto || !msg.photo) return undefined;
+    let alive = true;
+    messagePhotoUrl(msg, '480x0').then(u => { if (alive) setSrc(u); }).catch(() => {});
+    return () => { alive = false; };
+  }, [msg.id, msg.photo, msg.localPhoto]);
+  const show = () => {
+    setOpen(true);
+    if (msg.photo) messagePhotoUrl(msg).then(setFull).catch(() => {});
+  };
+  return (
+    <>
+      <button type="button" className="ct-photo" onClick={show} aria-label="Foto ansehen">
+        {src && <img src={src} alt="Foto" onLoad={onLoad} />}
+      </button>
+      {open && <PhotoViewer src={full || src} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function ChatThread({ me, byId, partner, group, title, subtitle, avatar, messages, backBadge, onBack, onSend, onRetry, onReact, onDelete }) {
   const vp = useVisualViewport();
   const screenRef = useRef(null);
   const [leaving, setLeaving] = useState(false);
@@ -192,20 +235,45 @@ function ChatThread({ me, byId, partner, group, title, subtitle, avatar, message
     const mine = m.sender === me.id;
     const who = byId[m.sender];
     const pending = String(m.id).startsWith('tmp-');
+    const picked = selected === m.id;
+    const reactions = Object.entries(m.reactions || {});
+    const byEmoji = reactions.reduce((o, [uid, em]) => { (o[em] ||= []).push(uid); return o; }, {});
     rows.push(
       <div key={m.id} className={`ct-msg ${mine ? 'mine' : 'theirs'} ${joinsPrev ? 'joined' : ''}`}>
         {!mine && group && <span className="ct-avatar">{joinsNext ? '' : (who?.emoji || '🙂')}</span>}
         <div className="ct-col">
           {!mine && group && !joinsPrev && <span className="ct-name">{who?.displayName || 'Jemand'}</span>}
-          <button type="button" className={`ct-bubble ${joinsNext ? 'tail-off' : ''} ${m.failed ? 'failed' : ''} ${pending ? 'pending' : ''}`}
-            onClick={() => setSelected(selected === m.id ? null : m.id)}>
-            <Linkified text={m.text} />
-          </button>
-          {(selected === m.id || !joinsNext || m.failed) && (
+          {picked && !pending && (
+            <div className="ct-tools" role="toolbar" aria-label="Nachricht">
+              {REACTIONS.map(em => (
+                <button key={em} type="button" className={m.reactions?.[me.id] === em ? 'on' : ''} aria-label={`Mit ${em} reagieren`}
+                  onClick={() => { setSelected(null); onReact(m, em); }}>{em}</button>
+              ))}
+            </div>
+          )}
+          {m.photo || m.localPhoto ? <ChatPhoto msg={m} onLoad={() => { if (atBottomRef.current) toBottom(false); }} /> : null}
+          {m.text ? (
+            <button type="button" className={`ct-bubble ${joinsNext ? 'tail-off' : ''} ${m.failed ? 'failed' : ''} ${pending ? 'pending' : ''}`}
+              aria-expanded={picked} onClick={() => setSelected(picked ? null : m.id)}>
+              <Linkified text={m.text} />
+            </button>
+          ) : null}
+          {reactions.length > 0 && (
+            <div className="ct-reacts">
+              {Object.entries(byEmoji).map(([em, who]) => (
+                <button key={em} type="button" className={who.includes(me.id) ? 'mine' : ''} onClick={() => onReact(m, em)}
+                  aria-label={`${em} von ${who.map(id => (id === me.id ? 'dir' : nameOr(byId[id]))).join(', ')}`}>{em}{who.length > 1 && <b>{who.length}</b>}</button>
+              ))}
+            </div>
+          )}
+          {(picked || !joinsNext || m.failed) && (
             <span className="ct-meta">
               {m.failed ? 'Nicht gesendet' : pending ? 'Wird gesendet …' : new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
-              {mine && selected === m.id && (
-                <button type="button" className="ct-del" onClick={() => { setSelected(null); onDelete(m.id); }}>Löschen</button>
+              {m.failed && <button type="button" className="ct-act" onClick={() => onRetry(m)}>Nochmal senden</button>}
+              {!pending && !m.text && <button type="button" className="ct-act" onClick={() => setSelected(picked ? null : m.id)}>{picked ? 'Fertig' : 'Reagieren'}</button>}
+              {picked && m.text && <button type="button" className="ct-act" onClick={() => { navigator.clipboard?.writeText(m.text).catch(() => {}); setSelected(null); }}>Kopieren</button>}
+              {mine && (picked || m.failed) && (
+                <button type="button" className="ct-del" onClick={() => { setSelected(null); onDelete(m); }}>Löschen</button>
               )}
             </span>
           )}
@@ -232,11 +300,18 @@ function ChatThread({ me, byId, partner, group, title, subtitle, avatar, message
         {messages.length === 0 ? (
           <div className="ct-empty">
             <div className="ct-empty-emoji">{group ? '👋' : (partner?.emoji || '💬')}</div>
-            <div>{group ? 'Noch nichts los hier. Sag Hallo!' : `Schreib ${partner?.displayName || 'ihm'} was — nur ihr zwei seht das.`}</div>
+            <div>{group ? 'Noch nichts los hier. Sag Hallo!' : `Schreib ${partner?.displayName || 'was'}${partner ? ' was' : ''}. Das seht nur ihr zwei.`}</div>
           </div>
         ) : rows}
       </div>
       <form className={`ct-composer ${kbOpen ? 'kb' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <label className="ct-attach" aria-label="Foto schicken">
+          <Camera size={22} />
+          <input type="file" accept="image/*" hidden onChange={(e) => {
+            const f = e.target.files?.[0]; e.target.value = '';
+            if (f) { atBottomRef.current = true; onSend(text.trim().slice(0, 2000), f); setText(''); }
+          }} />
+        </label>
         <textarea
           ref={inputRef} className="ct-input" rows={1} value={text} maxLength={2000}
           placeholder={group ? 'Nachricht an alle' : 'Nachricht'}
@@ -250,85 +325,6 @@ function ChatThread({ me, byId, partner, group, title, subtitle, avatar, message
           <Send size={18} />
         </button>
       </form>
-    </div>,
-    document.body
-  );
-}
-
-// Bell: personal inbox across all events + host announcement composer.
-export function InboxPanel({ items, fresh, usersById, eventNames, currentEventId, admin, onClose, onOpen, onDelete }) {
-  const [composeOpen, setComposeOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
-  const sorted = [...items].sort((a, b) => msgTime(b) - msgTime(a));
-  const isNew = (n) => fresh.has(n.id);
-  const newOnes = sorted.filter(isNew);
-  const older = sorted.filter(n => !isNew(n));
-
-  const send = async () => {
-    if (text.trim().length < 2) return;
-    setBusy(true);
-    try { await sendAnnouncement(currentEventId, text.trim()); setText(''); setSent(true); setTimeout(() => { setSent(false); setComposeOpen(false); }, 1800); }
-    catch (_) { /* best-effort */ }
-    finally { setBusy(false); }
-  };
-
-  const Item = ({ n }) => {
-    const who = n.actor ? usersById?.[n.actor] : null;
-    const otherEvent = n.event && n.event !== currentEventId ? eventNames?.[n.event] : null;
-    return (
-      <div className={`ib-item ${isNew(n) ? 'new' : ''}`}>
-        <button className="ib-main" onClick={() => onOpen(n)}>
-          <span className="ib-title">{n.title}</span>
-          {n.body && <span className="ib-body">{n.body}</span>}
-          <span className="ib-meta">
-            {otherEvent && <span className="ib-event">{otherEvent}</span>}
-            {who ? `${who.emoji || ''} ${who.displayName} · ` : ''}{formatNotifTime(n.created)}
-          </span>
-        </button>
-        <button className="ib-del" onClick={() => onDelete(n.id)} aria-label="Entfernen"><X size={15} /></button>
-      </div>
-    );
-  };
-
-  return createPortal(
-    <div className="ww-sheet-overlay" onClick={onClose}>
-      <div className="ww-sheet ib-sheet" onClick={e => e.stopPropagation()}>
-        <div className="ib-head">
-          <h3>Mitteilungen</h3>
-          <button className="ww-icon-btn" onClick={onClose} aria-label="Schließen"><X size={18} /></button>
-        </div>
-
-        {admin && (composeOpen ? (
-          <div className="ib-compose">
-            <textarea className="ww-textarea" rows={2} maxLength={400} value={text} autoFocus
-              onChange={e => setText(e.target.value)} placeholder="z.B. Abendessen um 20 Uhr im Garten 🍝" />
-            <div className="ib-compose-actions">
-              <button className="ww-text-btn" onClick={() => setComposeOpen(false)}>Abbrechen</button>
-              <button className={`ab-pill-btn ${sent ? 'ok' : ''}`} disabled={text.trim().length < 2 || busy} onClick={send}>
-                {sent ? <><Check size={15} /> Verschickt</> : busy ? 'Sendet …' : 'An alle senden'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button className="ib-compose-open" onClick={() => setComposeOpen(true)}>📢 Ansage an alle schicken</button>
-        ))}
-
-        <div className="ib-list">
-          {sorted.length === 0 && (
-            <div className="ib-empty">
-              <CheckCheck size={30} />
-              <div>Alles erledigt</div>
-              <small>Challenges, Spiele, Ausgaben und Ansagen landen hier. Nachrichten findest du im Chat.</small>
-            </div>
-          )}
-          {newOnes.length > 0 && <div className="ib-section">Neu</div>}
-          {newOnes.map(n => <Item key={n.id} n={n} />)}
-          {older.length > 0 && newOnes.length > 0 && <div className="ib-section">Früher</div>}
-          {older.map(n => <Item key={n.id} n={n} />)}
-        </div>
-      </div>
     </div>,
     document.body
   );

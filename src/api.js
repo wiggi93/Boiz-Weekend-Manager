@@ -835,12 +835,43 @@ export function challengeEntryPhotoUrl(entry, thumb) {
 // Newest 400 messages of the event that I may see (group + my DMs), oldest
 // first. The API rules do the filtering, so a DM never reaches a third person.
 export async function listMessages(eventId) {
-  const res = await pb.collection('messages').getList(1, 400, { filter: `event="${eventId}"`, sort: '-created' });
+  const res = await pb.collection('messages').getList(1, 400, { filter: `event="${eventId}" && to=""`, sort: '-created' });
   return res.items.reverse();
 }
-export async function sendMessage({ eventId, to = '', text }) {
+// Direct messages belong to no event: one list for the whole app.
+export async function listDms() {
   const meId = pb.authStore.record?.id;
-  return pb.collection('messages').create({ event: eventId, sender: meId, to: to || '', text });
+  if (!meId) return [];
+  const res = await pb.collection('messages').getList(1, 500, { filter: `to!="" && (to="${meId}" || sender="${meId}")`, sort: '-created', requestKey: null });
+  return res.items.reverse();
+}
+export async function subscribeDms(onChange) {
+  try { return await pb.collection('messages').subscribe('*', (ev) => { if (ev.record?.to) onChange(ev); }); }
+  catch (_) { return () => {}; }
+}
+export async function sendMessage({ eventId = '', to = '', text = '', photo = null }) {
+  const data = { event: to ? '' : eventId, sender: pb.authStore.record?.id, to: to || '', text };
+  if (!photo) return pb.collection('messages').create(data, { requestKey: null });
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(data)) fd.append(k, v);
+  fd.append('photo', await shrinkPhoto(photo));
+  return pb.collection('messages').create(fd, { requestKey: null });
+}
+// Chat photos are protected; one short-lived token serves all of them.
+let fileToken = null;
+export async function messagePhotoUrl(msg, thumb) {
+  if (!fileToken || Date.now() - fileToken.at > 90000) fileToken = { at: Date.now(), p: pb.files.getToken({ requestKey: null }) };
+  const token = await fileToken.p.catch((e) => { fileToken = null; throw e; });
+  return pb.files.getURL({ id: msg.id, collectionName: 'messages' }, msg.photo, { token, ...(thumb ? { thumb } : {}) });
+}
+export const reactMessage = (id, emoji) => pb.send('/api/chat/react', { method: 'POST', body: { id, emoji }, requestKey: null });
+
+// ---- Friends (independent of events) ----
+// { users: {id: {…}}, friends, incoming, outgoing: [id], known: {id: {n, last}} }
+export const getPeople = () => pb.send('/api/friends/people', { requestKey: null });
+export const friendAction = (action, user) => pb.send('/api/friends/action', { method: 'POST', body: { action, user }, requestKey: null });
+export async function subscribeFriends(onChange) {
+  try { return await pb.collection('friends').subscribe('*', onChange); } catch (_) { return () => {}; }
 }
 export async function deleteMessage(id) {
   return pb.collection('messages').delete(id);
@@ -960,7 +991,7 @@ export async function subscribeEvent(eventId, onChange) {
     safe(pb.collection('challenges').subscribe('*', wrap('challenges', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenge_votes').subscribe('*', wrap('challenge_votes', (ev) => ev.record?.event === eventId))),
     safe(pb.collection('challenge_entries').subscribe('*', wrap('challenge_entries', (ev) => ev.record?.event === eventId))),
-    safe(pb.collection('messages').subscribe('*', wrap('messages', (ev) => ev.record?.event === eventId))),
+    safe(pb.collection('messages').subscribe('*', wrap('messages', (ev) => ev.record?.event === eventId && !ev.record.to))),
     // poll_votes records only carry the poll id, not the event — forward all;
     // the consumer drops votes for polls it doesn't know.
     safe(pb.collection('poll_votes').subscribe('*', wrap('poll_votes'))),

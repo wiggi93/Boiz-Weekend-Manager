@@ -31,8 +31,10 @@ export const EMOJI_AVATARS = [
 const AVATAR_COLLAPSED = 18;
 
 export function EmojiAvatarPicker({ value, onPick }) {
-  const [expanded, setExpanded] = useState(() => !EMOJI_AVATARS.slice(0, AVATAR_COLLAPSED).includes(value));
-  const shown = expanded ? EMOJI_AVATARS : EMOJI_AVATARS.slice(0, AVATAR_COLLAPSED);
+  const [expanded, setExpanded] = useState(false);
+  // Collapsed, the current pick always stays visible.
+  const first = EMOJI_AVATARS.slice(0, AVATAR_COLLAPSED);
+  const shown = expanded ? EMOJI_AVATARS : (!value || first.includes(value) ? first : [value, ...first.slice(0, -1)]);
   return (
     <>
       <div className="ww-emoji-grid">
@@ -42,7 +44,7 @@ export function EmojiAvatarPicker({ value, onPick }) {
       </div>
       {EMOJI_AVATARS.length > AVATAR_COLLAPSED && (
         <button type="button" className="ww-text-btn" style={{ marginTop: 4 }} onClick={() => setExpanded(x => !x)}>
-          {expanded ? '▲ Weniger' : `▼ Mehr Avatare (${EMOJI_AVATARS.length - AVATAR_COLLAPSED})`}
+          {expanded ? 'Weniger anzeigen' : 'Alle Avatare anzeigen'}
         </button>
       )}
     </>
@@ -406,3 +408,19 @@ export function ConfirmDialog({ msg, title, destructive, okLabel, resolve }) {
 }
 
 export function Toast({ toast }) { return <div className="ww-toast" key={toast.id}>{toast.msg}</div>; }
+
+// Photo over the whole screen; tap anywhere to close.
+export function PhotoViewer({ src, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return createPortal(
+    <div className="pv" role="dialog" aria-label="Foto" onClick={onClose}>
+      {src && <img src={src} alt="Foto" />}
+      <button className="pv-close" onClick={onClose} aria-label="Schließen"><X size={22} /></button>
+    </div>,
+    document.body
+  );
+}

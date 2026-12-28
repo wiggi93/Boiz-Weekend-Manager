@@ -7,6 +7,7 @@ import {
   JEO_GEN_STALE_MS, kittySettlement, swTurnInfo, WZ_MODE, wzTurnInfo, partyInfo, computeTotalPoints,
 } from '../lib/points.js';
 import { CouplesContext } from '../teams.jsx';
+import { PushHint } from './PushHint.jsx';
 import { PageHeader, StatPill, rankBadge } from '../ui.jsx';
 
 // ============================================================
@@ -132,6 +133,7 @@ export function StartView({
   return (
     <div className="ab-page">
       <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} subtitle={formatEventDates(event)} />
+      <PushHint />
 
       {cards.length > 0 && (
         <section className="ab-section">

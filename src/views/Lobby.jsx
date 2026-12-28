@@ -1,186 +1,212 @@
-import { Check, X, ShieldCheck, Mail, Shield, Play, Pause } from 'lucide-react';
+import { useState } from 'react';
+import { Bell, CalendarDays, Check, Crown, KeyRound, MessageCircle, Pause, Play, Plus, ShieldCheck, Trash2, User, Users } from 'lucide-react';
 import { isSiteAdmin, isHost } from '../api.js';
-import { formatEventDates } from '../lib/format.js';
-import { JoinForm, CreateEventForm } from '../shell.jsx';
+import { formatEventDates, greeting, localISODay } from '../lib/format.js';
+import { CreateEventForm, JoinForm, NavStack, TabBar } from '../shell.jsx';
+import { ModuleSettingsDrawer, PageHeader } from '../ui.jsx';
+import { ChatView } from './Chat.jsx';
+import { FriendsView } from './Friends.jsx';
 import { ProfileView } from './Profile.jsx';
+import { PushHint } from './PushHint.jsx';
 
 // ============================================================
-// Lobby
+// Home, outside of any event: events, chat, friends, profile
 // ============================================================
 
 export function Lobby({
   me, memberships, allEvents, allUsers, view, setView, onPick, onJoin, onCreate,
-  onLogout, onSaveProfile, onDeleteEvent, onToggleActiveAdmin, onSetUserRole, onDeleteUser, onSetUserApproved, onSetUserVerified,
+  onLogout, onSaveProfile, onSavePrefs, onDeleteEvent, onToggleActiveAdmin, onSetUserRole, onDeleteUser, onSetUserApproved, onSetUserVerified,
   invites = [], onAcceptInvite, onDeclineInvite,
+  people, usersById, dms, unreadBy, thread, setThread, onSend, onRetry, onReact, onDeleteMessage, onFriend,
+  notifUnread, onOpenNotifs, scrollMemo,
 }) {
   const siteAdmin = isSiteAdmin(me);
-  const canCreate = isHost(me);
-  const onProfile = view === 'profile';
+  const [sheet, setSheet] = useState(null); // 'join' | 'create'
+  const tab = view === 'users' || view === 'admin' ? 'admin' : view;
+  const unread = Object.values(unreadBy).reduce((a, b) => a + b, 0);
+  const tabs = [
+    { k: 'list', label: 'Events', icon: <CalendarDays size={23} />, badge: tab === 'list' ? 0 : invites.length },
+    { k: 'chat', label: 'Chat', icon: <MessageCircle size={23} />, badge: tab === 'chat' && !thread ? 0 : unread },
+    { k: 'friends', label: 'Freunde', icon: <Users size={23} />, badge: tab === 'friends' ? 0 : people.incoming.length },
+    { k: 'profile', label: 'Profil', icon: <User size={23} /> },
+    ...(siteAdmin ? [{ k: 'admin', label: 'Verwaltung', icon: <ShieldCheck size={23} /> }] : []),
+  ];
+
+  const body = () => {
+    if (tab === 'chat') return (
+      <ChatView me={me} usersById={usersById} people={people} messages={dms} unreadBy={unreadBy}
+        open={thread} onOpen={setThread} onBack={() => setThread(null)}
+        onSend={onSend} onRetry={onRetry} onReact={onReact} onDelete={onDeleteMessage} onFriends={() => setView('friends')} />
+    );
+    if (tab === 'friends') return (
+      <div className="ab-page">
+        <PageHeader title="Freunde" />
+        <FriendsView me={me} people={people} onAct={onFriend} onChat={(id) => { setView('chat'); setThread(id); }} />
+      </div>
+    );
+    if (tab === 'profile') return (
+      <div className="ab-page"><PageHeader title="Profil" /><ProfileView me={me} onSave={onSaveProfile} onSavePrefs={onSavePrefs} onLogout={onLogout} /></div>
+    );
+    if (tab === 'admin' && siteAdmin) return (
+      <div className="ab-page">
+        <PageHeader title="Verwaltung" />
+        <div className="ab-seg" role="tablist">
+          {[['users', 'Leute'], ['admin', 'Alle Events']].map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>
+          ))}
+        </div>
+        {view === 'users'
+          ? <AdminAllUsers me={me} users={allUsers} onSetRole={onSetUserRole} onDelete={onDeleteUser} onSetApproved={onSetUserApproved} onSetVerified={onSetUserVerified} />
+          : <AdminAllEvents events={allEvents} onPick={onPick} onDelete={onDeleteEvent} onToggleActive={onToggleActiveAdmin} />}
+      </div>
+    );
+    return (
+      <EventList me={me} memberships={memberships} invites={invites} onPick={onPick}
+        onAcceptInvite={onAcceptInvite} onDeclineInvite={onDeclineInvite} onSheet={setSheet} />
+    );
+  };
+
   return (
-    <div className="ww-auth">
-      <div className="ww-auth-fixed">
-        <div className="ww-lobby-top">
-          <div className="ww-auth-header" style={{ flex: 1 }}>
-            <div className="ww-tag">SERVUS, {(me.displayName || me.email).toUpperCase()}</div>
-            <h1 className="ww-display ww-title-huge">{onProfile ? 'Profil' : 'Events'}</h1>
-            {!onProfile && <p className="ww-muted">Tritt einem Event bei{canCreate ? ' oder erstelle ein neues' : ''}.</p>}
-          </div>
-          <button
-            className={`ww-avatar-btn ${onProfile ? 'active' : ''}`}
-            onClick={() => setView(onProfile ? 'list' : 'profile')}
-            aria-label="Profil"
-            title="Profil & Einstellungen"
-          >
-            {me.emoji || '🍺'}
+    <>
+      <header className="ab-top">
+        <span className="lb-brand">Boiz</span>
+        <div className="ab-top-right">
+          <button className="ab-iconbtn" onClick={onOpenNotifs} aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
+            <Bell size={21} />
+            {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
           </button>
         </div>
-        {!onProfile && (
-          <div className="ww-auth-tabs">
-            <button className={`ww-auth-tab ${view === 'list' ? 'active' : ''}`} onClick={() => setView('list')}>Meine</button>
-            <button className={`ww-auth-tab ${view === 'join' ? 'active' : ''}`} onClick={() => setView('join')}>Beitreten</button>
-            {canCreate && <button className={`ww-auth-tab ${view === 'create' ? 'active' : ''}`} onClick={() => setView('create')}>NEU</button>}
-            {siteAdmin && <button className={`ww-auth-tab ${view === 'admin' ? 'active' : ''}`} onClick={() => setView('admin')}>Alle</button>}
-            {siteAdmin && <button className={`ww-auth-tab ${view === 'users' ? 'active' : ''}`} onClick={() => setView('users')}>User</button>}
-          </div>
-        )}
-      </div>
-      <div className="ww-auth-scroll">
-        {!onProfile && (
-          <>
-            {view === 'list' && (
-              <div>
-                {invites.length > 0 && (
-                  <div className="ww-invite-block">
-                    <p className="ww-label" style={{ marginTop: 0 }}>🎉 EINLADUNGEN ({invites.length})</p>
-                    {invites.map(inv => {
-                      const ev = inv.expand?.event;
-                      const by = inv.expand?.invitedBy;
-                      return (
-                        <div key={inv.id} className="ww-invite-card">
-                          <div className="ww-invite-info">
-                            <div className="ww-invite-name">{ev?.name || 'Event'}</div>
-                            <div className="ww-invite-by">von {by ? `${by.emoji || '🍺'} ${by.displayName || by.email?.split('@')[0]}` : 'einem Host'}{ev?.date ? ` · ${ev.date}` : ''}</div>
-                          </div>
-                          <div className="ww-invite-actions">
-                            <button className="ww-mini-btn green" onClick={() => onAcceptInvite?.(inv)}><Check size={13} /> Beitreten</button>
-                            <button className="ww-mini-btn red" onClick={() => onDeclineInvite?.(inv.id)}><X size={12} /></button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-                {memberships.length === 0 && invites.length === 0 && <p className="ww-muted">Noch keine Events. Joine eins per Code 🎟️</p>}
-                <div className="ww-user-grid">
-                  {memberships.map(m => {
-                    const ev = m.expand?.event;
-                    if (!ev) return null;
-                    return (
-                      <button key={m.id} className="ww-user-card" onClick={() => onPick(ev.id)}>
-                        <div className="ww-user-emoji">{ev.active ? '🟢' : '⏸'}</div>
-                        <div>
-                          <div className="ww-user-name">{ev.name}</div>
-                          <div className="ww-muted" style={{ fontSize: 11 }}>{formatEventDates(ev)} · CODE {ev.code}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
+      </header>
+      <NavStack key={tab} pages={[{ key: 'root', title: '', node: body() }]} onPop={() => {}} scrollMemo={scrollMemo} memoPrefix={`lobby-${tab}:`} />
+      <TabBar view={tab} tabs={tabs} onSelect={(k) => { setThread(null); setView(k === 'admin' ? 'users' : k); }} />
+      {sheet === 'join' && (
+        <ModuleSettingsDrawer title="Event beitreten" onClose={() => setSheet(null)}><JoinForm onSubmit={onJoin} /></ModuleSettingsDrawer>
+      )}
+      {sheet === 'create' && (
+        <ModuleSettingsDrawer title="Neues Event" onClose={() => setSheet(null)}><CreateEventForm onSubmit={onCreate} /></ModuleSettingsDrawer>
+      )}
+    </>
+  );
+}
+
+function EventList({ me, memberships, invites, onPick, onAcceptInvite, onDeclineInvite, onSheet }) {
+  const today = localISODay(new Date());
+  const events = memberships.map(m => m.expand?.event).filter(Boolean);
+  const day = (ev) => String(ev.date || '').slice(0, 10);
+  const end = (ev) => String(ev.endDate || ev.date || '').slice(0, 10);
+  const groups = [
+    ['Läuft', events.filter(ev => ev.active)],
+    ['Kommt noch', events.filter(ev => !ev.active && (!end(ev) || end(ev) >= today)).sort((a, b) => day(a).localeCompare(day(b)))],
+    ['Vorbei', events.filter(ev => !ev.active && end(ev) && end(ev) < today).sort((a, b) => day(b).localeCompare(day(a)))],
+  ].filter(g => g[1].length);
+  return (
+    <div className="ab-page">
+      <PageHeader title={`${greeting()}, ${(me.displayName || '').split(' ')[0] || 'du'}`} />
+      <PushHint />
+      {invites.length > 0 && (
+        <section className="ab-section">
+          <h2 className="ab-section-title">Einladungen</h2>
+          <div className="ab-cards">
+            {invites.map(inv => {
+              const ev = inv.expand?.event; const by = inv.expand?.invitedBy;
+              return (
+                <div key={inv.id} className="lb-invite">
+                  <span className="lb-invite-name">{ev?.name || 'Event'}</span>
+                  <span className="ab-card-sub">{by?.displayName || 'Der Host'} lädt dich ein{ev && formatEventDates(ev) ? ` · ${formatEventDates(ev)}` : ''}</span>
+                  <span className="ib-actions">
+                    <button className="ab-pill-btn solid" onClick={() => onAcceptInvite(inv)}>Zusagen</button>
+                    <button className="ab-pill-btn quiet" onClick={() => onDeclineInvite(inv.id)}>Absagen</button>
+                  </span>
                 </div>
-              </div>
-            )}
-            {view === 'join' && <JoinForm onSubmit={onJoin} />}
-            {view === 'create' && canCreate && <CreateEventForm onSubmit={onCreate} />}
-            {view === 'admin' && siteAdmin && (
-              <AdminAllEvents events={allEvents} onPick={onPick} onDelete={onDeleteEvent} onToggleActive={onToggleActiveAdmin} />
-            )}
-            {view === 'users' && siteAdmin && (
-              <AdminAllUsers me={me} users={allUsers} onSetRole={onSetUserRole} onDelete={onDeleteUser} onSetApproved={onSetUserApproved} onSetVerified={onSetUserVerified} />
-            )}
-          </>
-        )}
-        {onProfile && <ProfileView me={me} onSave={onSaveProfile} onLogout={onLogout} />}
+              );
+            })}
+          </div>
+        </section>
+      )}
+      {groups.map(([title, list]) => (
+        <section key={title} className="ab-section">
+          <h2 className="ab-section-title">{title}</h2>
+          <div className="ab-cards">
+            {list.map(ev => (
+              <button key={ev.id} className={`lb-event ${ev.active ? 'live' : ''}`} onClick={() => onPick(ev.id)}>
+                <span className="ab-card-main">
+                  <span className="lb-event-name">{ev.name}</span>
+                  <span className="ab-card-sub">{formatEventDates(ev)}</span>
+                </span>
+                {ev.active && <span className="lb-live">Live</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      {events.length === 0 && invites.length === 0 && (
+        <div className="ab-empty">
+          <div className="ab-empty-emoji">🪩</div>
+          <h3>Noch kein Event</h3>
+          <p>{isHost(me) ? 'Tritt mit einem Code bei oder leg selbst eins an.' : 'Lass dir vom Host den Code geben oder dich einladen.'}</p>
+        </div>
+      )}
+      <div className="lb-actions">
+        <button className="ab-pill-btn" onClick={() => onSheet('join')}><KeyRound size={16} /> Code eingeben</button>
+        {isHost(me) && <button className="ab-pill-btn solid" onClick={() => onSheet('create')}><Plus size={17} /> Neues Event</button>}
       </div>
     </div>
   );
 }
 
+const ROLES = [['member', 'Gast'], ['host', 'Host'], ['admin', 'Admin']];
+
 function AdminAllUsers({ me, users, onSetRole, onDelete, onSetApproved, onSetVerified }) {
-  if (users.length === 0) return <p className="ww-muted">Lade…</p>;
-  const others = users.filter(u => u.id !== me.id);
+  if (users.length === 0) return <p className="ab-hint">Lädt …</p>;
+  const others = users.filter(u => u.id !== me.id).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
   const pending = others.filter(u => !u.approved && u.role !== 'admin');
-  const renderRow = (u) => (
-    <div key={u.id} className="ww-user-mgmt-row">
-      <span className="ww-user-mgmt-emoji">{u.emoji || '🍺'}</span>
-      <span className="ww-user-mgmt-name">
-        {u.displayName || u.email}
-        {u.role === 'admin' && <span className="ww-admin-badge"><ShieldCheck size={9} /> ADMIN</span>}
-        {u.role === 'host' && <span className="ww-host-badge"><Shield size={9} /> HOST</span>}
-        {!u.approved && u.role !== 'admin' && <span className="ww-pending-badge">WARTET</span>}
-        {!u.verified && <span className="ww-pending-badge" style={{ background: 'var(--muted-2)', color: '#fff' }}>UNVERIFIZIERT</span>}
-      </span>
-      {!u.approved && u.role !== 'admin' ? (
-        <button className="ww-mini-btn green" onClick={() => onSetApproved(u.id, true)} title="Freischalten">
-          <Check size={13} /> OK
-        </button>
-      ) : (
-        <div className="ww-role-pick" role="radiogroup" aria-label="Rolle">
-          {['member', 'host', 'admin'].map(r => (
-            <button
-              key={r}
-              className={`ww-role-btn ${(u.role || 'member') === r ? 'active' : ''}`}
-              onClick={() => (u.role || 'member') !== r && onSetRole(u.id, r)}
-              aria-pressed={(u.role || 'member') === r}
-              title={r.toUpperCase()}
-            >{r[0].toUpperCase()}</button>
-          ))}
+  const row = (u) => {
+    const waits = !u.approved && u.role !== 'admin';
+    return (
+      <div key={u.id} className="ad-user">
+        <div className="ad-user-top">
+          <span className="cv-avatar">{u.emoji || '🙂'}</span>
+          <span className="fr-main">
+            <span className="fr-name">{u.displayName || u.email}</span>
+            {!u.verified && <span className="fr-sub">E-Mail nicht bestätigt</span>}
+          </span>
+          {waits && <button className="ab-pill-btn solid" onClick={() => onSetApproved(u.id, true)}><Check size={15} /> Freischalten</button>}
+          <button className="ab-iconbtn dim" onClick={() => onDelete(u.id)} aria-label={`${u.displayName || u.email} löschen`}><Trash2 size={18} /></button>
         </div>
-      )}
-      {!u.verified && onSetVerified && (
-        <button className="ww-mini-btn" onClick={() => onSetVerified(u.id, true)} title="E-Mail manuell verifizieren">
-          <Mail size={12} /> ✓
-        </button>
-      )}
-      <button className="ww-mini-btn red" onClick={() => onDelete(u.id)} title="User löschen"><X size={12} /></button>
-    </div>
-  );
+        {!waits && (
+          <div className="ab-seg small" role="radiogroup" aria-label="Rolle">
+            {ROLES.map(([r, l]) => (
+              <button key={r} role="radio" aria-checked={(u.role || 'member') === r} className={(u.role || 'member') === r ? 'on' : ''}
+                onClick={() => (u.role || 'member') !== r && onSetRole(u.id, r)}>{l}</button>
+            ))}
+          </div>
+        )}
+        {!u.verified && onSetVerified && <button className="ww-text-btn" onClick={() => onSetVerified(u.id, true)}>E-Mail von Hand bestätigen</button>}
+      </div>
+    );
+  };
   return (
     <div>
-      {pending.length > 0 && (
-        <div className="ww-pending-block">
-          <p className="ww-label" style={{ marginTop: 0 }}>⏳ WARTEN AUF FREIGABE ({pending.length})</p>
-          <div className="ww-user-mgmt">{pending.map(renderRow)}</div>
-        </div>
-      )}
-      <p className="ww-muted" style={{ fontSize: 12 }}>
-        Alle registrierten User. Tap auf <b>M</b> / <b>H</b> / <b>A</b> setzt die Rolle:
-        Member kann nur joinen, Host darf Events erstellen, Admin alles.
-      </p>
-      <div className="ww-user-mgmt">
-        {others.filter(u => u.approved || u.role === 'admin').map(renderRow)}
-      </div>
+      {pending.length > 0 && (<><h2 className="ab-section-title">Wartet auf Freischaltung</h2><div className="ab-group">{pending.map(row)}</div></>)}
+      <h2 className="ab-section-title">Alle ({others.length - pending.length})</h2>
+      <p className="ab-hint"><Crown size={13} /> Gäste machen bei Events mit, Hosts legen auch welche an, Admins dürfen alles.</p>
+      <div className="ab-group">{others.filter(u => !pending.includes(u)).map(row)}</div>
     </div>
   );
 }
 
 function AdminAllEvents({ events, onPick, onDelete, onToggleActive }) {
-  if (!events.length) return <p className="ww-muted">Keine Events erstellt.</p>;
+  if (!events.length) return <p className="ab-hint">Noch keine Events.</p>;
   return (
-    <div className="ww-user-grid">
+    <div className="ab-cards">
       {events.map(ev => (
-        <div key={ev.id} className="ww-admin-event-card">
-          <button className="ww-admin-event-main" onClick={() => onPick(ev.id)}>
-            <div className="ww-user-emoji">{ev.active ? '🟢' : '⏸'}</div>
-            <div>
-              <div className="ww-user-name">{ev.name}</div>
-              <div className="ww-muted" style={{ fontSize: 11 }}>{formatEventDates(ev)} · CODE {ev.code}</div>
-            </div>
+        <div key={ev.id} className="ad-event">
+          <button className="ab-card-main" onClick={() => onPick(ev.id)}>
+            <span className="ab-card-title">{ev.name}</span>
+            <span className="ab-card-sub">{[ev.active ? 'Live' : 'Pausiert', formatEventDates(ev), `Code ${ev.code}`].filter(Boolean).join(' · ')}</span>
           </button>
-          <div className="ww-admin-event-actions">
-            <button className="ww-mini-btn" onClick={() => onToggleActive(ev.id, !ev.active)}>
-              {ev.active ? <><Pause size={11} /> Pause</> : <><Play size={11} /> Start</>}
-            </button>
-            <button className="ww-mini-btn red" onClick={() => onDelete(ev.id)}><X size={11} /></button>
-          </div>
+          <button className="ab-iconbtn" onClick={() => onToggleActive(ev.id, !ev.active)} aria-label={ev.active ? 'Pausieren' : 'Starten'}>{ev.active ? <Pause size={19} /> : <Play size={19} />}</button>
+          <button className="ab-iconbtn dim" onClick={() => onDelete(ev.id)} aria-label={`${ev.name} löschen`}><Trash2 size={18} /></button>
         </div>
       ))}
     </div>

@@ -1,19 +1,16 @@
 import { useState } from 'react';
-import { Check, LogOut, Bell, BellOff } from 'lucide-react';
-import { ensurePushSubscription } from '../api.js';
+import { Check, LogOut } from 'lucide-react';
 import { EMOJI_AVATARS, EmojiAvatarPicker } from '../ui.jsx';
-
-// ============================================================
-// Profile
-// ============================================================
+import { PushHint } from './PushHint.jsx';
 
 const NOTIF_CATEGORIES = [
   { k: 'message',   icon: '💬', title: 'Direktnachrichten' },
   { k: 'group',     icon: '👥', title: 'Gruppenchat' },
-  { k: 'challenge', icon: '🎯', title: 'Challenges', sub: 'Neue Challenges, Abstimmungen, Ergebnisse' },
-  { k: 'game',      icon: '🎤', title: 'Spiele', sub: 'Jeopardy-Runden' },
+  { k: 'friend',    icon: '🤝', title: 'Freundschaftsanfragen' },
+  { k: 'challenge', icon: '🎯', title: 'Challenges', sub: 'Neue Aufgaben, Abstimmungen, Ergebnisse' },
+  { k: 'game',      icon: '🎲', title: 'Spiele', sub: 'Wenn eine Runde startet oder du dran bist' },
   { k: 'money',     icon: '💸', title: 'Kassensturz', sub: 'Neue Ausgaben mit deinem Anteil' },
-  { k: 'event',     icon: '📢', title: 'Event & Ansagen', sub: 'Event startet, Host-Ansagen, Einladungen' },
+  { k: 'event',     icon: '📢', title: 'Event', sub: 'Einladungen, Ansagen und wenn es losgeht' },
 ];
 
 export function ProfileView({ me, onSave, onSavePrefs, onLogout }) {
@@ -21,55 +18,29 @@ export function ProfileView({ me, onSave, onSavePrefs, onLogout }) {
   const togglePref = (k) => {
     const next = { ...prefs, [k]: prefs[k] === false };
     setPrefs(next);
-    onSavePrefs?.(next);
+    onSavePrefs(next);
   };
   const [displayName, setDisplayName] = useState(me.displayName || '');
   const [emoji, setEmoji] = useState(me.emoji || EMOJI_AVATARS[0]);
-  const [notifPerm, setNotifPerm] = useState(() =>
-    'Notification' in window ? Notification.permission : 'unsupported'
-  );
-  const dirty = displayName !== (me.displayName || '') || emoji !== (me.emoji || '');
+  const blocked = 'Notification' in window && Notification.permission === 'denied';
+  const dirty = displayName.trim() !== (me.displayName || '') || emoji !== (me.emoji || '');
+  const valid = displayName.trim().length >= 2;
   return (
-    <div className="ww-form-wrap">
-      <h2 className="ww-display ww-title-big">Mein Profil</h2>
-      <label className="ww-label">NAME</label>
-      <input className="ww-input" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={20} />
-      <label className="ww-label">AVATAR</label>
+    <div className="pf">
+      <h2 className="ab-section-title">Name</h2>
+      <input className="ww-input" aria-label="Name" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={20} autoComplete="nickname" />
+      <h2 className="ab-section-title">Avatar</h2>
       <EmojiAvatarPicker value={emoji} onPick={setEmoji} />
-      <button className={`ww-big-cta ${dirty ? '' : 'disabled'}`} disabled={!dirty} style={{ marginTop: 16 }}
-        onClick={() => onSave({ displayName: displayName.trim(), emoji })}>
-        <Check size={20} /><span>Speichern</span>
-      </button>
-
-      {notifPerm !== 'unsupported' && (
-        <>
-          <label className="ww-label" style={{ marginTop: 24 }}><Bell size={12} /> PUSH-BENACHRICHTIGUNGEN</label>
-          {notifPerm === 'granted' ? (
-            <div className="ww-notif-banner-ok" style={{ marginTop: 6 }}>
-              <Bell size={13} /><span>Auf diesem Gerät erlaubt.</span>
-            </div>
-          ) : notifPerm === 'denied' ? (
-            <p className="ww-muted" style={{ fontSize: 12 }}>
-              <BellOff size={12} style={{ verticalAlign: 'middle' }} /> Blockiert — in den Browser-/System-Einstellungen erlauben.
-            </p>
-          ) : (
-            <button
-              className="ww-big-cta"
-              style={{ marginTop: 8 }}
-              onClick={async () => {
-                const r = await Notification.requestPermission();
-                setNotifPerm(r);
-                if (r === 'granted') ensurePushSubscription();
-              }}
-            >
-              <Bell size={18} /><span>Benachrichtigungen erlauben</span>
-            </button>
-          )}
-        </>
+      {dirty && (
+        <button className={`ww-big-cta ${valid ? '' : 'disabled'}`} disabled={!valid} onClick={() => onSave({ displayName: displayName.trim(), emoji })}>
+          <Check size={20} /><span>Speichern</span>
+        </button>
       )}
 
-      <label className="ww-label" style={{ marginTop: 24 }}>PUSH PRO THEMA</label>
-      <div className="ab-group" style={{ marginTop: 6, marginBottom: 8 }}>
+      <h2 className="ab-section-title">Mitteilungen aufs Handy</h2>
+      <PushHint dismissable={false} />
+      {blocked && <p className="ab-hint">Mitteilungen sind für Boiz blockiert. Du kannst sie in den Einstellungen deines Handys wieder erlauben.</p>}
+      <div className="ab-group">
         {NOTIF_CATEGORIES.map(c => {
           const on = prefs[c.k] !== false;
           return (
@@ -84,11 +55,11 @@ export function ProfileView({ me, onSave, onSavePrefs, onLogout }) {
           );
         })}
       </div>
-      <p className="ww-muted" style={{ fontSize: 13, margin: '0 4px 8px' }}>
-        Ausgeschaltet kommt keine Push mehr — in der Glocke bzw. im Chat landet es trotzdem.
-      </p>
+      <p className="ab-hint">Was du ausschaltest, findest du trotzdem in der Glocke oder im Chat.</p>
 
-      <button className="ww-text-btn" onClick={onLogout}><LogOut size={14} /> Ausloggen</button>
+      <div className="ab-group">
+        <button className="ab-row danger" onClick={onLogout}><span className="ab-row-icon"><LogOut size={18} /></span><span className="ab-row-main"><span className="ab-row-title">Abmelden</span></span></button>
+      </div>
     </div>
   );
 }

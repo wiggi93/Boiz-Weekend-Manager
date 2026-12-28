@@ -4,7 +4,7 @@ import { challengePhotoUrl, challengeEntryPhotoUrl } from '../api.js';
 import { randomChallenge } from '../challengeBank.js';
 import { fmtRelTime } from '../lib/format.js';
 import { CouplesContext, CouplesEditor } from '../teams.jsx';
-import { appConfirm, ModuleSettingsDrawer } from '../ui.jsx';
+import { appConfirm, ModuleSettingsDrawer, PhotoViewer } from '../ui.jsx';
 
 // ============================================================
 // Challenges — peer dares, decided by the group
@@ -22,6 +22,16 @@ const chMedian = (arr) => {
   const s = [...arr].sort((a, b) => a - b); const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 };
+
+function ProofPhoto({ url, thumb }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="ch-photo" onClick={() => setOpen(true)}><img src={thumb} alt="Fotobeweis" loading="lazy" /></button>
+      {open && <PhotoViewer src={url} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 export function ChallengesView({ me, admin, members, challenges, votes = [], entries = [], onCreate, onResolve, onDelete, onVote, onPhoto, onEntryResolve, onEntryPhoto, onSetCouple, jump, onJumpDone }) {
   const usersById = useMemo(() => {
@@ -88,10 +98,6 @@ export function ChallengesView({ me, admin, members, challenges, votes = [], ent
       </label>
     </div>
   );
-  const Photo = ({ url, thumb }) => (
-    <a className="ch-photo" href={url} target="_blank" rel="noopener noreferrer"><img src={thumb} alt="Fotobeweis" loading="lazy" /></a>
-  );
-
   const steps = (c) => {
     const order = ['voting', 'open', 'judging'];
     const idx = order.indexOf(c.status);
@@ -204,7 +210,7 @@ export function ChallengesView({ me, admin, members, challenges, votes = [], ent
             {c.isPhoto && <span>📸 Fotobeweis</span>}
           </div>
         )}
-        {c.photo && visible && <Photo url={challengePhotoUrl(c)} thumb={challengePhotoUrl(c, '0x480')} />}
+        {c.photo && visible && <ProofPhoto url={challengePhotoUrl(c)} thumb={challengePhotoUrl(c, '0x480')} />}
         {!c.secret && !isResolved(c) && steps(c)}
         {body}
         {canManage(c) && (
@@ -244,7 +250,7 @@ export function ChallengesView({ me, admin, members, challenges, votes = [], ent
                   <span className="ch-entry-name">{en.partner ? (mineE ? `Du & ${nm(en.user === me.id ? en.partner : en.user)}` : `${nm(en.user)} & ${nm(en.partner)}`) : nm(en.user)}</span>
                   <span className={`ch-entry-st ${st}`}>{st === 'done' ? '✓' : st === 'failed' ? '✗' : st === 'claimed' ? '🙋 gemeldet' : '⏳'}</span>
                 </div>
-                {en.photo && <Photo url={challengeEntryPhotoUrl(en)} thumb={challengeEntryPhotoUrl(en, '0x320')} />}
+                {en.photo && <ProofPhoto url={challengeEntryPhotoUrl(en)} thumb={challengeEntryPhotoUrl(en, '0x320')} />}
                 {mineE && st === 'pending' && (c.isPhoto && !en.photo ? (
                   <>
                     <PhotoButtons onFile={(f) => onEntryPhoto(en.id, f)} label="Foto machen" />

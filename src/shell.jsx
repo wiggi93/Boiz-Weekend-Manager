@@ -1,5 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Check, KeyRound, Plus, Pause, ChevronDown, ChevronLeft, Bell, LayoutGrid } from 'lucide-react';
+import { Check, KeyRound, Plus, ChevronDown, ChevronLeft, Bell, LayoutGrid } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { GAME_MODULES } from './modules.js';
 import { isHost } from './api.js';
@@ -125,7 +125,7 @@ export function CreateEventForm({ onSubmit }) {
 
 // Top bar. On a tab's root it shows the event (tap → event switcher); on a
 // pushed page it turns into an iOS nav bar: back button + page title.
-export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, switcherOpen, switcherDot, back, title, onBack }) {
+export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, switcherOpen, switcherDot, back, title, onBack, admin, onOpenSettings }) {
   return (
     <header className={`ab-top ${back ? 'nav' : ''}`}>
       {back ? (
@@ -144,9 +144,9 @@ export function TopBar({ event, notifUnread = 0, onOpenNotifs, onOpenSwitcher, s
       )}
       {back && <span key={`t-${title}`} className="ab-top-title">{title}</span>}
       <div className="ab-top-right">
-        {event.active === false && <span className="ab-chip pause"><Pause size={10} /> Pausiert</span>}
+        {event.active === false && admin && !back && <button className="ab-chip pause" onClick={onOpenSettings}>Starten</button>}
         <button className="ab-iconbtn" onClick={onOpenNotifs}
-          aria-label={notifUnread ? `${notifUnread} neue Benachrichtigungen` : 'Benachrichtigungen'}>
+          aria-label={notifUnread ? `${notifUnread} neue Mitteilungen` : 'Mitteilungen'}>
           <Bell size={21} />
           {notifUnread > 0 && <span className="ab-badge">{notifUnread > 9 ? '9+' : notifUnread}</span>}
         </button>
@@ -314,8 +314,8 @@ export function TabBar({ view, onSelect, tabs }) {
 
 export const MORE_TITLES = {
   crew: 'Crew', schedule: 'Programm', kitty: 'Kassensturz', polls: 'Umfragen',
-  team_split: 'Teams auslosen', chessclock: 'Schachuhr', invite: 'Leute einladen',
-  profile: 'Profil', settings: 'Event-Einstellungen',
+  team_split: 'Teams auslosen', chessclock: 'Schachuhr', invite: 'Einladen',
+  friends: 'Freunde', profile: 'Profil', settings: 'Event-Einstellungen',
 };
 
 export const MORE_PAGES = Object.keys(MORE_TITLES);

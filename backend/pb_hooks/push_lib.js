@@ -141,7 +141,7 @@ function logNotif(app, n) {
 // push to those who haven't switched the category off in their profile.
 //   n = { users:[uid], event, category, title, body, url, tag, actor,
 //         inbox: false → push only (chat messages live in the chat, not the bell) }
-// Categories: challenge | message (DMs) | group (group chat) | game | money | event
+// Categories: challenge | message (DMs) | group (group chat) | friend | game | money | event
 // Returns the sendPushToUsers result.
 function pushAllowed(app, uid, category) {
   try {

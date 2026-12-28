@@ -1,8 +1,8 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 // Event invitations. On create → ping the invitee (push + email) with a link to
-// accept/decline. Plus a contacts endpoint so a host only sees people they've
-// actually shared an event with (not the whole user base).
+// accept/decline. Plus a contacts endpoint so a host only sees friends and
+// people they've shared an event with (not the whole user base).
 
 // --- New invite → push + email the invitee ---
 onRecordAfterCreateSuccess((e) => {
@@ -54,7 +54,26 @@ onRecordAfterCreateSuccess((e) => {
   e.next();
 }, "invites");
 
-// --- Contacts: users the host has shared any event with (minus current members
+// --- Answer → tell whoever invited ---
+onRecordAfterUpdateSuccess((e) => {
+  try {
+    const rec = e.record;
+    const status = rec.getString("status");
+    if (status !== rec.original().getString("status") && (status === "accepted" || status === "declined")) {
+      const nameOf = (col, id, field) => { try { return e.app.findRecordById(col, id).getString(field); } catch (_) { return ""; } };
+      const who = nameOf("users", rec.getString("invitedUser"), "displayName") || "Jemand";
+      const evName = nameOf("events", rec.getString("event"), "name");
+      require(`${__hooks}/push_lib.js`).notify(e.app, {
+        users: [rec.getString("invitedBy")], event: rec.getString("event"), category: "event", actor: rec.getString("invitedUser"),
+        title: status === "accepted" ? `🎉 ${who} ist dabei` : `${who} hat abgesagt`,
+        body: evName, url: `/?event=${rec.getString("event")}&goto=crew`, tag: `invite-${rec.id}`,
+      });
+    }
+  } catch (err) { console.log("[invite] answer:", err); }
+  e.next();
+}, "invites");
+
+// --- Contacts: friends and people the host has shared any event with (minus current members
 //     and already-pending invites). POST { eventId }. Host only. ---
 routerAdd("POST", "/api/invite/contacts", (e) => {
   if (!e.auth) return e.unauthorizedError("auth required", null);
@@ -65,25 +84,15 @@ routerAdd("POST", "/api/invite/contacts", (e) => {
   if (gate.err) return gate.err;
 
   try {
-    const hostId = e.auth.id;
-    const myEvents = {};
-    for (const m of e.app.findRecordsByFilter("event_members", `user = "${hostId}"`, "", 1000, 0)) myEvents[m.get("event")] = true;
-
-    const contacts = {};
-    for (const eid of Object.keys(myEvents)) {
-      for (const m of e.app.findRecordsByFilter("event_members", `event = "${eid}"`, "", 1000, 0)) contacts[m.get("user")] = true;
-    }
-    delete contacts[hostId];
-    for (const m of e.app.findRecordsByFilter("event_members", `event = "${data.eventId}"`, "", 1000, 0)) delete contacts[m.get("user")];
-    for (const inv of e.app.findRecordsByFilter("invites", `event = "${data.eventId}" && status = "pending"`, "", 1000, 0)) delete contacts[inv.get("invitedUser")];
-
-    const out = [];
-    for (const uid of Object.keys(contacts)) {
-      try {
-        const u = e.app.findRecordById("users", uid);
-        out.push({ id: u.id, displayName: u.get("displayName"), emoji: u.get("emoji") });
-      } catch (_) {}
-    }
+    // Friends first, then everybody from shared events.
+    const p = require(`${__hooks}/friends_lib.js`).people(e.app, e.auth.id);
+    const skip = {};
+    for (const m of e.app.findRecordsByFilter("event_members", "event = {:e}", "", 1000, 0, { e: data.eventId })) skip[m.get("user")] = true;
+    for (const inv of e.app.findRecordsByFilter("invites", 'event = {:e} && status = "pending"', "", 1000, 0, { e: data.eventId })) skip[inv.get("invitedUser")] = true;
+    const out = Object.keys(p.users)
+      .filter((id) => !skip[id] && (p.known[id] || p.friends.indexOf(id) !== -1))
+      .map((id) => ({ id, displayName: p.users[id].displayName, emoji: p.users[id].emoji, friend: p.friends.indexOf(id) !== -1, last: (p.known[id] || {}).last || "" }))
+      .sort((a, b) => (b.friend - a.friend) || a.displayName.localeCompare(b.displayName));
     return e.json(200, { contacts: out });
   } catch (err) { console.log("[invite] contacts:", err); return e.internalServerError("contacts failed", null); }
 });
