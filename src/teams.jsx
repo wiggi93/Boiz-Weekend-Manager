@@ -143,7 +143,7 @@ export function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart
     const split = event?.tools?.team_split?.teams;
     if (Array.isArray(split) && split.length && split.length <= maxTeams) {
       const t = keep(split.map((ids, i) => ({ id: `t${i + 1}`, name: label(i), members: ids })));
-      if (t.length) return t;
+      if (t.length && t.every(x => x.members.length >= 2)) return t;
     }
     return deal(memberIds, memberIds.length >= 4 ? 2 : 1);
   };

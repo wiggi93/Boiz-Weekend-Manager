@@ -26,7 +26,7 @@ const gameMembers = (game) => {
   return out;
 };
 
-// fn(games, row) → { error } | anything. Throwing aborts the transaction.
+// fn(games, row) → { error } | { skip } (nothing to save) | anything. Throwing aborts the transaction.
 function mutate(app, eventId, fn) {
   let out = null;
   app.runInTransaction((tx) => {
@@ -40,7 +40,7 @@ function mutate(app, eventId, fn) {
     }
     const games = parseJson(row, "games", []);
     out = fn(games, row, tx) || {};
-    if (out.error) return;
+    if (out.error || out.skip) return;
     row.set("games", games);
     tx.save(row);
   });
@@ -53,7 +53,50 @@ function memberIds(app, eventId) {
   } catch (_) { return []; }
 }
 
-// Host actions. Returns { error } or { ok, push? }.
+// ---- Categories and who may do what ----
+// A Partie runs in one of two ways:
+//   without a host (`host` null): the server draws every category, nobody
+//     types or rolls one; all players move the game on.
+//   with a host (`host` = user id, not in a team): the host picks or types
+//     the categories.
+// `total` = number of rounds (null = open end, only with a host). Partien from
+// before this have no `total` key: open end, and an event host may still send
+// a category.
+const catNorm = (c) => String(c || "").trim().toLowerCase();
+
+// A category not played at this event yet (once all are used up: not one of
+// the most recent ones).
+function drawCategory(games, not) {
+  const all = require(`${__hooks}/gg_cats.js`).GG_CATS;
+  const used = [];
+  for (const g of games) for (const r of ((g && g.rounds) || [])) used.push(catNorm(r.category));
+  if (not) used.push(catNorm(not));
+  let pool = all.filter(c => used.indexOf(catNorm(c)) === -1);
+  if (!pool.length) { const recent = used.slice(-Math.floor(all.length / 2)); pool = all.filter(c => recent.indexOf(catNorm(c)) === -1); }
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+const everybodyIn = (game, r) => gameMembers(game).every(u => ((r && r.submitted) || []).indexOf(u) !== -1);
+const roundsDone = (game, r) => !!(game.total && game.rounds.length >= game.total && r && r.revealedAt);
+
+// "" or why this person can't do that in the running Partie.
+function denied(game, r, actor, eventHost, what) {
+  if (game.host) {
+    if (actor === game.host) return "";
+    if (what === "newRound" || what === "rollCategory") return "Die Kategorien kommen vom Host dieser Partie.";
+    return eventHost ? "" : "Das macht der Host dieser Partie.";
+  }
+  if (what === "rollCategory") return "Die Kategorien kommen in dieser Partie von allein.";
+  if (eventHost) return "";
+  if (gameMembers(game).indexOf(actor) === -1) return "Du spielst in dieser Partie nicht mit.";
+  if (what === "newRound") return "";
+  if (what === "reveal") return everybodyIn(game, r) ? "" : "Es haben noch nicht alle abgegeben.";
+  if (what === "finishGame") return roundsDone(game, r) ? "" : "Vorzeitig beenden kann nur ein Event-Host.";
+  return "Das kann nur ein Event-Host.";
+}
+
+// a.eventHost = the caller is a host of the event (checked by the route).
+// Returns { error } or { ok, … }.
 function action(app, eventId, actor, a) {
   const members = memberIds(app, eventId);
   const now = new Date().toISOString();
@@ -62,6 +105,13 @@ function action(app, eventId, actor, a) {
   const res = mutate(app, eventId, (games, row, tx) => {
     const game = runningGame(games);
     const r = lastRound(game);
+    const openRound = (g, category) => {
+      const round = { id: String(Date.now()) + $security.randomString(4), category, startedAt: now, by: actor, submitted: [], answers: null, merges: {} };
+      g.rounds.push(round);
+      push = { users: gameMembers(g), category, url: `/?event=${eventId}&goto=gleich_gedacht`, tag: `gg-${round.id}` };
+    };
+
+    if (["startGame", "setPoints", "deleteGame"].indexOf(a.action) !== -1 && !a.eventHost) return { error: "Das kann nur ein Event-Host." };
 
     if (a.action === "startGame") {
       if (game) return { error: "Es läuft schon eine Partie." };
@@ -72,7 +122,14 @@ function action(app, eventId, actor, a) {
       })).filter(t => t.members.length > 0);
       if (!teams.length) return { error: "Mindestens ein Team mit Spielern." };
       if (teams.some(t => t.members.length < 2)) return { error: "Jedes Team braucht mindestens 2 Spieler." };
-      games.push({ id: String(Date.now()), startedAt: now, finishedAt: null, by: actor, teams, rounds: [] });
+      const host = String(a.host || "") || null;
+      if (host && members.indexOf(host) === -1) return { error: "Der Host ist nicht in diesem Event." };
+      if (host && teams.some(t => t.members.indexOf(host) !== -1)) return { error: "Der Host kennt die Kategorien und kann nicht mitspielen." };
+      const n = Math.round(Number(a.total) || 0);
+      const total = n > 0 ? Math.min(50, n) : host ? null : 10;
+      const g = { id: String(Date.now()), startedAt: now, finishedAt: null, by: actor, host, total, teams, rounds: [] };
+      if (!host) openRound(g, drawCategory(games));
+      games.push(g);
       return { ok: true };
     }
 
@@ -89,19 +146,30 @@ function action(app, eventId, actor, a) {
       return { ok: true };
     }
 
+    // Several people can move the game on: whoever taps second changes nothing.
+    if (a.gameId && (!game || game.id !== a.gameId)) return { ok: true, skip: true };
     if (!game) return { error: "Es läuft keine Partie." };
+    const why = denied(game, r, actor, a.eventHost, a.action);
 
     if (a.action === "newRound") {
-      const category = String(a.category || "").trim().slice(0, 60);
-      if (!category) return { error: "Kategorie fehlt." };
+      if (a.after && (!r || r.id !== a.after)) return { ok: true, skip: true };
+      if (why) return { error: why };
       if (roundOpen(r)) return { error: "Die aktuelle Runde ist noch nicht aufgelöst." };
-      const round = { id: String(Date.now()) + $security.randomString(4), category, startedAt: now, by: actor, submitted: [], answers: null, merges: {} };
-      game.rounds.push(round);
-      push = { users: gameMembers(game), category, url: `/?event=${eventId}&goto=gleich_gedacht`, tag: `gg-${round.id}` };
+      if (roundsDone(game, r)) return { error: "Alle Runden sind gespielt." };
+      const typed = String(a.category || "").trim().slice(0, 60);
+      const free = game.host || (game.total === undefined && a.eventHost);
+      openRound(game, (free && typed) || drawCategory(games));
       return { ok: true };
     }
 
+    if (a.action === "rollCategory") {
+      if (why) return { error: why };
+      return { ok: true, skip: true, category: drawCategory(games, a.category) };
+    }
+
     if (a.action === "reveal") {
+      if (a.roundId && (!r || r.id !== a.roundId || !roundOpen(r))) return { ok: true, skip: true };
+      if (why) return { error: why };
       if (!roundOpen(r)) return { error: "Keine offene Runde." };
       const answers = {};
       try {
@@ -112,6 +180,8 @@ function action(app, eventId, actor, a) {
       r.revealedAt = now;
       return { ok: true };
     }
+
+    if (why) return { error: why };
 
     if (a.action === "cancelRound") {
       if (!roundOpen(r)) return { error: "Keine offene Runde." };
