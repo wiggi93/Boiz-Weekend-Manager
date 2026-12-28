@@ -82,12 +82,13 @@ onRecordUpdateRequest((e) => {
     } catch (_) {}
     if (privileged) { e.next(); return; }
 
-    // Otherwise: must be the entry's own user, and only the photo may differ.
+    // Otherwise: must be the entry's own user (or the other half of the
+    // couple), and only the photo may differ.
     const original = e.app.findRecordById("challenge_entries", rec.id);
-    if (original.get("user") !== auth.id) {
+    if (original.get("user") !== auth.id && original.get("partner") !== auth.id) {
       throw new ForbiddenError("Nur der Auftraggeber oder Host darf das ändern.");
     }
-    const guarded = ["user", "challenge", "event"];
+    const guarded = ["user", "partner", "challenge", "event"];
     for (const f of guarded) {
       if (String(rec.get(f)) !== String(original.get(f))) {
         throw new ForbiddenError("Du darfst hier nur deinen Fotobeweis hochladen.");
@@ -106,6 +107,46 @@ onRecordUpdateRequest((e) => {
     console.log("[challenge_entry] guard:", err);
   }
   e.next();
+}, "challenge_entries");
+
+// ---- Group challenges: tell the creator when somebody reports, and the
+// people of an entry how it was decided. --------------------------------------
+onRecordUpdateRequest((e) => {
+  let before = "pending";
+  try { before = e.app.findRecordById("challenge_entries", e.record.id).getString("status") || "pending"; } catch (_) {}
+  e.next();
+  try {
+    const rec = e.record;
+    const status = rec.getString("status") || "pending";
+    if (status === before) return;
+    const chal = e.app.findRecordById("challenges", rec.get("challenge"));
+    const lib = require(`${__hooks}/push_lib.js`);
+    const nameOf = (id) => { try { return e.app.findRecordById("users", id).get("displayName") || "Jemand"; } catch (_) { return "Jemand"; } };
+    const actor = e.auth ? e.auth.id : null;
+    const people = [rec.get("user"), rec.get("partner")].filter(Boolean);
+    const eventId = rec.get("event");
+    const text = chal.get("text") || "";
+    const base = { event: eventId, category: "challenge", actor, url: `/?event=${eventId}&goto=challenges&challenge=${chal.id}` };
+    if (status === "claimed") {
+      const from = chal.get("fromUser");
+      if (people.indexOf(from) === -1) {
+        lib.notify(e.app, Object.assign({}, base, {
+          users: [from], title: `${rec.get("photo") ? "📸" : "🙋"} ${people.map(nameOf).join(" & ")}: geschafft!`,
+          body: `„${text}" — zählt das?`, tag: `chalentry-${rec.id}`,
+        }));
+      }
+      lib.notify(e.app, Object.assign({}, base, {
+        users: people, title: `💞 ${nameOf(actor)} hat für euch gemeldet`, body: `„${text}"`, tag: `chalentry-${rec.id}`,
+      }));
+    } else if (status === "done" || status === "failed") {
+      const reward = Number(chal.get("reward")) || 0;
+      lib.notify(e.app, Object.assign({}, base, {
+        users: people,
+        title: status === "done" ? `🏆 +${reward} ${reward === 1 ? "Punkt" : "Punkte"}!` : "❌ Zählt nicht",
+        body: `„${text}"`, tag: `chalentry-${rec.id}`,
+      }));
+    }
+  } catch (err) { console.log("[challenge_entry] push:", err); }
 }, "challenge_entries");
 
 // ---- Push when the challenged player reports "geschafft" ------------------

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, Fragment } from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useId, useContext, createContext, Fragment } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import {
   Beer, Trophy, Users, Settings, Plus, Check, X,
@@ -32,7 +32,7 @@ import {
   listPolls, createPoll, updatePoll, deletePoll, listPollVotes, castVote,
   listChallenges, createChallenge, createGroupChallenge, updateChallenge, deleteChallenge,
   listChallengeVotes, castChallengeVote, uploadChallengePhoto, challengePhotoUrl,
-  listChallengeEntries, updateChallengeEntry, uploadChallengeEntryPhoto, challengeEntryPhotoUrl,
+  listChallengeEntries, updateChallengeEntry, uploadChallengeEntryPhoto, challengeEntryPhotoUrl, setCouple,
   listMessages, sendMessage, deleteMessage, listInbox, markInboxRead, deleteInboxItem, subscribeInbox, sendAnnouncement,
   ensurePushSubscription,
   subscribeEvent, subscribeMyMemberships, onRealtimeWedge,
@@ -178,6 +178,11 @@ const jeopardyRoundTeamScores = (round, teams) => {
   return ts;
 };
 
+// Place of one entry among { id: score } (0 = first). A tie shares the better
+// place, like in every other game.
+const placeIndexOf = (scores, id) => (id in scores
+  ? Object.values(scores).filter(v => v > scores[id]).length : -1);
+
 const computeJeopardyPoints = (userId, jeopardy) => {
   if (!jeopardy) return 0;
   const positionPts = Array.isArray(jeopardy.pointsPerPosition) ? jeopardy.pointsPerPosition : [];
@@ -188,12 +193,10 @@ const computeJeopardyPoints = (userId, jeopardy) => {
     if (teams.length > 0) {
       const myTeam = jeopardyTeamOf(teams, userId);
       if (!myTeam) continue;
-      const ranking = Object.entries(jeopardyRoundTeamScores(r, teams)).sort((a, b) => b[1] - a[1]);
-      const idx = ranking.findIndex(([tid]) => tid === myTeam);
+      const idx = placeIndexOf(jeopardyRoundTeamScores(r, teams), myTeam);
       if (idx >= 0 && idx < positionPts.length) total += positionPts[idx] || 0;
     } else {
-      const ranking = Object.entries(jeopardyRawScores(r)).sort((a, b) => b[1] - a[1]);
-      const idx = ranking.findIndex(([uid]) => uid === userId);
+      const idx = placeIndexOf(jeopardyRawScores(r), userId);
       if (idx >= 0 && idx < positionPts.length) total += positionPts[idx] || 0;
     }
   }
@@ -218,10 +221,10 @@ const computeChallengePoints = (userId, challenges, entries = []) => {
       if (c.toUser === userId) total -= Number(c.penalty) || 0;
     }
   }
-  // Group challenges: each participant is scored by their own entry's verdict.
+  // Group challenges: each participant (or couple) is scored by their entry's verdict.
   if (Array.isArray(entries)) {
     for (const en of entries) {
-      if (en.user !== userId) continue;
+      if (en.user !== userId && en.partner !== userId) continue; // a couple shares one entry
       const c = groupById[en.challenge];
       if (!c) continue;
       if (en.status === 'done') total += Number(c.reward) || 0;
@@ -849,7 +852,7 @@ export default function App() {
       jeopardy: last ? Math.max(ms(last.startedAt), ms(last.finishedAt)) : 0,
       challenges: Math.max(
         newest(challenges, 'updated', x => x.fromUser === meId),
-        newest(challengeEntries, 'updated', x => x.user === meId),
+        newest(challengeEntries, 'updated', x => x.user === meId || x.partner === meId),
       ),
       stichwort: (() => {
         const gs = Array.isArray(swGames?.games) ? swGames.games : [];
@@ -1076,12 +1079,12 @@ export default function App() {
     showToast(`Event "${ev.name}" erstellt — Code ${ev.code}`);
   };
 
-  const onSaveEvent = async (patch) => {
+  const onSaveEvent = async (patch, { quiet = false } = {}) => {
     const cur = eventRef.current;
     if (!cur) return;
     const nextEv = { ...cur, ...patch };
     eventRef.current = nextEv; setCurrentEvent(nextEv);
-    try { await updateEvent(cur.id, patch); showToast('Event aktualisiert ✓'); }
+    try { await updateEvent(cur.id, patch); if (!quiet) showToast('Gespeichert ✓'); }
     catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
   };
 
@@ -1206,8 +1209,13 @@ export default function App() {
   // Single/random: `toUsers` is a 1-entry array → one normal 1:1 challenge.
   // Group: `group` + `participants` → ONE combined challenge row + one entry per
   // participant (each with their own photo + verdict, one push per person).
-  const onChallengeCreate = async ({ toUsers, participants, group = false, text, reward, secret = false, isPhoto = false }) => {
+  const onChallengeCreate = async ({ toUsers, participants, couples, group = false, text, reward, secret = false, isPhoto = false }) => {
     try {
+      if (couples?.length) {
+        await createGroupChallenge({ eventId: currentEventId, couples, text, reward, isPhoto });
+        showToast(`💞 Challenge an ${couples.length} Pärchen gestellt`);
+        return;
+      }
       if (group) {
         const takers = (participants || []).filter(Boolean);
         if (takers.length === 0) return;
@@ -1256,12 +1264,24 @@ export default function App() {
     try { await updateChallengeEntry(id, patch); }
     catch (e) { showToast('Fehler 😬'); refreshCurrentEvent(); }
   };
+  // Uploading the proof reports the entry in the same step.
   const onEntryPhoto = async (entryId, file) => {
     try {
-      const rec = await uploadChallengeEntryPhoto(entryId, file);
-      setChallengeEntries(prev => prev.map(en => en.id === entryId ? { ...en, photo: rec.photo } : en));
-      showToast('Fotobeweis hochgeladen 📸');
+      const open = (challengeEntries.find(en => en.id === entryId)?.status || 'pending') === 'pending';
+      const rec = await uploadChallengeEntryPhoto(entryId, file, open);
+      setChallengeEntries(prev => prev.map(en => en.id === entryId ? { ...en, photo: rec.photo, status: rec.status } : en));
+      showToast(open ? 'Foto ist da, Challenge gemeldet 📸' : 'Foto ausgetauscht 📸');
     } catch (e) { showToast(`Upload fehlgeschlagen: ${e?.status || ''} ${e?.message || ''}`); }
+  };
+
+  // ---- Couples ----
+  const couples = useMemo(() => couplesOf(currentEvent, eventMembers), [currentEvent?.couples, eventMembers]);
+  const onSetCouple = async (user, partner) => {
+    try {
+      const list = await setCouple(currentEventId, user, partner);
+      if (eventRef.current) { const ev = { ...eventRef.current, couples: list }; eventRef.current = ev; setCurrentEvent(ev); }
+      return true;
+    } catch (e) { showToast(e?.message || 'Das hat nicht geklappt 😬'); return false; }
   };
 
   // ---- Host: manual point adjustment ----
@@ -1687,7 +1707,7 @@ export default function App() {
     <ChallengesView
       me={me} admin={admin} members={eventMembers} challenges={challenges} votes={challengeVotes} entries={challengeEntries}
       onCreate={onChallengeCreate} onResolve={onChallengeResolve} onDelete={onChallengeDelete} onVote={onChallengeVote} onPhoto={onChallengePhoto}
-      onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto}
+      onEntryResolve={onEntryResolve} onEntryPhoto={onEntryPhoto} onSetCouple={onSetCouple}
       jump={challengeJump} onJumpDone={() => setChallengeJump(null)}
     />
   ) : null;
@@ -1736,7 +1756,7 @@ export default function App() {
       <GleichGedachtView me={me} gg={ggGames} members={eventMembers} admin={admin} event={currentEvent} toast={showToast}
         onRefresh={() => getGgGames(currentEventId).then(r => { if (r) setGgGames(r); })} />
     );
-    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} />;
+    if (p === 'crew') return <CrewView members={eventMembers} statsMap={statsMap} event={currentEvent} competitions={competitions} matches={matches} jeopardy={jeopardy} gg={ggGames} sw={swGames} wz={wzGames} party={party} challenges={challenges} challengeEntries={challengeEntries} myId={me.id} onShowUserDetail={setDetailUserId} onSaveMyWishes={onSaveMyWishes} admin={admin} onSetCouple={onSetCouple} />;
     if (p === 'schedule') return <ScheduleView schedule={schedule} admin={admin} onPatch={onSchedulePatch} eventStart={currentEvent.date} eventEnd={currentEvent.endDate} />;
     if (p === 'kitty') return <KittyView me={me} kitty={kitty} members={eventMembers} admin={admin} onPatch={onKittyPatch} />;
     if (p === 'polls') return <PollsView me={me} admin={admin} members={eventMembers} polls={polls} pollVotes={pollVotes} onCreate={onPollCreate} onUpdate={onPollUpdate} onDelete={onPollDelete} onVote={onVote} />;
@@ -1837,6 +1857,7 @@ export default function App() {
   const prevPage = pages.length > 1 ? pages[pages.length - 2] : null;
 
   return (
+    <CouplesContext.Provider value={couples}>
     <div className="ww-app">
       <TopBar {...topBarProps} back={prevPage?.title} title={topPage.title} onBack={navPop} />
       {notifPanel}
@@ -1867,6 +1888,7 @@ export default function App() {
       {toast && <Toast toast={toast} />}
       {confirmDlg && <ConfirmDialog {...confirmDlg} />}
     </div>
+    </CouplesContext.Provider>
   );
 }
 
@@ -2871,14 +2893,17 @@ function StartView({
     const out = [];
     if (modules.includes('challenges')) {
       const mine = challenges.filter(c => !c.group && c.toUser === me.id && c.status !== 'done' && c.status !== 'failed');
-      const myEntries = challengeEntries.filter(en => en.user === me.id && (en.status || 'pending') === 'pending');
+      const myEntries = challengeEntries.filter(en => (en.user === me.id || en.partner === me.id) && (en.status || 'pending') === 'pending');
       const n = mine.length + myEntries.length;
       if (n) {
         const first = mine[0];
         out.push({
           key: 'chal-mine', icon: '🎯', tone: 'accent',
           title: n === 1 ? 'Eine Challenge wartet auf dich' : `${n} Challenges warten auf dich`,
-          sub: first ? `${nm(first.fromUser)}: ${first.text}` : 'Gruppen-Challenge',
+          sub: (() => {
+            const c = first || challenges.find(x => x.id === myEntries[0]?.challenge);
+            return c ? `${nm(c.fromUser)}: ${c.text}` : 'Tippen zum Ansehen';
+          })(),
           go: ['challenges', first?.id || myEntries[0]?.challenge],
         });
       }
@@ -3637,81 +3662,60 @@ function EventCodeCard({ event }) {
 
 function TeamSplitView({ event, members, admin, onSaveEvent }) {
   const tools = event.tools || {};
-  const saved = tools.team_split || { n: 2, teams: [] };
-  const [n, setN] = useState(saved.n || 2);
-
-  useEffect(() => { setN(saved.n || 2); }, [event.id]);
-
+  const teams = tools.team_split?.teams || [];
+  const couples = useContext(CouplesContext);
+  const [mode, setMode] = useState('mix');
   const usersById = useMemo(() => {
     const m = {};
     for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
     return m;
   }, [members]);
+  const ids = Object.keys(usersById);
+  const maxTeams = Math.min(6, Math.floor(ids.length / 2));
 
-  const shuffle = () => {
-    if (!admin) return;
-    const ids = members.map(m => m.expand?.user?.id).filter(Boolean);
-    const shuffled = ids.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
-    const N = Math.max(2, Math.min(10, Number(n) || 2));
-    const teams = Array.from({ length: N }, () => []);
-    shuffled.forEach((id, i) => teams[i % N].push(id));
-    onSaveEvent({ tools: { ...tools, team_split: { n: N, teams } } });
-  };
+  const save = (list) => onSaveEvent({ tools: { ...tools, team_split: { n: list.length || 2, teams: list } } }, { quiet: true });
+  const draw = (n, m = mode) => save(dealTeams(ids, n, couples, m));
 
-  const clear = () => {
-    if (!admin) return;
-    onSaveEvent({ tools: { ...tools, team_split: { n: Number(n) || 2, teams: [] } } });
-  };
-
+  if (!admin && !teams.length) {
+    return (
+      <div className="ab-empty">
+        <div className="ab-empty-emoji">🎲</div>
+        <h3>Noch keine Teams</h3>
+        <p>Sobald ein Host auslost, stehen sie hier.</p>
+      </div>
+    );
+  }
   return (
-    <>
-      <p className="ww-muted" style={{ fontSize: 12 }}>
-        Tool: zufällige Aufteilung der Crew in Teams. Kein Scoring, fließt nicht ins Leaderboard.
-      </p>
-
-      {admin && (
-        <>
-          <label className="ww-label">ANZAHL TEAMS</label>
-          <div className="ww-grid2" style={{ gridTemplateColumns: '1fr auto auto' }}>
-            <input className="ww-input" type="number" min={2} max={10} value={n}
-              onChange={e => setN(e.target.value)} style={{ margin: 0 }} />
-            <button className="ww-mini-btn" onClick={shuffle}>🎲 Würfeln</button>
-            <button className="ww-mini-btn red" onClick={clear}>↺ Reset</button>
-          </div>
-        </>
-      )}
-
-      {(!saved.teams || saved.teams.length === 0) ? (
-        <div className="ww-empty" style={{ marginTop: 14 }}>
-          {admin ? 'Tippe "🎲 Würfeln" um die Teams zu erstellen.' : 'Warte auf den Host — Teams werden gleich gewürfelt.'}
-        </div>
+    <div className="gg">
+      {admin && (maxTeams < 2 ? (
+        <p className="gg-hint">Zum Auslosen braucht es mindestens 4 Leute im Event.</p>
       ) : (
-        <div className="ww-entrant-grid" style={{ marginTop: 14 }}>
-          {saved.teams.map((teamIds, i) => {
-            const color = ENTRANT_PALETTE[i % ENTRANT_PALETTE.length];
-            return (
-              <div key={i} className="ww-entrant-card" style={{ borderColor: color }}>
-                <div className="ww-entrant-head">
-                  <span className="ww-entrant-name" style={{ color }}>TEAM {String.fromCharCode(65 + i)}</span>
-                  <span className="ww-entrant-score">{teamIds.length}</span>
-                </div>
-                <div className="ww-flunky-roster">
-                  {teamIds.map(uid => {
-                    const u = usersById[uid];
-                    if (!u) return null;
-                    return (
-                      <span key={uid} className="ww-flunky-player">
-                        {u.emoji || '🍺'} {u.displayName || u.email}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+        <div className="gg-card">
+          <div className="gg-card-head"><b>Wie viele Teams?</b>{teams.length > 0 && <button className="gg-link" onClick={() => save([])}>Leeren</button>}</div>
+          <div className="gg-seg">
+            {Array.from({ length: maxTeams - 1 }, (_, i) => i + 2).map(n => (
+              <button key={n} className={teams.length === n ? 'on' : ''} onClick={() => draw(n)}>{n}</button>
+            ))}
+          </div>
+          {couples.length > 0 && <CoupleModeSeg mode={mode} onChange={(m) => { setMode(m); if (teams.length) draw(teams.length, m); }} />}
+          {teams.length > 0 && <button className="ww-big-cta" style={{ marginTop: 0 }} onClick={() => draw(teams.length)}><Dice5 size={18} /><span>Neu auslosen</span></button>}
+          <div className="gg-hint">Alle sehen das Ergebnis. Teamspiele schlagen diese Teams beim Start vor.</div>
         </div>
-      )}
-    </>
+      ))}
+      {teams.map((team, i) => {
+        const color = ENTRANT_PALETTE[i % ENTRANT_PALETTE.length];
+        return (
+          <div key={i} className="gg-setup-team-box" style={{ borderColor: color }}>
+            <div className="gg-setup-team-head" style={{ color }}><span>Team {String.fromCharCode(65 + i)}</span><small>{team.length} Leute</small></div>
+            <div className="gg-setup-people">
+              {team.filter(u => usersById[u]).map(uid => (
+                <span key={uid} className="gg-setup-person" style={{ borderColor: color }}>{usersById[uid].emoji || '🍺'} {usersById[uid].displayName}</span>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -3730,22 +3734,38 @@ function OverviewView({ me, members, statsMap, competitions, matches, jeopardy, 
     .sort((a, b) => b.points - a.points),
     [members, statsMap, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries]);
 
-  const myRank = leaderboard.findIndex(u => u.id === me.id) + 1;
-  const maxPoints = Math.max(1, ...leaderboard.map(u => u.points));
   const myEntry = leaderboard.find(u => u.id === me.id);
+  const rankOf = (list, x) => list.filter(y => y.points > x.points).length; // ties share a place
+  const couples = useContext(CouplesContext);
+  const [byCouple, setByCouple] = useState(false);
+  const showCouples = byCouple && couples.length > 1;
+  const rows = !showCouples ? leaderboard : couples.map(c => {
+    const [a, b] = c.map(id => leaderboard.find(u => u.id === id));
+    return a && b ? {
+      id: c.join('|'), emoji: `${a.emoji || '🍺'}${b.emoji || '🍺'}`, displayName: `${a.displayName} & ${b.displayName}`,
+      points: a.points + b.points, mine: c.includes(me.id), couple: true,
+    } : null;
+  }).filter(Boolean).sort((a, b) => b.points - a.points);
+  const maxPoints = Math.max(1, ...rows.map(u => u.points));
 
   return (
     <>
       <div className="ww-stats-row">
         <StatPill label="Punkte" value={myEntry?.points || 0} accent />
-        <StatPill label="Rang" value={myRank ? `#${myRank}` : '–'} />
+        <StatPill label="Rang" value={myEntry ? `#${rankOf(leaderboard, myEntry) + 1}` : '–'} />
       </div>
       <section className="ww-section">
         <div className="ww-section-head"><Trophy size={16} /><h3>Rangliste</h3></div>
+        {couples.length > 1 && (
+          <div className="ch-seg" role="tablist" style={{ marginBottom: 10 }}>
+            <button role="tab" aria-selected={!showCouples} className={!showCouples ? 'on' : ''} onClick={() => setByCouple(false)}>Einzeln</button>
+            <button role="tab" aria-selected={showCouples} className={showCouples ? 'on' : ''} onClick={() => setByCouple(true)}>💞 Pärchen</button>
+          </div>
+        )}
         <div className="ww-board">
-          {leaderboard.map((u, i) => (
-            <button key={u.id} className={`ww-board-row clickable ${u.id === me.id ? 'me' : ''}`} onClick={() => onShowUserDetail?.(u.id)}>
-              <div className="ww-board-rank">{rankBadge(i)}</div>
+          {rows.map((u) => (
+            <button key={u.id} className={`ww-board-row clickable ${u.id === me.id || u.mine ? 'me' : ''} ${u.couple ? 'couple' : ''}`} onClick={() => !u.couple && onShowUserDetail?.(u.id)}>
+              <div className="ww-board-rank">{rankBadge(rankOf(rows, u))}</div>
               <div className="ww-board-emoji">{u.emoji || '🍺'}</div>
               <div className="ww-board-name">{u.displayName || u.email}{u.id === me.id && <span className="ww-you">DU</span>}</div>
               <div className="ww-board-bar-wrap">
@@ -5504,6 +5524,8 @@ function jeoPlayersProblem(jeopardy, memberIds) {
 
 function JeoPlayersCard({ jeopardy, memberIds, usersById, onPatch }) {
   const [picked, setPicked] = useState(null);
+  const couples = useContext(CouplesContext);
+  const [mode, setMode] = useState('mix');
   const label = (i) => `Team ${String.fromCharCode(65 + i)}`;
   const teams = (jeopardy?.teams || []).map(t => ({ ...t, members: (t.members || []).filter(u => memberIds.includes(u)) }));
   const teamMode = teams.length > 0;
@@ -5528,14 +5550,21 @@ function JeoPlayersCard({ jeopardy, memberIds, usersById, onPatch }) {
     setPicked(null);
   };
   // Team count: keeps who sits out unless there are too few players left.
-  const setCount = (n) => {
+  const setCount = (n, m = mode) => {
     setPicked(null);
     if (n === 0) { onPatch({ teams: [], participants: players.length ? players : memberIds }); return; }
-    const ids = [...(players.length >= n * 2 ? players : memberIds)];
-    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
-    const next = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: label(i), members: [] }));
-    ids.forEach((id, i) => next[i % n].members.push(id));
-    onPatch({ teams: next, participants: ids });
+    const ids = players.length >= n * 2 ? players : memberIds;
+    onPatch({ teams: dealTeams(ids, n, couples, m).map((list, i) => ({ id: `t${i + 1}`, name: label(i), members: list })), participants: ids });
+  };
+  const byCouple = coupleTeams(players.length >= 4 ? players : memberIds, couples);
+  const canCouple = couples.length > 0 && byCouple.length >= 2 && byCouple.length <= 6;
+  const isCouple = canCouple && teams.length === byCouple.length && couples.every(c => teams.some(t => t.members.length <= 3 && c.every(u => t.members.includes(u))));
+  const setCouples = () => {
+    setPicked(null);
+    onPatch({
+      teams: byCouple.map((list, i) => ({ id: `t${i + 1}`, name: list.map(u => usersById[u]?.displayName || '?').join(' & ').slice(0, 30), members: list })),
+      participants: byCouple.flat(),
+    });
   };
 
   const person = (uid, color) => (
@@ -5548,15 +5577,17 @@ function JeoPlayersCard({ jeopardy, memberIds, usersById, onPatch }) {
 
   return (
     <div className="gg-card">
-      <div className="gg-card-head"><b>Wer spielt mit?</b>{teamMode && <button className="gg-link" onClick={() => setCount(teams.length)}>🎲 Neu mischen</button>}</div>
+      <div className="gg-card-head"><b>Wer spielt mit?</b>{teamMode && !isCouple && <button className="gg-link" onClick={() => setCount(teams.length)}>🎲 Neu mischen</button>}</div>
       {maxTeams >= 2 && (
         <div className="gg-seg">
           <button className={!teamMode ? 'on' : ''} onClick={() => !teamMode || setCount(0)}>👤 Einzeln</button>
           {Array.from({ length: maxTeams - 1 }, (_, i) => i + 2).map(n => (
-            <button key={n} className={teams.length === n ? 'on' : ''} onClick={() => setCount(n)}>{n} Teams</button>
+            <button key={n} className={teams.length === n && !isCouple ? 'on' : ''} onClick={() => setCount(n)}>{maxTeams + canCouple > 3 ? n : `${n} Teams`}</button>
           ))}
+          {canCouple && <button className={isCouple ? 'on' : ''} onClick={setCouples}>💞 Pärchen</button>}
         </div>
       )}
+      {couples.length > 0 && teamMode && !isCouple && <CoupleModeSeg mode={mode} onChange={(m) => { setMode(m); setCount(teams.length, m); }} />}
       {groups.map((g, i) => {
         const color = teamMode ? ENTRANT_PALETTE[i % ENTRANT_PALETTE.length] : 'var(--amber)';
         const target = !!picked && groupOf(picked) !== i;
@@ -6439,7 +6470,7 @@ const chMedian = (arr) => {
   return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 };
 
-function ChallengesView({ me, admin, members, challenges, votes = [], entries = [], onCreate, onResolve, onDelete, onVote, onPhoto, onEntryResolve, onEntryPhoto, jump, onJumpDone }) {
+function ChallengesView({ me, admin, members, challenges, votes = [], entries = [], onCreate, onResolve, onDelete, onVote, onPhoto, onEntryResolve, onEntryPhoto, onSetCouple, jump, onJumpDone }) {
   const usersById = useMemo(() => {
     const m = {};
     for (const mem of members) if (mem.expand?.user) m[mem.expand.user.id] = mem.expand.user;
@@ -6455,6 +6486,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
   const [manageId, setManageId] = useState(null);
 
   const entriesFor = (cid) => entries.filter(en => en.challenge === cid);
+  const isMyEntry = (en) => en.user === me.id || en.partner === me.id;
   const groupResolved = (c) => { const es = entriesFor(c.id); return es.length > 0 && es.every(en => en.status === 'done' || en.status === 'failed'); };
   const isResolved = (c) => (c.group ? groupResolved(c) : (c.status === 'done' || c.status === 'failed'));
   const votesFor = (cid, phase) => votes.filter(v => v.challenge === cid && v.phase === phase);
@@ -6484,7 +6516,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
   const needsMyVote = (c) => !c.group && !c.secret && c.toUser !== me.id
     && ((c.status === 'voting' && !myVote(c.id, 'points')) || (c.status === 'judging' && !myVote(c.id, 'done')));
   const isMine = (c) => (c.group
-    ? entriesFor(c.id).some(en => en.user === me.id && (en.status || 'pending') !== 'done' && en.status !== 'failed')
+    ? entriesFor(c.id).some(en => isMyEntry(en) && (en.status || 'pending') !== 'done' && en.status !== 'failed')
     : c.toUser === me.id);
   const groupNeedsMe = (c) => c.group && canManage(c) && entriesFor(c.id).some(en => en.status === 'claimed');
   const secretNeedsMe = (c) => !c.group && c.secret && c.fromUser === me.id;
@@ -6633,15 +6665,15 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
   };
 
   const renderGroup = (c) => {
-    const es = entriesFor(c.id);
+    const es = entriesFor(c.id).sort((a, b) => isMyEntry(b) - isMyEntry(a)); // mine first
     const reward = Number(c.reward) || 0;
     const done = es.filter(en => en.status === 'done').length;
     return (
       <div key={c.id} id={`chal-${c.id}`} className={`ch-card group ${highlightId === c.id ? 'flash' : ''}`}>
         <div className="ch-head">
-          <span className="ch-av">👥</span>
+          <span className="ch-av">{c.couples ? '💞' : '👥'}</span>
           <span className="ch-who">
-            <b>{es.length} Leute</b>
+            <b>{c.couples ? `${es.length} Pärchen` : `${es.length} Leute`}</b>
             <small>von {nm(c.fromUser)} · {fmtRelTime(c.created)}</small>
           </span>
           <span className="ch-pts">{reward}<small>Pkt</small></span>
@@ -6651,22 +6683,23 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
         <div className="ch-entries">
           {es.map(en => {
             const st = en.status || 'pending';
-            const mineE = en.user === me.id;
+            const mineE = isMyEntry(en);
             return (
               <div key={en.id} className={`ch-entry ${st}`}>
                 <div className="ch-entry-row">
-                  <span className="ch-entry-av">{emo(en.user)}</span>
-                  <span className="ch-entry-name">{nm(en.user)}</span>
+                  <span className="ch-entry-av">{emo(en.user)}{en.partner ? emo(en.partner) : ''}</span>
+                  <span className="ch-entry-name">{en.partner ? (mineE ? `Du & ${nm(en.user === me.id ? en.partner : en.user)}` : `${nm(en.user)} & ${nm(en.partner)}`) : nm(en.user)}</span>
                   <span className={`ch-entry-st ${st}`}>{st === 'done' ? '✓' : st === 'failed' ? '✗' : st === 'claimed' ? '🙋 gemeldet' : '⏳'}</span>
                 </div>
                 {en.photo && <Photo url={challengeEntryPhotoUrl(en)} thumb={challengeEntryPhotoUrl(en, '0x320')} />}
-                {mineE && st === 'pending' && (
+                {mineE && st === 'pending' && (c.isPhoto && !en.photo ? (
                   <>
-                    {c.isPhoto && !en.photo && <PhotoButtons onFile={(f) => onEntryPhoto(en.id, f)} label="Foto machen" />}
-                    <button className={`ch-btn good wide ${c.isPhoto && !en.photo ? 'disabled' : ''}`} disabled={c.isPhoto && !en.photo}
-                      onClick={() => onEntryResolve(en.id, { status: 'claimed' })}><Check size={16} /> Geschafft melden</button>
+                    <PhotoButtons onFile={(f) => onEntryPhoto(en.id, f)} label="Foto machen" />
+                    <div className="ch-progress">Mit dem Foto ist die Challenge gemeldet{en.partner ? ', eins für euch beide reicht' : ''}.</div>
                   </>
-                )}
+                ) : (
+                  <button className="ch-btn good wide" onClick={() => onEntryResolve(en.id, { status: 'claimed' })}><Check size={16} /> Geschafft melden</button>
+                ))}
                 {mineE && st === 'claimed' && !canManage(c) && (
                   <button className="ch-link" onClick={() => onEntryResolve(en.id, { status: 'pending' })}>Meldung zurückziehen</button>
                 )}
@@ -6683,7 +6716,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
             );
           })}
         </div>
-        <div className="ch-progress">{done} von {es.length} geschafft{canManage(c) ? ' · du entscheidest pro Person' : ''}</div>
+        <div className="ch-progress">{done} von {es.length} geschafft{canManage(c) ? ` · du entscheidest ${c.couples ? 'pro Pärchen' : 'pro Person'}` : ''}</div>
         {canManage(c) && (
           <button className="ch-more" onClick={() => setManageId(manageId === c.id ? null : c.id)} aria-label="Optionen"><Ellipsis size={18} /></button>
         )}
@@ -6728,7 +6761,7 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
         : <div className="ch-list">{resolved.map(card)}</div>)}
 
       {composeOpen && (
-        <ChallengeComposer me={me} others={others}
+        <ChallengeComposer me={me} others={others} members={members} admin={admin} onSetCouple={onSetCouple}
           onClose={() => setComposeOpen(false)}
           onSubmit={async (data) => { await onCreate(data); setComposeOpen(false); setTab('active'); }} />
       )}
@@ -6736,9 +6769,26 @@ function ChallengesView({ me, admin, members, challenges, votes = [], entries = 
   );
 }
 
+const COUPLE_IDEAS = [
+  { text: 'Schickt ein Foto von euch auf dem Hinweg', reward: 3, photo: true },
+  { text: 'Stellt euer allererstes gemeinsames Foto nach', reward: 5, photo: true },
+  { text: 'Zeigt uns eure beste Hebefigur aus Dirty Dancing', reward: 5, photo: true },
+  { text: 'Tauscht ein Kleidungsstück und behaltet es eine Stunde an', reward: 4, photo: true },
+  { text: 'Legt zusammen einen Discofox aufs Parkett', reward: 4 },
+];
+
 // Three short steps instead of one long form: Wen → Was → Feinschliff.
-function ChallengeComposer({ me, others, onSubmit, onClose }) {
+function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, onClose }) {
   const [step, setStep] = useState(0);
+  const couples = useContext(CouplesContext);
+  const [forCouples, setForCouples] = useState(false);
+  const [pairIds, setPairIds] = useState([]); // picked couples by key
+  const [editCouples, setEditCouples] = useState(false);
+  const pairKey = (c) => c.join('|');
+  const pairs = couples.filter(c => pairIds.includes(pairKey(c)));
+  const nameOf = (id) => (id === me.id ? 'Du' : members.find(m => m.expand?.user?.id === id)?.expand.user.displayName || '?');
+  const emojiOf = (id) => members.find(m => m.expand?.user?.id === id)?.expand.user.emoji || '🍺';
+  const pairName = (c) => (c[1] === me.id ? [c[1], c[0]] : c).map(nameOf).join(' & ');
   const [targets, setTargets] = useState([]);
   const [random, setRandom] = useState(false);
   const [includeMe, setIncludeMe] = useState(false);
@@ -6757,19 +6807,21 @@ function ChallengeComposer({ me, others, onSubmit, onClose }) {
   };
   const [ideas, setIdeas] = useState(freshIdeas);
 
-  const group = !random && targets.length > 1;
-  const single = random || targets.length === 1;
+  const group = forCouples || (!random && targets.length > 1);
+  const single = !forCouples && (random || targets.length === 1);
   const toggle = (id) => { setRandom(false); setTargets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); };
-  const who = random ? 'Zufall' : targets.length === others.length && others.length > 1 ? 'Alle' :
+  const who = forCouples ? (pairs.length === couples.length && pairs.length > 1 ? 'Alle Pärchen' : pairs.map(pairName).join(', ')) : random ? 'Zufall' : targets.length === others.length && others.length > 1 ? 'Alle' :
     targets.map(id => others.find(u => u.id === id)?.displayName || '?').join(', ');
-  const canNext = step === 0 ? (random || targets.length > 0) : step === 1 ? text.trim().length >= 2 : true;
+  const canNext = step === 0 ? (forCouples ? pairs.length > 0 && !editCouples : random || targets.length > 0) : step === 1 ? text.trim().length >= 2 : true;
   useEffect(() => { if (!single) setSecret(false); }, [single]);
 
   const submit = async () => {
     if (busy) return;
     setBusy(true);
     try {
-      if (group) {
+      if (forCouples) {
+        await onSubmit({ couples: pairs, text: text.trim(), reward, isPhoto });
+      } else if (group) {
         await onSubmit({ group: true, participants: [...targets, ...(includeMe ? [me.id] : [])], text: text.trim(), reward, isPhoto });
       } else {
         const toUsers = random ? [others[Math.floor(Math.random() * others.length)].id] : targets;
@@ -6786,7 +6838,44 @@ function ChallengeComposer({ me, others, onSubmit, onClose }) {
           {[0, 1, 2].map(i => <span key={i} className={i <= step ? 'on' : ''} />)}
         </div>
 
-        {step === 0 && (
+        {step === 0 && members.length > 2 && (
+          <div className="ch-seg" role="tablist" style={{ margin: 0 }}>
+            <button role="tab" aria-selected={!forCouples} className={!forCouples ? 'on' : ''} onClick={() => setForCouples(false)}>Einzelne</button>
+            <button role="tab" aria-selected={forCouples} className={forCouples ? 'on' : ''} onClick={() => {
+              setForCouples(true);
+              if (!pairIds.length) setPairIds(couples.map(pairKey));
+            }}>💞 Pärchen</button>
+          </div>
+        )}
+
+        {step === 0 && forCouples && (couples.length === 0 || editCouples ? (
+          <>
+            <CouplesEditor members={members} me={me} admin={admin} onSet={onSetCouple} />
+            {couples.length > 0 && (
+              <button className="ch-btn secondary" onClick={() => { setEditCouples(false); setPairIds(couples.map(pairKey)); }}>Fertig</button>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="cpl-pick">
+              {couples.map(c => {
+                const k = pairKey(c); const on = pairIds.includes(k);
+                return (
+                  <button key={k} className={`cp-pick-btn ${on ? 'on' : ''}`} aria-pressed={on}
+                    onClick={() => setPairIds(prev => (on ? prev.filter(x => x !== k) : [...prev, k]))}>
+                    {on && <span className="cp-pick-badge">✓</span>}
+                    <span className="cp-pick-emoji">{emojiOf(c[0])}{emojiOf(c[1])}</span>
+                    <span className="cp-pick-name">{pairName(c)}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="chc-hint">Jedes Pärchen hat eine gemeinsame Aufgabe: Ein Foto oder eine Meldung reicht, die Punkte bekommen beide.</p>
+            <button className="ch-link" onClick={() => setEditCouples(true)}>Pärchen ändern</button>
+          </>
+        ))}
+
+        {step === 0 && !forCouples && (
           <>
             <div className="chc-quick">
               <button className={`ch-chip wide ${random ? 'on' : ''}`} onClick={() => { setRandom(r => !r); setTargets([]); }}>🎲 Zufall</button>
@@ -6821,13 +6910,13 @@ function ChallengeComposer({ me, others, onSubmit, onClose }) {
         {step === 1 && (
           <>
             <textarea className="ww-textarea chc-text" rows={3} maxLength={280} value={text} autoFocus
-              onChange={e => setText(e.target.value)} placeholder="z.B. Bestell die nächste Runde auf Französisch" />
+              onChange={e => setText(e.target.value)} placeholder={forCouples ? 'z.B. Schickt ein Foto von euch auf dem Hinweg' : 'z.B. Bestell die nächste Runde auf Französisch'} />
             <div className="chc-ideas-head">
               <span>Ideen</span>
-              <button className="ch-link" onClick={() => setIdeas(freshIdeas())}><Dice5 size={15} /> Neue Ideen</button>
+              {!forCouples && <button className="ch-link" onClick={() => setIdeas(freshIdeas())}><Dice5 size={15} /> Neue Ideen</button>}
             </div>
             <div className="chc-ideas">
-              {ideas.map(c => (
+              {(forCouples ? COUPLE_IDEAS : ideas).map(c => (
                 <button key={c.text} className="chc-idea" onClick={() => { setText(c.text); setReward(c.reward || 3); setIsPhoto(!!c.photo); }}>
                   {c.text}{c.photo ? ' 📸' : ''}
                 </button>
@@ -6846,7 +6935,7 @@ function ChallengeComposer({ me, others, onSubmit, onClose }) {
               <div>
                 <div className="chc-points-label">Punkte</div>
                 <div className="chc-points-sub">
-                  {group ? 'pro Person, die es schafft' : secret ? 'zahlst du aus deinen Punkten' : 'Vorschlag, die Gruppe stimmt ab'}
+                  {forCouples ? 'für beide, wenn sie es schaffen' : group ? 'pro Person, die es schafft' : secret ? 'zahlst du aus deinen Punkten' : 'Vorschlag, die Gruppe stimmt ab'}
                 </div>
               </div>
               <div className="chc-stepper">
@@ -7233,6 +7322,15 @@ function MatchRecorder({ comp, members, prefill, me, onSave }) {
     else delete next[uid];
     return next;
   });
+  const couples = useContext(CouplesContext);
+  // Tapping a couple moves both through the sides together.
+  const cyclePair = (c) => setSideOf(prev => {
+    const next = { ...prev };
+    const cur = prev[c[0]] === prev[c[1]] ? prev[c[0]] : undefined;
+    const to = cur === undefined ? (sideA.length && !sideB.length ? 1 : 0) : cur === 0 ? 1 : undefined;
+    for (const u of c) { if (to === undefined) delete next[u]; else next[u] = to; }
+    return next;
+  });
   const togglePlace = (uid) => setOrder(prev => prev.includes(uid) ? prev.filter(x => x !== uid) : [...prev, uid]);
 
   const validDuel = sideA.length > 0 && sideB.length > 0 && winner !== null;
@@ -7278,7 +7376,19 @@ function MatchRecorder({ comp, members, prefill, me, onSave }) {
   const names = (ids) => ids.map(id => users.find(u => u.id === id)?.displayName || '?').join(' & ');
   return (
     <div>
-      <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>Tippe einen Spieler einmal für Seite A, zweimal für Seite B, dreimal zum Rausnehmen.</p>
+      <p className="ww-muted" style={{ fontSize: 13, marginTop: 0 }}>Einmal tippen: Seite A. Nochmal: Seite B. Ein drittes Mal nimmt die Person wieder raus.</p>
+      {couples.length > 0 && (
+        <div className="cpl-free" style={{ marginBottom: 10 }}>
+          {couples.map(c => {
+            const sd = sideOf[c[0]] === sideOf[c[1]] ? sideOf[c[0]] : undefined;
+            return (
+              <button key={c.join('|')} className={`gg-setup-person ${sd !== undefined ? 'picked' : ''}`} onClick={() => cyclePair(c)}>
+                💞 {c.map(id => users.find(u => u.id === id)?.displayName).join(' & ')}{sd !== undefined ? ` · ${sd === 0 ? 'A' : 'B'}` : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="cp-pick">
         {users.map(u => {
           const sd = sideOf[u.id];
@@ -7447,16 +7557,33 @@ function ModuleSettingsDrawer({ title, onClose, children }) {
 // Crew
 // ============================================================
 
-function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes }) {
+function CrewView({ members, statsMap, event, competitions, matches, jeopardy, gg, sw, wz, party, challenges, challengeEntries, myId, onShowUserDetail, onSaveMyWishes, admin, onSetCouple }) {
+  const couples = useContext(CouplesContext);
+  const nameOf = (uid) => members.find(m => m.expand?.user?.id === uid)?.expand.user.displayName || '?';
+  // Couples stand next to each other in the list.
+  const sorted = [];
+  for (const m of members) {
+    if (sorted.includes(m)) continue;
+    sorted.push(m);
+    const p = partnerIn(couples, m.expand?.user?.id);
+    const pm = p && members.find(x => x.expand?.user?.id === p);
+    if (pm && !sorted.includes(pm)) sorted.push(pm);
+  }
   const myMembership = members.find(m => (m.expand?.user?.id || m.user) === myId);
   return (
     <div className="ww-crew">
       {myMembership && (
         <MyEventWishes membership={myMembership} onSave={onSaveMyWishes} eventName={event.name} />
       )}
-      <div className="ww-section-head"><Users size={16} /><h3>DIE CREW ({members.length})</h3></div>
+      {members.length > 1 && (
+        <>
+          <div className="ab-section-title">Pärchen</div>
+          <CouplesEditor members={members} me={{ id: myId }} admin={admin} onSet={onSetCouple} />
+        </>
+      )}
+      <div className="ab-section-title">Alle ({members.length})</div>
       <div className="ww-crew-list">
-        {members.map(m => {
+        {sorted.map(m => {
           const u = m.expand?.user; if (!u) return null;
           const s = statsMap[u.id] || {};
           const points = computeTotalPoints(u.id, s, competitions, matches, jeopardy, challenges, challengeEntries, gg, sw, wz, party);
@@ -7467,7 +7594,9 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, g
             <div key={u.id} className={`ww-crew-card ${u.id === myId ? 'me' : ''}`}>
               <button className="ww-crew-head clickable" onClick={() => onShowUserDetail?.(u.id)}>
                 <div className="ww-crew-emoji">{u.emoji || '🍺'}</div>
-                <div className="ww-crew-name">{u.displayName || u.email}{u.id === myId && <span className="ww-you">DU</span>}</div>
+                <div className="ww-crew-name">{u.displayName || u.email}{u.id === myId && <span className="ww-you">Du</span>}
+                  {partnerIn(couples, u.id) && <span className="cpl-with">💞 {nameOf(partnerIn(couples, u.id))}</span>}
+                </div>
                 <div className="ww-crew-pts">{points} pkt</div>
               </button>
               {food && <div className="ww-crew-line"><b>Essen:</b> {food}</div>}
@@ -7475,6 +7604,118 @@ function CrewView({ members, statsMap, event, competitions, matches, jeopardy, g
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// Couples: who belongs together at this event (events.couples). Used for
+// couple challenges, team splits and the couple standings.
+// ============================================================
+
+const CouplesContext = createContext([]);
+
+// Only pairs whose two people are both (still) in the event.
+function couplesOf(event, members) {
+  const ids = new Set((members || []).map(m => m.expand?.user?.id));
+  return (Array.isArray(event?.couples) ? event.couples : [])
+    .filter(c => Array.isArray(c) && c.length === 2 && ids.has(c[0]) && ids.has(c[1]));
+}
+const partnerIn = (couples, uid) => { const c = couples.find(x => x.includes(uid)); return c ? (c[0] === uid ? c[1] : c[0]) : null; };
+
+// Hosts pair anybody (tap one, tap the other); everybody else picks their own
+// partner.
+function CouplesEditor({ members, me, admin, onSet }) {
+  const couples = useContext(CouplesContext);
+  const [picked, setPicked] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const users = members.map(m => m.expand?.user).filter(Boolean);
+  const byId = Object.fromEntries(users.map(u => [u.id, u]));
+  const myPartner = partnerIn(couples, me.id);
+  const free = users.filter(u => !partnerIn(couples, u.id));
+  const canPick = admin || !myPartner;
+  const first = admin ? picked : (myPartner ? null : me.id);
+  const run = async (a, b) => { setBusy(true); await onSet(a, b); setPicked(null); setBusy(false); };
+  const tap = (uid) => {
+    if (admin && !picked) { setPicked(uid); return; }
+    if (uid === first) { setPicked(null); return; }
+    run(first, uid);
+  };
+  const split = async (c) => {
+    if (await appConfirm(`${byId[c[0]].displayName} und ${byId[c[1]].displayName} sind dann hier kein Pärchen mehr.`, { title: 'Pärchen auflösen?', okLabel: 'Auflösen' })) run(c[0], '');
+  };
+  const choices = admin ? free : free.filter(u => u.id !== me.id);
+  return (
+    <div className="cpl">
+      {couples.map(c => (
+        <div key={c.join('|')} className="cpl-row">
+          <span className="cpl-emo">{byId[c[0]].emoji || '🍺'}{byId[c[1]].emoji || '🍺'}</span>
+          <span className="cpl-names">{byId[c[0]].displayName} & {byId[c[1]].displayName}</span>
+          {(admin || c.includes(me.id)) && (
+            <button className="cpl-x" disabled={busy} onClick={() => split(c)} aria-label="Pärchen auflösen"><X size={16} /></button>
+          )}
+        </div>
+      ))}
+      {canPick && choices.length > (admin ? 1 : 0) && (
+        <>
+          <div className="cpl-hint">
+            {admin
+              ? (picked ? `Und wer gehört zu ${byId[picked]?.displayName}?` : 'Tipp zwei Leute nacheinander an, die zusammengehören.')
+              : 'Bist du mit jemandem hier? Tipp die Person an.'}
+          </div>
+          <div className="cpl-free">
+            {choices.map(u => (
+              <button key={u.id} className={`gg-setup-person ${picked === u.id ? 'picked' : ''}`} disabled={busy} onClick={() => tap(u.id)}>
+                {u.emoji || '🍺'} {u.displayName}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {!couples.length && !(canPick && choices.length > (admin ? 1 : 0)) && <div className="cpl-hint">Noch keine Pärchen.</div>}
+    </div>
+  );
+}
+
+// ---- Team dealing, shared by all team games and "Teams auslosen" ----
+// mode: 'mix' (ignore couples) | 'together' | 'apart' (couples split up)
+const shuffled = (list) => {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+function dealTeams(ids, n, couples = [], mode = 'mix') {
+  const teams = Array.from({ length: n }, () => []);
+  const mine = mode === 'mix' ? [] : couples.filter(c => c.every(u => ids.includes(u)));
+  const singles = shuffled(ids.filter(u => !mine.some(c => c.includes(u))));
+  const smallest = (not) => shuffled(teams).filter(t => t !== not).sort((a, b) => a.length - b.length)[0];
+  for (const c of shuffled(mine)) {
+    const [a, b] = shuffled(c);
+    const t = smallest();
+    t.push(a);
+    (mode === 'together' || n < 2 ? t : smallest(t)).push(b);
+  }
+  for (const u of singles) smallest().push(u);
+  return teams;
+}
+// Every couple is a team; the others play in twos (a leftover person joins
+// the last team).
+function coupleTeams(ids, couples) {
+  const teams = couples.filter(c => c.every(u => ids.includes(u))).map(c => [...c]);
+  const singles = shuffled(ids.filter(u => !teams.some(t => t.includes(u))));
+  while (singles.length > 1) teams.push(singles.splice(0, 2));
+  if (singles.length && teams.length) teams[teams.length - 1].push(singles[0]);
+  return teams;
+}
+function CoupleModeSeg({ mode, onChange }) {
+  return (
+    <div className="cpl-mode">
+      <span>Pärchen</span>
+      <div className="gg-seg">
+        {[['mix', 'Egal'], ['together', 'Zusammen'], ['apart', 'Getrennt']].map(([k, l]) => (
+          <button key={k} className={mode === k ? 'on' : ''} onClick={() => onChange(k)}>{l}</button>
+        ))}
       </div>
     </div>
   );
@@ -7886,14 +8127,13 @@ function GgRoundResult({ round, no, teams, admin, nm, em, busy, act, onCollapse 
 // default is "Zusammen" (one team, co-op).
 function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloHint, maxTeams: maxAllowed = 6 }) {
   const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
+  const couples = useContext(CouplesContext);
+  const [mode, setMode] = useState('mix'); // what happens to couples when dealing
   const label = (i) => `Team ${String.fromCharCode(65 + i)}`;
-  const deal = (ids, n) => {
-    const a = [...ids];
-    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-    const t = Array.from({ length: n }, (_, i) => ({ id: `t${i + 1}`, name: n === 1 ? 'Wir' : label(i), members: [] }));
-    a.forEach((id, i) => t[i % n].members.push(id));
-    return t;
-  };
+  const deal = (ids, n, m = mode) => dealTeams(ids, n, couples, m)
+    .map((list, i) => ({ id: `t${i + 1}`, name: n === 1 ? 'Wir' : label(i), members: list }));
+  const byCouple = () => coupleTeams(memberIds, couples)
+    .map((list, i) => ({ id: `t${i + 1}`, name: list.map(u => usersById[u]?.displayName || '?').join(' & ').slice(0, 30), members: list }));
   const maxTeams = Math.max(1, Math.min(maxAllowed, Math.floor(memberIds.length / 2)));
   const initial = () => {
     if (!memberIds.length) return [];
@@ -7921,7 +8161,10 @@ function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloH
     setTeams(teams.map((t, i) => ({ ...t, members: t.members.filter(x => x !== picked).concat(i === ti ? [picked] : []) })));
     setPicked(null);
   };
-  const setCount = (n) => { setTeams(deal(memberIds, n)); setPicked(null); };
+  const setCount = (n, m) => { setTeams(deal(memberIds, n, m)); setPicked(null); };
+  const canCouple = couples.length > 0 && byCouple().length >= 2 && byCouple().length <= Math.max(1, Math.min(maxAllowed, memberIds.length));
+  const isCouple = canCouple && couples.every(c => teams.some(t => t.members.length <= 3 && c.every(u => t.members.includes(u))))
+    && teams.length === byCouple().length;
 
   const problem = memberIds.length < 2 ? 'Für ein Spiel braucht es mindestens 2 Leute im Event.'
     : teams.find(t => t.members.length === 0) ? `${teams.find(t => t.members.length === 0).name} ist leer.`
@@ -7937,14 +8180,16 @@ function GgTeamSetup({ members, usersById, event, lastGame, busy, onStart, soloH
 
   return (
     <div className="gg-card">
-      <div className="gg-card-head"><b>Teams</b>{maxTeams > 1 && <button className="gg-link" onClick={() => setCount(teams.length || 1)}>🎲 Neu mischen</button>}</div>
+      <div className="gg-card-head"><b>Teams</b>{maxTeams > 1 && !isCouple && <button className="gg-link" onClick={() => setCount(teams.length || 1)}>🎲 Neu mischen</button>}</div>
       <div className="gg-seg">
         {Array.from({ length: maxTeams }, (_, i) => i + 1).map(n => (
-          <button key={n} className={teams.length === n ? 'on' : ''} onClick={() => setCount(n)}>
-            {n === 1 ? '👥 Zusammen' : `${n} Teams`}
+          <button key={n} className={teams.length === n && !isCouple ? 'on' : ''} onClick={() => setCount(n)}>
+            {n === 1 ? 'Zusammen' : maxTeams + canCouple > 3 ? n : `${n} Teams`}
           </button>
         ))}
+        {canCouple && <button className={isCouple ? 'on' : ''} onClick={() => { setTeams(byCouple()); setPicked(null); }}>💞 Pärchen</button>}
       </div>
+      {couples.length > 0 && teams.length > 1 && !isCouple && <CoupleModeSeg mode={mode} onChange={(m) => { setMode(m); setCount(teams.length, m); }} />}
       {maxTeams === 1 && memberIds.length >= 2 && (
         <div className="gg-hint">Ihr seid {memberIds.length === 2 ? 'zu zweit' : 'zu dritt'}, also spielt ihr zusammen als ein Team. Für Teams gegeneinander braucht es mindestens 4 Leute.</div>
       )}
@@ -9483,15 +9728,13 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
         const myTeam = jeopardyTeamOf(jTeams, user.id);
         if (!myTeam) return;
         const ts = jeopardyRoundTeamScores(r, jTeams);
-        const ranking = Object.entries(ts).sort((a, b) => b[1] - a[1]);
-        const idx = ranking.findIndex(([tid]) => tid === myTeam);
+        const idx = placeIndexOf(ts, myTeam);
         if (idx < 0) return;
         const pts = (idx < positionPts.length ? positionPts[idx] : 0) || 0;
         jeopardyBreakdown.push({ roundNo: ri + 1, place: idx + 1, roundScore: ts[myTeam] || 0, pts });
       } else {
         const scores = jeopardyRawScores(r);
-        const ranking = Object.entries(scores).sort((a, b) => b[1] - a[1]);
-        const idx = ranking.findIndex(([uid]) => uid === user.id);
+        const idx = placeIndexOf(scores, user.id);
         if (idx < 0) return;
         const pts = (idx < positionPts.length ? positionPts[idx] : 0) || 0;
         jeopardyBreakdown.push({ roundNo: ri + 1, place: idx + 1, roundScore: scores[user.id] || 0, pts });
@@ -9611,6 +9854,10 @@ function UserDetailDrawer({ user, membership, stats, competitions, matches, jeop
             {(challenges || []).filter(c => c.status === 'failed' && c.toUser === user.id).map(c => (
               <DetailRow key={`${c.id}-f`} label={`✗ ${c.secret ? 'Geheime Challenge' : (c.text || 'Challenge')}`} pts={-(Number(c.penalty) || 0)} />
             ))}
+            {(challengeEntries || []).filter(en => en.status === 'done' && (en.user === user.id || en.partner === user.id)).map(en => {
+              const c = (challenges || []).find(x => x.id === en.challenge);
+              return c ? <DetailRow key={en.id} label={`${c.couples ? '💞' : '👥'} ${c.text}`} pts={Number(c.reward) || 0} /> : null;
+            })}
             <DetailRow label="Summe" pts={challengePts} bold />
           </div>
         )}

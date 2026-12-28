@@ -14,6 +14,7 @@ You are working on a React + Vite frontend with a PocketBase backend that powers
 - `users` (PB auth collection, extended) — `displayName`, `emoji`, `role`, food/drink/allergy wishes
 - `events` — name, date, code, active, modules[], hostUsers[], createdBy, ...
 - `event_members` — (event, user) join with unique index
+- Couples: `events.couples` = [[userA, userB], …], written only via `POST /api/couples/set` (`couples_lib.js`; returning couples are paired again on join). Couple challenges (`challenges.couples`) have one `challenge_entries` row per couple (`user` + `partner`), points go to both. In the app `CouplesContext` + `dealTeams`/`coupleTeams` feed all team setups
 - `stats` — (event, user) host-set `bonus` points (old `beer`/`mische` counters are unused)
 - `competitions` — per event, generic "Wettkampf" (`format` duel|ranking, `pointsWin`, `placePoints`)
 - `competition_matches` — one row per result (`sides` + `winner` for duels, `places` for rankings)
@@ -65,7 +66,7 @@ If you change the backend schema or hooks, the Watchtower step will redeploy the
 ## MCP server (`mcp-server/`)
 
 Lets Claude drive the app (create events, toggle modules, start Jeopardy
-rounds, record competition results, book kitty expenses, send announcements and chat messages, …). The 20 tools live in
+rounds, record competition results, book kitty expenses, send announcements and chat messages, …). The 21 tools live in
 `tools.js` and are shared by two entrypoints:
 
 - **`http.js` — the hosted one (this is what people use).** Runs as the

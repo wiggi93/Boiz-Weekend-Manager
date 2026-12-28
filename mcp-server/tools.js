@@ -683,18 +683,43 @@ export function registerTools(server, ctx) {
   // ---------- Challenges ----------
   server.registerTool('create_challenge', {
     title: 'Challenge stellen',
-    description: 'Stellt jemandem eine Challenge. Nicht-geheime Challenges gehen in die Gruppen-Abstimmung.',
+    description: 'Stellt eine Challenge. An eine Person: nicht-geheime gehen in die Gruppen-Abstimmung über die Punkte. An mehrere ("alle" oder Namen mit Komma): jede Person für sich. An Pärchen ("alle Pärchen" oder toCouples=true mit je einem Namen pro Pärchen): ein Pärchen erledigt sie zusammen, die Punkte bekommen beide.',
     inputSchema: {
       event: z.string().describe('Event-Name oder -ID'),
-      to: z.string().describe('Wer soll die Challenge machen (Name)'),
+      to: z.string().describe('Name, mehrere Namen mit Komma, "alle" oder "alle Pärchen"'),
+      toCouples: z.boolean().optional().describe('true = die genannten Leute stehen für ihre Pärchen'),
       text: z.string().describe('Die Aufgabe'),
       reward: z.number().optional().describe('Punkte-Vorschlag (Default 3)'),
       secret: z.boolean().optional().describe('true = geheime Challenge (nur ihr beide seht sie)'),
       photoProof: z.boolean().optional().describe('true = Fotobeweis nötig'),
     },
-  }, handler(async ({ event, to, text, reward, secret, photoProof }) => {
+  }, handler(async ({ event, to, toCouples, text, reward, secret, photoProof }) => {
     const ev = await resolveEvent(event);
     const members = await eventMembers(ev.id);
+    const toAll = /^\s*alle?\b/i.test(to);
+    const wantCouples = !!toCouples || /p(ä|ae)rchen|paare|couples/i.test(to);
+    const names = to.split(',').map(x => x.trim()).filter(Boolean);
+    if (wantCouples || toAll || names.length > 1) {
+      if (secret) throw new Error('Geheime Challenges gehen nur an eine einzelne Person.');
+      const everyone = members.map(m => m.id);
+      const couples = (Array.isArray(ev.couples) ? ev.couples : []).filter(c => c.every(u => everyone.includes(u)));
+      let units;
+      if (wantCouples) {
+        if (!couples.length) throw new Error('In diesem Event sind noch keine Pärchen eingetragen (set_couple).');
+        const picked = toAll ? everyone : resolveMemberNames(members, names);
+        units = couples.filter(c => c.some(u => picked.includes(u)));
+        if (!units.length) throw new Error('Die genannten Leute sind in keinem Pärchen.');
+      } else {
+        units = (toAll ? everyone.filter(u => u !== me().id) : resolveMemberNames(members, names)).map(u => [u, '']);
+      }
+      const rec = await pb.collection('challenges').create({
+        event: ev.id, fromUser: me().id, toUser: me().id, text: String(text).trim(), reward: Number(reward) || 3, penalty: 0,
+        status: 'open', secret: false, isPhoto: !!photoProof, group: true, couples: wantCouples, participants: units.flat().filter(Boolean),
+      });
+      await Promise.all(units.map(([user, partner]) =>
+        pb.collection('challenge_entries').create({ event: ev.id, challenge: rec.id, user, partner: partner || '', status: 'pending' })));
+      return ok(`${wantCouples ? '💞' : '👥'} Challenge an ${units.map(u => u.filter(Boolean).map(x => nameOf(members, x)).join(' & ')).join(', ')}: "${rec.text}" (${rec.reward} Punkte)${photoProof ? '\n📸 Fotobeweis nötig.' : ''}`);
+    }
     const target = resolveMemberNames(members, [to])[0];
     const rec = await pb.collection('challenges').create({
       event: ev.id, fromUser: me().id, toUser: target,
@@ -707,6 +732,25 @@ export function registerTools(server, ctx) {
       `${secret ? '🤫 Geheim — du entscheidest allein und zahlst die Punkte.' : '🗳️ Die Gruppe stimmt jetzt über faire Punkte ab.'}` +
       `${photoProof ? '\n📸 Fotobeweis nötig.' : ''}`
     );
+  }));
+
+  server.registerTool('set_couple', {
+    title: 'Pärchen festlegen',
+    description: 'Trägt zwei Leute in einem Event als Pärchen ein (für Pärchen-Challenges und Teams) oder löst es mit split=true auf.',
+    inputSchema: {
+      event: z.string().describe('Event-Name oder -ID'),
+      person: z.string().describe('Name der ersten Person'),
+      partner: z.string().optional().describe('Name der zweiten Person'),
+      split: z.boolean().optional().describe('true = Pärchen der ersten Person auflösen'),
+    },
+  }, handler(async ({ event, person, partner, split }) => {
+    const ev = await resolveEvent(event);
+    const members = await eventMembers(ev.id);
+    const a = resolveMemberNames(members, [person])[0];
+    if (!split && !partner) throw new Error('Wer gehört dazu? partner angeben.');
+    const b = split ? '' : resolveMemberNames(members, [partner])[0];
+    const r = await pb.send('/api/couples/set', { method: 'POST', body: { eventId: ev.id, user: a, partner: b } });
+    return ok(`Pärchen in "${ev.name}": ${r.couples.map(c => c.map(u => nameOf(members, u)).join(' & ')).join(', ') || 'keine'}`);
   }));
 
   // ---------- Wettkämpfe ----------

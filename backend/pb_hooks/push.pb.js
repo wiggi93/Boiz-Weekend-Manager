@@ -66,9 +66,12 @@ onRecordAfterCreateSuccess((e) => {
     const url = `/?event=${eventId}&goto=challenges&challenge=${rec.id}`;
 
     if (group) {
+      const reward = Number(rec.get("reward")) || 0;
       push.notify(e.app, {
         users: push.parseArr(rec, "participants"), event: eventId, category: "challenge", actor: fromUser,
-        title: "🎯 Gruppen-Challenge von " + fromName, body: text, url, tag: `chal-${rec.id}`,
+        title: (rec.get("couples") ? "💞 Pärchen-Challenge von " : "🎯 Challenge von ") + fromName,
+        body: `${text} (${reward} ${reward === 1 ? "Punkt" : "Punkte"}${rec.get("couples") ? " für euch beide" : ""})`,
+        url, tag: `chal-${rec.id}`,
       });
       e.next();
       return;
