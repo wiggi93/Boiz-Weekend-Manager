@@ -9119,7 +9119,7 @@ function SkalaView({ me, row, members, admin, event, toast, onRefresh }) {
   if (!game) {
     return (
       <PartyLobby row={row} kind="skala" usersById={usersById} admin={admin} act={act}
-        rules={<>Jede Runde gibt's eine Kategorie mit einer Skala von 1 bis 10, z. B. <b>Todesursache: 1 = scheiße, 10 = geil</b>. Einer aus dem Team sieht eine geheime Zahl und nennt ein Beispiel, das genau dazu passt (bei einer 8 vielleicht „Herzinfarkt beim Sex"). Der Rest vom Team einigt sich auf eine Zahl. <b>Genau getroffen: 3 Punkte, 1 daneben: 2, 2 daneben: 1.</b></>}>
+        rules={<>Jede Runde gibt's eine Kategorie mit einer Skala von 1 bis 10, z. B. <b>Todesursache: 1 = scheiße, 10 = geil</b>. Einer aus dem Team sieht eine geheime Zahl und nennt ein Beispiel, das genau dazu passt (bei einer 8 vielleicht „Herzinfarkt beim Sex"). Der Rest vom Team einigt sich auf eine Zahl. <b>Genau getroffen: 2 Punkte, 1 daneben: 1 Punkt.</b></>}>
         <div className="gg-card">
           <div className="gg-card-head"><b>Runden pro Team</b></div>
           <div className="gg-team-btns">
@@ -9213,8 +9213,8 @@ function SkalaView({ me, row, members, admin, event, toast, onRefresh }) {
           <>
             {turn.clue && <div className="sk-clue">„{turn.clue}"</div>}
             <SkScale lo={turn.lo} hi={turn.hi} aim={turn.aim} target={turn.value} />
-            <div className={`sk-result p${turn.pts}`}>
-              <b>{diff === 0 ? '🎯 Volltreffer!' : diff <= 2 ? `Knapp, ${diff} daneben` : `${diff} daneben`}</b>
+            <div className={`sk-result ${diff === 0 ? 'p3' : diff > 1 ? 'p0' : ''}`}>
+              <b>{diff === 0 ? '🎯 Volltreffer!' : diff === 1 ? 'Knapp, 1 daneben' : `${diff} daneben`}</b>
               <span>Gesucht: {turn.value} · getippt: {turn.aim} · +{turn.pts}</span>
             </div>
             {playing && <button className="ww-big-cta" style={{ margin: 0 }} disabled={busy} onClick={() => act('next', { turnId: turn.id }, lastOne ? 'Partie beendet 🏁' : undefined)}><span>{lastOne ? 'Zum Endstand' : 'Nächste Runde'}</span></button>}
