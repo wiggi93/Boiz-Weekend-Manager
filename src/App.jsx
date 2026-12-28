@@ -1274,10 +1274,14 @@ export default function App() {
     if (curEv && !curEv.active) { const nextEv = { ...curEv, active: true }; eventRef.current = nextEv; setCurrentEvent(nextEv); }
     try {
       const boards = opts.boards === 2 ? 2 : 1;
+      const roundsBefore = jeopardyRef.current?.rounds?.length || 0;
       const res = await startJeopardyRound(currentEventId, { categories, aiCategories, flagQuestions, surprise, boards, split: boards === 2 ? Number(opts.split) || 0 : 0 });
-      if (res?.instant) showToast('Die Runde ist startklar ⚡');
-      else showToast('Die Fragen werden geschrieben. Du bekommst Bescheid.');
       const fresh = await getJeopardy(currentEventId).catch(() => null);
+      // Connection dropped: only the server's state tells whether it started.
+      const started = !res?.unsure || fresh?.gen?.status === 'running' || (fresh?.rounds?.length || 0) > roundsBefore;
+      if (!started) showToast('Keine Verbindung. Schau gleich nach, ob die Runde läuft, sonst starte sie neu.');
+      else if (res?.instant) showToast('Die Runde ist startklar ⚡');
+      else showToast('Die Fragen werden geschrieben. Du bekommst Bescheid.');
       if (fresh) { jeopardyRef.current = fresh; setJeopardy(fresh); }
     } catch (e) {
       showToast(failText(e, 'Die Runde konnte nicht starten'));
