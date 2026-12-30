@@ -1145,10 +1145,10 @@ export default function App() {
   // Single/random: `toUsers` is a 1-entry array → one normal 1:1 challenge.
   // Group: `group` + `participants` → ONE combined challenge row + one entry per
   // participant (each with their own photo + verdict, one push per person).
-  const onChallengeCreate = async ({ toUsers, participants, couples, group = false, text, reward, secret = false, isPhoto = false }) => {
+  const onChallengeCreate = async ({ toUsers, participants, couples, allCouples, group = false, text, reward, secret = false, isPhoto = false }) => {
     try {
       if (couples?.length) {
-        await createGroupChallenge({ eventId: currentEventId, couples, text, reward, isPhoto });
+        await createGroupChallenge({ eventId: currentEventId, couples, allCouples, text, reward, isPhoto });
         showToast(`💞 Challenge an ${couples.length} Pärchen gestellt`);
         return;
       }

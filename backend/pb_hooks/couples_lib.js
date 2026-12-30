@@ -51,7 +51,49 @@ function setCouple(app, eventId, auth, user, partner) {
       });
     }
   }
+  if (out.changed) syncChallenges(app, eventId);
   return out;
+}
+
+// Challenges for all couples follow the couples of the event: whoever is
+// entered later gets them too, an untouched entry of a couple that no longer
+// exists goes away. Entries with a photo, a report or a verdict always stay.
+function syncChallenges(app, eventId) {
+  const fresh = [];
+  app.runInTransaction((tx) => {
+    const couples = read(tx.findRecordById("events", eventId));
+    const col = tx.findCollectionByNameOrId("challenge_entries");
+    for (const ch of tx.findRecordsByFilter("challenges", "event = {:e} && couples = true && allCouples = true", "created", 200, 0, { e: eventId })) {
+      const kept = [];
+      for (const en of tx.findRecordsByFilter("challenge_entries", "challenge = {:c}", "", 500, 0, { c: ch.id })) {
+        const a = en.getString("user"), b = en.getString("partner");
+        const untouched = (en.getString("status") || "pending") === "pending" && !en.getString("photo");
+        if (untouched && partnerOf(couples, a) !== b) tx.delete(en);
+        else kept.push(a, b);
+      }
+      const added = couples.filter((c) => kept.indexOf(c[0]) === -1 && kept.indexOf(c[1]) === -1);
+      for (const c of added) {
+        const en = new Record(col);
+        en.set("event", eventId); en.set("challenge", ch.id);
+        en.set("user", c[0]); en.set("partner", c[1]); en.set("status", "pending");
+        tx.save(en);
+      }
+      const people = kept.concat.apply(kept, added);
+      if (added.length || people.length !== parseArr(ch, "participants").length) { ch.set("participants", people); tx.save(ch); }
+      if (added.length) fresh.push({ ch, users: [].concat.apply([], added) });
+    }
+  });
+  for (const f of fresh) {
+    let from = "Jemand";
+    try { from = app.findRecordById("users", f.ch.getString("fromUser")).get("displayName") || from; } catch (_) {}
+    const reward = Number(f.ch.get("reward")) || 0;
+    notify(app, {
+      users: f.users, event: eventId, category: "challenge", actor: f.ch.getString("fromUser"),
+      title: `💞 Pärchen-Challenge von ${from}`,
+      body: `${f.ch.getString("text")} (${reward} ${reward === 1 ? "Punkt" : "Punkte"} für euch beide)`,
+      url: `/?event=${eventId}&goto=challenges&challenge=${f.ch.id}`, tag: `chal-${f.ch.id}`,
+    });
+  }
 }
 
 // Somebody joined: if they were a couple at their latest other event and the
@@ -69,6 +111,7 @@ function autoPair(app, eventId, uid) {
     } catch (_) {}
   }
   if (!partner || members.indexOf(partner) === -1) return;
+  let paired = false;
   app.runInTransaction((tx) => {
     const ev = tx.findRecordById("events", eventId);
     const couples = read(ev);
@@ -76,7 +119,9 @@ function autoPair(app, eventId, uid) {
     couples.push([partner, uid]);
     ev.set("couples", couples);
     tx.save(ev);
+    paired = true;
   });
+  if (paired) syncChallenges(app, eventId);
 }
 
 function dropMember(app, eventId, uid) {
@@ -86,6 +131,7 @@ function dropMember(app, eventId, uid) {
   if (!partnerOf(couples, uid)) return;
   ev.set("couples", couples.filter((c) => c.indexOf(uid) === -1));
   app.save(ev);
+  syncChallenges(app, eventId);
 }
 
 module.exports = { read, partnerOf, setCouple, autoPair, dropMember };

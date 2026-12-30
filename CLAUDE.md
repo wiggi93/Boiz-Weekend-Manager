@@ -18,7 +18,7 @@ Disco theme ("Dr. Disco"): warm black, cream text, pink (`--amber`, historic nam
 - `users` (PB auth collection, extended) — `displayName`, `emoji`, `role` (old food/drink/allergy fields here and on `event_members` are unused)
 - `events` — name, date, code, active, modules[], hostUsers[], createdBy, ...
 - `event_members` — (event, user) join with unique index
-- Couples: `events.couples` = [[userA, userB], …], written only via `POST /api/couples/set` (`couples_lib.js`; returning couples are paired again on join). Couple challenges (`challenges.couples`) have one `challenge_entries` row per couple (`user` + `partner`), points go to both. In the app `CouplesContext` + `dealTeams`/`coupleTeams` feed all team setups
+- Couples: `events.couples` = [[userA, userB], …], written only via `POST /api/couples/set` (`couples_lib.js`; returning couples are paired again on join). Couple challenges (`challenges.couples`) have one `challenge_entries` row per couple (`user` + `partner`), points go to both; with `challenges.allCouples` couples entered later get it too (`syncChallenges`). In the app `CouplesContext` + `dealTeams`/`coupleTeams` feed all team setups
 - `stats` — (event, user) host-set `bonus` points (old `beer`/`mische` counters are unused)
 - `competitions` — per event, generic "Wettkampf" (`format` duel|ranking, `pointsWin`, `placePoints`)
 - `competition_matches` — one row per result (`sides` + `winner` for duels, `places` for rankings)

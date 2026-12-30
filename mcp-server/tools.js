@@ -714,7 +714,7 @@ export function registerTools(server, ctx) {
       }
       const rec = await pb.collection('challenges').create({
         event: ev.id, fromUser: me().id, toUser: me().id, text: String(text).trim(), reward: Number(reward) || 3, penalty: 0,
-        status: 'open', secret: false, isPhoto: !!photoProof, group: true, couples: wantCouples, participants: units.flat().filter(Boolean),
+        status: 'open', secret: false, isPhoto: !!photoProof, group: true, couples: wantCouples, allCouples: wantCouples && units.length === couples.length && toAll, participants: units.flat().filter(Boolean),
       });
       await Promise.all(units.map(([user, partner]) =>
         pb.collection('challenge_entries').create({ event: ev.id, challenge: rec.id, user, partner: partner || '', status: 'pending' })));

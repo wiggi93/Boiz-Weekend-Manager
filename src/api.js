@@ -755,8 +755,9 @@ export async function createChallenge({ eventId, toUser, text, reward, secret = 
 // participant (their personal photo + verdict). The creator sets the reward;
 // the host/creator resolves each participant ✓/✗. `participants` already
 // includes the creator when they chose to take part.
-// `couples` ([[a, b], …]) instead: one shared entry per couple.
-export async function createGroupChallenge({ eventId, participants, couples, text, reward, isPhoto = false }) {
+// `couples` ([[a, b], …]) instead: one shared entry per couple; with
+// `allCouples` the server also hands it to couples that are entered later.
+export async function createGroupChallenge({ eventId, participants, couples, allCouples = false, text, reward, isPhoto = false }) {
   const me = pb.authStore.record.id;
   const pairs = Array.isArray(couples) && couples.length ? couples : null;
   const takers = Array.from(new Set((pairs ? pairs.flat() : participants || []).filter(Boolean)));
@@ -773,6 +774,7 @@ export async function createGroupChallenge({ eventId, participants, couples, tex
     group: true,
     participants: takers,
     couples: !!pairs,
+    allCouples: !!pairs && !!allCouples,
   });
   await Promise.all((pairs || takers.map(uid => [uid, ''])).map(([user, partner]) =>
     pb.collection('challenge_entries').create({ event: eventId, challenge: rec.id, user, partner: partner || '', status: 'pending' })
