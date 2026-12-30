@@ -238,7 +238,12 @@ export function ChallengesView({ me, admin, members, challenges, votes = [], ent
           <span className="ch-pts">{reward}<small>Pkt</small></span>
         </div>
         <div className="ch-text">{c.text}</div>
-        {c.isPhoto && <div className="ch-tags"><span>📸 Fotobeweis</span></div>}
+        {(c.isPhoto || c.allCouples) && (
+          <div className="ch-tags">
+            {c.isPhoto && <span>📸 Fotobeweis</span>}
+            {c.allCouples && <span>💞 Auch für neue Pärchen</span>}
+          </div>
+        )}
         <div className="ch-entries">
           {es.map(en => {
             const st = en.status || 'pending';
@@ -343,6 +348,7 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
   const [forCouples, setForCouples] = useState(false);
   const [pairIds, setPairIds] = useState([]); // picked couples by key
   const [editCouples, setEditCouples] = useState(false);
+  const [laterPairs, setLaterPairs] = useState(true); // couples entered later get it too
   const pairKey = (c) => c.join('|');
   const pairs = couples.filter(c => pairIds.includes(pairKey(c)));
   const nameOf = (id) => (id === me.id ? 'Du' : members.find(m => m.expand?.user?.id === id)?.expand.user.displayName || '?');
@@ -367,10 +373,11 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
   };
   const [ideas, setIdeas] = useState(freshIdeas);
 
+  const allPairs = forCouples && pairs.length === couples.length;
   const group = forCouples || (!random && targets.length > 1);
   const single = !forCouples && (random || targets.length === 1);
   const toggle = (id) => { setRandom(false); setTargets(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]); };
-  const who = forCouples ? (pairs.length === couples.length && pairs.length > 1 ? 'Alle Pärchen' : pairs.map(pairName).join(', ')) : random ? 'Zufall' : targets.length === others.length && others.length > 1 ? 'Alle' :
+  const who = forCouples ? (allPairs && (pairs.length > 1 || laterPairs) ? 'Alle Pärchen' : pairs.map(pairName).join(', ')) : random ? 'Zufall' : targets.length === others.length && others.length > 1 ? 'Alle' :
     targets.map(id => others.find(u => u.id === id)?.displayName || '?').join(', ');
   const canNext = step === 0 ? (forCouples ? pairs.length > 0 && !editCouples : random || targets.length > 0) : step === 1 ? text.trim().length >= 2 : true;
   useEffect(() => { if (!single) setSecret(false); }, [single]);
@@ -380,7 +387,7 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
     setBusy(true);
     try {
       if (forCouples) {
-        await onSubmit({ couples: pairs, text: text.trim(), reward, isPhoto });
+        await onSubmit({ couples: pairs, allCouples: allPairs && laterPairs, text: text.trim(), reward, isPhoto });
       } else if (group) {
         await onSubmit({ group: true, participants: [...targets, ...(includeMe ? [me.id] : [])], text: text.trim(), reward, isPhoto });
       } else {
@@ -398,7 +405,7 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
           {[0, 1, 2].map(i => <span key={i} className={i <= step ? 'on' : ''} />)}
         </div>
 
-        {step === 0 && members.length > 2 && (
+        {step === 0 && (members.length > 2 || couples.length > 0) && (
           <div className="ch-seg" role="tablist" style={{ margin: 0 }}>
             <button role="tab" aria-selected={!forCouples} className={!forCouples ? 'on' : ''} onClick={() => setForCouples(false)}>Einzelne</button>
             <button role="tab" aria-selected={forCouples} className={forCouples ? 'on' : ''} onClick={() => {
@@ -510,6 +517,16 @@ function ChallengeComposer({ me, others, members, admin, onSetCouple, onSubmit, 
                 <span className="ab-row-main"><span className="ab-row-title">Fotobeweis nötig</span></span>
                 <span className={`ab-switch-ctl ${isPhoto ? 'on' : ''}`}><span /></span>
               </button>
+              {allPairs && (
+                <button className="ab-row" onClick={() => setLaterPairs(v => !v)} role="switch" aria-checked={laterPairs}>
+                  <span className="ab-row-icon">💞</span>
+                  <span className="ab-row-main">
+                    <span className="ab-row-title">Auch für neue Pärchen</span>
+                    <span className="ab-row-sub">Wer später dazukommt, bekommt sie automatisch</span>
+                  </span>
+                  <span className={`ab-switch-ctl ${laterPairs ? 'on' : ''}`}><span /></span>
+                </button>
+              )}
               {single && (
                 <button className="ab-row" onClick={() => setSecret(v => !v)} role="switch" aria-checked={secret}>
                   <span className="ab-row-icon">🤫</span>
