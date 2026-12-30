@@ -2,7 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { swAction, getMySwSecret } from '../api.js';
 import { swRemaining, swTurnInfo } from '../lib/points.js';
 import { GgTeamSetup, GgPointsSettings } from '../teams.jsx';
-import { ENTRANT_PALETTE, GameRules } from '../ui.jsx';
+import { GameRules } from '../ui.jsx';
+
+// Own team colours: nothing near red, that belongs to the trap alone.
+const SW_COLORS = ['#4cc9f0', '#3ddc84', '#ffc24b', '#b58cff'];
 
 function SwBoard({ game, keyMap, colorOf, canGuess, sel, onSel, busy, showAll }) {
   const revealed = game.revealed || {};
@@ -23,7 +26,7 @@ function SwBoard({ game, keyMap, colorOf, canGuess, sel, onSel, busy, showAll })
         return (
           <button key={w} className={cls} style={style} disabled={!canGuess || covered || busy} onClick={() => onSel?.(w)}>
             <span>{w}</span>
-            {covered && owner === 'trap' && <i>💥</i>}
+            {owner === 'trap' && <i>{covered ? '💥' : '☠️'}</i>}
           </button>
         );
       })}
@@ -45,7 +48,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
   const lastGame = games[games.length - 1];
   const colorFor = (g) => (id) => {
     const i = (g?.teams || []).findIndex(t => t.id === id);
-    return ENTRANT_PALETTE[(i < 0 ? 0 : i) % ENTRANT_PALETTE.length];
+    return SW_COLORS[(i < 0 ? 0 : i) % SW_COLORS.length];
   };
   const teamColor = colorFor(game);
   const teamName = (g, id) => (g?.teams || []).find(t => t.id === id)?.name || '';
@@ -251,7 +254,7 @@ export function StichwortView({ me, sw, members, admin, event, toast, onRefresh 
           ) : !turn.clue ? (
             iTip ? (
               <form className="gg-answer" onSubmit={e => { e.preventDefault(); if (clue.trim()) act('clue', { word: clue.trim(), n: Math.min(num, maxN) }); }}>
-                <div className="gg-hint">{coop ? 'Eure' : 'Deine'} Wörter sind farbig umrandet, rot ist {coop ? 'eine' : 'die'} Falle. Noch {left} zu finden.</div>
+                <div className="gg-hint">{coop ? 'Eure' : 'Deine'} Wörter haben {coop ? 'eure' : 'deine'} Teamfarbe, rot mit ☠️ ist {coop ? 'eine' : 'die'} Falle. Noch {left} zu finden.</div>
                 <input className="ww-input" value={clue} onChange={e => setClue(e.target.value.replace(/\s/g, ''))} maxLength={30}
                   placeholder="Ein Wort als Hinweis" autoCapitalize="sentences" autoComplete="off" />
                 <div className="sw-num">
