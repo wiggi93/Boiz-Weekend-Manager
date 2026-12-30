@@ -2448,16 +2448,16 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .sw-tile.can { cursor: pointer; background: var(--card-2); }
 .sw-tile.can:active { transform: scale(0.95); }
 .sw-tile.sel { border-color: var(--text); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
-/* clue giver's view: owners shown as tinted outline */
-.sw-tile.peek.own-team { border-color: var(--sw-c); border-width: 2px; box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--sw-c) 26%, transparent); }
-.sw-tile.peek.own-trap { border-color: var(--red); border-width: 2px; box-shadow: inset 0 0 0 999px rgba(239, 68, 68, 0.3); }
+/* clue giver's view: own words tinted, the trap solid red with a sign */
+.sw-tile.peek.own-team { border-color: var(--sw-c); border-width: 2px; box-shadow: inset 0 0 0 999px color-mix(in srgb, var(--sw-c) 30%, transparent); }
+.sw-tile.peek.own-trap { background: #d3261b; border-color: #ff8a80; border-width: 2px; color: #fff; }
 .sw-tile.peek.own-neutral { color: var(--muted); }
 /* covered words */
 .sw-tile.covered { color: rgba(255, 255, 255, 0.92); border-color: transparent; }
 .sw-tile.covered span { opacity: 0.75; text-decoration: line-through; text-decoration-thickness: 1px; }
-.sw-tile.covered.own-team { background: var(--sw-c); }
+.sw-tile.covered.own-team { background: var(--sw-c); color: #120b0e; }
 .sw-tile.covered.own-neutral { background: #3a3a46; color: var(--muted); }
-.sw-tile.covered.own-trap { background: var(--red-2); }
+.sw-tile.covered.own-trap { background: #7a1a14; }
 .sw-tile i { position: absolute; top: 2px; right: 3px; font-style: normal; font-size: 12px; }
 .sw-confirm { display: flex; flex-direction: column; gap: 2px; align-items: stretch; }
 .sw-confirm .ww-big-cta { margin: 0; }

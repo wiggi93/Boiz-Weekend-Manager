@@ -100,7 +100,7 @@ function denied(game, r, actor, eventHost, what) {
 function action(app, eventId, actor, a) {
   const members = memberIds(app, eventId);
   const now = new Date().toISOString();
-  let push = null;
+  let pushTo = null; // only when a Partie starts, never per round
 
   const res = mutate(app, eventId, (games, row, tx) => {
     const game = runningGame(games);
@@ -108,7 +108,6 @@ function action(app, eventId, actor, a) {
     const openRound = (g, category) => {
       const round = { id: String(Date.now()) + $security.randomString(4), category, startedAt: now, by: actor, submitted: [], answers: null, merges: {} };
       g.rounds.push(round);
-      push = { users: gameMembers(g), category, url: `/?event=${eventId}&goto=gleich_gedacht`, tag: `gg-${round.id}` };
     };
 
     if (["startGame", "setPoints", "deleteGame"].indexOf(a.action) !== -1 && !a.eventHost) return { error: "Das kann nur ein Event-Host." };
@@ -130,6 +129,7 @@ function action(app, eventId, actor, a) {
       const g = { id: String(Date.now()), startedAt: now, finishedAt: null, by: actor, host, total, teams, rounds: [] };
       if (!host) openRound(g, drawCategory(games));
       games.push(g);
+      pushTo = gameMembers(g).concat(host ? [host] : []);
       return { ok: true };
     }
 
@@ -214,13 +214,13 @@ function action(app, eventId, actor, a) {
     return { error: "Unbekannte Aktion." };
   });
 
-  if (!res.error && push) {
+  if (!res.error && pushTo) {
     try {
       require(`${__hooks}/push_lib.js`).notify(app, {
-        users: push.users, event: eventId, category: "game", actor,
-        title: "🧠 Gleich gedacht: neue Kategorie",
-        body: `„${push.category}": Schreib deinen Begriff auf!`,
-        url: push.url, tag: push.tag,
+        users: pushTo, event: eventId, category: "game", actor,
+        title: "🧠 Gleich gedacht startet",
+        body: "Schnapp dir dein Handy und denk wie die anderen.",
+        url: `/?event=${eventId}&goto=gleich_gedacht`, tag: `gg-${eventId}`,
       });
     } catch (err) { console.log("[gg] push:", err); }
   }
