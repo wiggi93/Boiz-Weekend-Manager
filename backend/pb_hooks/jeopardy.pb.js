@@ -100,7 +100,7 @@ routerAdd("GET", "/api/jeopardy/categories", (e) => {
   return e.json(200, { groups: lib.categoryGroups() });
 });
 
-// Farbgedächtnis: a player's secret colour guess for an open colour tile
+// "Was fehlt?": a player's secret colour guess for an open colour tile
 // { eventId, roundId, qi, h, s, b } (HSB). Once everybody has guessed, the
 // guesses are shown to everybody by themselves.
 routerAdd("POST", "/api/jeopardy/color", (e) => {
@@ -116,7 +116,7 @@ routerAdd("POST", "/api/jeopardy/color", (e) => {
   return e.json(200, { ok: true, revealed: !!r.all });
 });
 
-// Farbgedächtnis: the colour I'm dialing, for those who have handed in.
+// "Was fehlt?": the colour I'm dialing, for those who have handed in.
 routerAdd("POST", "/api/jeopardy/color-live", (e) => {
   if (!e.auth) return e.unauthorizedError("auth required", null);
   const data = new DynamicModel({ eventId: "", roundId: "", qi: -1, h: 0, s: 0, b: 0 });
@@ -126,7 +126,7 @@ routerAdd("POST", "/api/jeopardy/color-live", (e) => {
   return e.json(200, { ok: true });
 });
 
-// Farbgedächtnis, host only: step "show" uncovers everybody's guess (before
+// "Was fehlt?", host only: step "show" uncovers everybody's guess (before
 // all have guessed), step "reveal" scores them and books the points.
 routerAdd("POST", "/api/jeopardy/color-reveal", (e) => {
   const lib = require(`${__hooks}/jeopardy_lib.js`);

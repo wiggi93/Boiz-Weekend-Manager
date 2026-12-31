@@ -7,7 +7,7 @@ import { getJeopardyCategories } from '../api.js';
 import { JeoColorResult, JeoColorRound, JeoPicturesCard } from './JeopardyColors.jsx';
 import {
   qPoints, jeopardyTeamOf, jeopardyRawScores, jeoRoundTeams, jeopardyRoundScores, jeopardyRoundTeamScores,
-  computeJeopardyPoints, JEO_GEN_STALE_MS,
+  computeJeopardyPoints, JEO_GEN_STALE_MS, jeoCatName, isJeoQuoteCat,
 } from '../lib/points.js';
 import { CouplesContext, dealTeams, coupleTeams, CoupleModeSeg } from '../teams.jsx';
 import { appConfirm, ModuleHeader, StatPill, rankBadge, ModuleSettingsDrawer, ENTRANT_PALETTE } from '../ui.jsx';
@@ -34,7 +34,7 @@ function JeoBoardReadonly({ round, usersById }) {
           {round?.boards === 2 && (ci === 0 || ci === round.split) && (
             <div className="ww-label" style={{ marginTop: ci ? 10 : 0 }}>{ci ? 'Board 2, doppelte Punkte' : 'Board 1'}</div>
           )}
-          <div className="ww-jeo-recap-cat-name">{c}</div>
+          <div className="ww-jeo-recap-cat-name">{jeoCatName(c)}</div>
           {(byCat[c] || []).map((q, i) => {
             const w = q.winnerUserId ? usersById[q.winnerUserId] : null;
             const isFlag = q.type === 'flag' && q.flagCode;
@@ -70,7 +70,12 @@ function JeoPrompt({ q }) {
       </div>
     );
   }
-  return <div className="ww-jeo-question">{q.q}</div>;
+  return (
+    <>
+      <div className="ww-jeo-question">{q.q}</div>
+      {isJeoQuoteCat(q?.category) && <div className="jq-who">Von wem ist das?</div>}
+    </>
+  );
 }
 
 // Remote mode: the dran player types their answer here; it's broadcast to the
@@ -142,7 +147,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
   const [undo, setUndo] = useState(null);
   // Host correction sheet for an already judged tile: { ri, qi }.
   const [fixTile, setFixTile] = useState(null);
-  // Farbgedächtnis: result sheet of a revealed colour tile { ri, qi }.
+  // „Was fehlt?“: result sheet of a revealed colour tile { ri, qi }.
   const [colorView, setColorView] = useState(null);
   const colorSeenRef = useRef(null);
   useEffect(() => {
@@ -491,7 +496,7 @@ export function JeopardyView({ me, jeopardy, members, admin, active, onPatch, on
 
           <div className="ww-jeo-board" style={{ gridTemplateColumns: `repeat(${categories.length}, minmax(60px, 1fr))` }}>
             {categories.map(c => (
-              <div key={`h-${c}`} className="ww-jeo-cat-header" title={c}>{c}</div>
+              <div key={`h-${c}`} className="ww-jeo-cat-header" title={jeoCatName(c)}>{jeoCatName(c)}</div>
             ))}
             {levels.map(lvl => categories.map(c => {
               const q = grid[c]?.[lvl];
@@ -1043,13 +1048,13 @@ function useJeoCategoryPool() {
 }
 
 export function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate }) {
-  const [cats, setCats] = useState(jeopardy?.categories?.length ? jeopardy.categories : DEFAULT_JEO_CATS);
+  const [cats, setCats] = useState(jeopardy?.categories?.length ? jeopardy.categories.map(jeoCatName) : DEFAULT_JEO_CATS);
   const [pts, setPts] = useState((jeopardy?.pointsPerPosition || [5, 3, 2, 1]).join(','));
   const [busy, setBusy] = useState(false);
   const pool = useJeoCategoryPool();
 
   useEffect(() => {
-    if (jeopardy?.categories?.length) setCats(jeopardy.categories);
+    if (jeopardy?.categories?.length) setCats(jeopardy.categories.map(jeoCatName));
   }, [jeopardy?.id]);
 
   const memberIds = members.map(m => m.expand?.user?.id).filter(Boolean);
@@ -1173,7 +1178,7 @@ export function JeopardyLiveSettings({ jeopardy, members, onPatch, onGenerate })
             </div>
           </div>
         ))}
-        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt. „Farbgedächtnis": Logos, Flaggen und Bilder, denen eine Farbe fehlt. Alle stellen sie aus dem Gedächtnis ein, jedes Feld bringt {qPoints({ type: 'color' })} Punkte fürs beste Team.</div>
+        <div className="gg-hint">💡 „Flaggen" als Kategorie zeigt Flaggen-Bilder zum Erraten, ohne KI und immer korrekt. „Zitate": Wer hat's gesagt? Film, Politik, Sport, Reality-TV und mehr. „Was fehlt?": Logos, Flaggen und Bilder, denen eine Farbe fehlt. Alle stellen sie aus dem Gedächtnis ein, jedes Feld bringt {qPoints({ type: 'color' })} Punkte fürs beste Team.</div>
       </div>
 
       {jeopardy?.event && <JeoPicturesCard eventId={jeopardy.event} />}

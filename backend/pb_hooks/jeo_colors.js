@@ -1,6 +1,6 @@
 /// <reference path="../pb_data/types.d.ts" />
 
-// "Farbgedächtnis" catalog for Jeopardy: well-known logos and flags, each with
+// "Was fehlt?" catalog for Jeopardy: well-known logos and flags, each with
 // one colour left out: single-colour logos lose their colour, multi-colour
 // logos and flags the colour with the largest area. `svg` marks that colour
 // as {C}: the app fills it with a hatch (missing), a guess or the original `hex`.
