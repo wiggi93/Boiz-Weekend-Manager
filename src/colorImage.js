@@ -1,4 +1,4 @@
-// Pixel work for the picture tiles of "Farbgedächtnis" (Jeopardy). Pure
+// Pixel work for the picture tiles of "Was fehlt?" (Jeopardy). Pure
 // functions on RGBA arrays, no DOM.
 //
 // A picture is the original plus a mask (0–255 per pixel: the area whose

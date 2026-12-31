@@ -1,4 +1,4 @@
-// Built-in pictures for Farbgedächtnis. Every picture is CC0 or public domain
+// Built-in pictures for "Was fehlt?". Every picture is CC0 or public domain
 // (source noted per line); files live in the frontend: public/jeo/<id>.webp
 // plus <id>-mask.webp (white = the area whose colour is missing).
 // Hosts add more in the app, those live in jeo_color_images.

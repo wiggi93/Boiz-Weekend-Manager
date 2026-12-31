@@ -53,9 +53,11 @@ const jeoTokens = (s) => String(s || "").toLowerCase()
   .replace(/[„“"'’().,;:!?¿¡«»\-–—/]/g, " ").split(/\s+/).filter(Boolean);
 
 // Returns a reason string if the clue has a problem players would notice, else "".
-function jeoLint(q) {
+// `quote` = a "Zitate" clue: the wording is somebody else's, so no floskel check.
+function jeoLint(q, quote) {
   const text = String(q.q || "");
-  for (const re of JEO_FLOSKELN) { const m = text.match(re); if (m) return `Floskel „${m[0]}"`; }
+  if (quote && !quoteText(text)) return "kein Zitat in Anführungszeichen";
+  if (!quote) for (const re of JEO_FLOSKELN) { const m = text.match(re); if (m) return `Floskel „${m[0]}"`; }
   const qt = jeoTokens(text);
   for (const at of jeoTokens(q.a)) {
     if (at.length < 4 || JEO_STOP[at]) continue;
@@ -203,7 +205,7 @@ const EFFORT = () => $os.getenv("JEOPARDY_EFFORT") || "medium";
 // The one category catalog. The app's 🎲 rolls from all of them (via
 // GET /api/jeopardy/categories); a * marks the broad ones that
 // "Überraschung" (server picks the categories) also draws from. „Flaggen"
-// is built offline by the app, "Farbgedächtnis" by the server from a fixed
+// is built offline by the app, "Was fehlt?" by the server from a fixed
 // catalog (jeo_colors.js); neither is part of the surprise mix.
 const JEO_CATEGORIES = [
   ["Welt & Reisen",
@@ -242,13 +244,14 @@ const JEO_CATEGORIES = [
     "Memes & Internet*", "Social Media*", "Apps & Smartphones", "Emojis", "Twitch & Youtube Deutschland",
   ],
   ["Kultur & Sprache",
+    "Zitate*",
     "Kunst & Malerei*", "Architektur", "Literatur & Bücher*", "Comics", "Märchen & Sagen*", "Mythologie*",
     "Religionen & Feiertage", "Weihnachten", "Sprichwörter & Redewendungen*", "Jugendsprache*", "Dialekte",
     "Abkürzungen",
   ],
   ["Alltag & Zeitgeist",
     "Die 80er", "Die 90er*", "Die 2000er*", "Zurück in die Schule", "Berufe*", "Geld & Währungen*",
-    "Bahn & Verkehr", "Autos & Technik*", "Marken & Logos*", "Farbgedächtnis", "Werbung & Slogans*", "Mode*",
+    "Bahn & Verkehr", "Autos & Technik*", "Marken & Logos*", "Was fehlt?", "Werbung & Slogans*", "Mode*",
     "Promis & Klatsch", "Politik in Deutschland", "Haushalt & Heimwerken", "Camping & Outdoor",
     "Partys & Trinkspiele",
   ],
@@ -329,11 +332,15 @@ function pickFromPool(app, cat, people, taken, rows) {
 // the prompt. The hard dedup happens in code via `blocked`.
 function avoidFor(app, cat, people, rows) {
   rows = rows || catalogRows(app, cat);
-  const answers = [], recent = [], blocked = {};
+  const answers = [], recent = [], blocked = {}, quotes = [];
+  const quote = isQuoteCat(cat);
   const subCutoff = Date.now() - SUBTOPIC_TTL_MS;
   for (const row of rows) {
     const k = row.getString("aKey");
-    if (k && isCurrent(row)) blocked[k] = true; // never put the same answer into the (current) catalog twice
+    // Never put the same answer into the (current) catalog twice. Quotes: the
+    // same person is fine, the same quote is not.
+    if (quote) { quotes.push(`${row.getString("q")} (${row.getString("a")})`); continue; }
+    if (k && isCurrent(row)) blocked[k] = true;
     if (!seenByAny(row, people) && !row.getBool("flagged")) continue;
     if (answers.length < 150) answers.push(row.getString("a"));
     // Subtopics only steer variety: just the ones from questions you saw in
@@ -349,7 +356,7 @@ function avoidFor(app, cat, people, rows) {
   recent.sort((a, b) => b.at - a.at);
   const subtopics = [];
   for (const r of recent) if (subtopics.length < SUBTOPIC_MAX && subtopics.indexOf(r.st) === -1) subtopics.push(r.st);
-  return { answers, subtopics, blocked };
+  return { answers, subtopics, blocked, quotes };
 }
 
 function saveCandidate(app, cat, c, model) {
@@ -423,6 +430,64 @@ const CAT_SCHEMA = {
   },
 };
 
+// ---- Zitate (who said it?) ------------------------------------------------------
+//
+// Uses the normal catalog (starter set: migration 1753000000), but its own
+// prompt, and one person may have several quotes in it. Clue = `Area: „quote“`.
+
+const QUOTE_CAT = "Zitate";
+const isQuoteCat = (c) => catKey(c) === catKey(QUOTE_CAT);
+const quoteText = (q) => { const m = String(q || "").match(/[„“"]([^]+)[“”"]/); return m ? m[1].replace(/^[^]*[“”"]:\s*[„“"]/, "") : ""; };
+
+// Same line, maybe with small differences in wording or punctuation.
+function sameQuote(a, b) {
+  const ta = jeoTokens(quoteText(a)), tb = jeoTokens(quoteText(b));
+  if (!ta.length || !tb.length) return false;
+  if (ta.join("") === tb.join("")) return true;
+  const small = ta.length < tb.length ? ta : tb, big = small === ta ? tb : ta;
+  if (small.length < 3) return false;
+  return ` ${big.join(" ")} `.indexOf(` ${small.join(" ")} `) !== -1 // shortened
+    || small.filter(t => big.indexOf(t) !== -1).length / small.length >= 0.85;
+}
+
+const QUOTE_AREAS = ["Film", "Serie", "Zeichentrick", "Politik in Deutschland", "Politik weltweit", "Reality-TV", "TV & Shows",
+  "Fußball", "anderer Sport", "Musiker (Gesagtes, keine Songtexte)", "Internet & Memes", "Promis & Klatsch", "Geschichte",
+  "Philosophie & Wissenschaft", "Literatur & Theater", "Werbung", "Comedy", "Technik & Wirtschaft"];
+
+function quotePrompt(known) {
+  const areas = shuffle(QUOTE_AREAS).slice(0, 10);
+  return `Du sammelst Zitate für die Jeopardy-Kategorie „Zitate“, für einen Spieleabend unter Freunden in Deutschland (Ende 20 bis Mitte 30, ein paar Bier). Alle sehen das Zitat, die Frage ist immer: Von wem ist das?
+
+Schreib genau 10 Zitate, zwei pro Stufe, je eins aus diesen Bereichen:
+${[1, 2, 3, 4, 5].map((l, i) => `Stufe ${l}: ${areas[2 * i]} und ${areas[2 * i + 1]}`).join("\n")}
+Findest du für einen Bereich auf dieser Stufe kein sicher belegtes Zitat, nimm einen anderen Bereich.
+
+Stufen: Wie bekannt ist, wer das gesagt hat?
+1 (100): Erkennt fast jeder am Tisch sofort, auch nach ein paar Bier.
+2 (200): Die meisten kommen nach kurzem Überlegen drauf.
+3 (300): Etwa die Hälfte weiß es.
+4 (400): Nur wenige wissen es, mit Nachdenken lösbar.
+5 (500): Richtig schwer, aber fair: Person oder Figur sollte man kennen, nur das Zitat ist nicht jedem geläufig.
+100 und 200 müssen wirklich leicht sein.
+
+Felder
+- "subtopic": der Bereich in ein bis zwei Wörtern, zum Beispiel Film, Serie, Politik, Sport, Reality-TV.
+- "q": Bereich, Doppelpunkt, dann das Zitat in deutschen Anführungszeichen. Beispiel: Politik: „Wir schaffen das.“ Nur wenn das Zitat sonst nicht zu erraten ist, kommt ein kurzer Zusatz zum Bereich: Raumfahrt, vor dem Start: „…“
+- "a": wer es gesagt hat. Bei Filmen und Serien die Figur, dahinter in Klammern Schauspieler oder Titel: Vito Corleone (Der Pate).
+- "subtopics": die Liste der benutzten Bereiche.
+
+Regeln
+- Nur echte Zitate, die wirklich so gefallen sind. Die Spieler googeln nach. Wenn du dir beim Wortlaut oder bei der Person nicht sicher bist, lass es weg und nimm ein anderes. Nichts erfinden, gerade nicht bei lebenden Personen.
+- Keine populären Falschzuschreibungen, zum Beispiel die vielen angeblichen Einstein-Zitate, „Elementar, mein lieber Watson“ oder „Harry, hol schon mal den Wagen“.
+- Kurz: höchstens 20 Wörter. Keine Songtexte, auch keine einzelne Zeile.
+- Eindeutig: Der Satz gehört klar zu einer Person oder Figur. Allerweltssätze nur mit Zusatz.
+- Der Name der Person und der Titel des Films stehen nicht in der Frage.
+- Sprache so, wie man das Zitat in Deutschland kennt: Synchronfassung oder Original.
+- Nichts, was Nazis feiert, und nichts, was Privatleute bloßstellt, die nur zufällig bekannt wurden.
+${known.length ? `\nDiese Zitate gibt es schon. Keins davon nochmal, auch nicht gekürzt oder in einer anderen Sprache:\n${known.slice(0, 500).map(x => `- ${x}`).join("\n")}\n` : ""}
+Geh vor der Antwort jedes Zitat einmal durch: Stimmt der Wortlaut? Stimmt die Person? Passt die Stufe? Ersetze, was nicht passt.`;
+}
+
 // Ten candidates (two per level) for one category. The subtopic numbers are
 // drawn in code, so two calls with the same category and the same history
 // still land on different corners of the topic instead of the model's
@@ -441,7 +506,7 @@ function generateCategory(cat, avoid) {
       : "",
   ].filter(Boolean).join("\n\n");
 
-  const prompt = `Du schreibst Fragen für eine Jeopardy-Kategorie auf Deutsch, für einen Spieleabend unter Freunden (Ende 20 bis Mitte 30, Handy in der Hand, ein paar Bier). Es soll Spaß machen: Aha-Momente, faire Rätsel, keine Schulprüfung.
+  const prompt = isQuoteCat(cat) ? quotePrompt(avoid.quotes) : `Du schreibst Fragen für eine Jeopardy-Kategorie auf Deutsch, für einen Spieleabend unter Freunden (Ende 20 bis Mitte 30, Handy in der Hand, ein paar Bier). Es soll Spaß machen: Aha-Momente, faire Rätsel, keine Schulprüfung.
 
 Kategorie: „${cat}"
 Bleib streng beim Thema. Heißt die Kategorie „Songtexte 2000er", geht es nur um Songtexte aus 2000 bis 2009.
@@ -478,8 +543,9 @@ Bevor du antwortest, geh jede Frage einmal durch: Stimmt der Fakt? Ist die Antwo
       q: String(q.q || "").trim(), a: String(q.a || "").trim(),
     };
     if (c.level < 1 || c.level > 5 || !c.q || !c.a) continue;
-    c.lint = jeoLint(c);
-    if (!c.lint && avoid.blocked[ansKey(c.a)]) c.lint = "Antwort schon im Katalog";
+    c.lint = jeoLint(c, isQuoteCat(cat));
+    if (avoid.blocked[ansKey(c.a)] && !c.lint) c.lint = "Antwort schon im Katalog";
+    if (isQuoteCat(cat) && avoid.quotes.concat(cands.map(x => x.q)).some(x => sameQuote(x, c.q))) c.lint = "Antwort schon im Katalog";
     cands.push(c);
   }
   console.log(`[jeopardy] „${cat}": ${cands.length} Kandidaten in ${Math.round((Date.now() - t0) / 1000)}s (${req.model}, ${EFFORT()})` +
@@ -554,7 +620,7 @@ function fireInternal(app, body) {
 
 const GEN_STALE_MS = 6 * 60 * 1000;
 
-// ---- Farbgedächtnis ---------------------------------------------------------------
+// ---- Was fehlt? -------------------------------------------------------------------
 //
 // A category whose 5 tiles are colour rounds: a logo, flag or picture with one
 // striking colour left out. Everybody dials that colour in secret (hue / saturation /
@@ -562,8 +628,10 @@ const GEN_STALE_MS = 6 * 60 * 1000;
 // points (always 300, on board 2 600). Built from jeo_colors.js,
 // jeo_photos.js and the hosts' uploads (jeo_color_images), no AI.
 
-const COLOR_CAT = "Farbgedächtnis";
-const isColorCat = (c) => catKey(c) === catKey(COLOR_CAT);
+// Called "Farbgedächtnis" until the end of 2026; saved settings may still say so.
+const COLOR_CAT = "Was fehlt?";
+const isColorCat = (c) => { const k = catKey(c); return k === catKey(COLOR_CAT) || k === catKey("Farbgedächtnis"); };
+const canonCat = (c) => (isColorCat(c) ? COLOR_CAT : c);
 
 // Pictures: the built-in free photos (jeo_photos.js) plus everything hosts
 // uploaded (jeo_color_images). `own` = uploaded for this very event.
@@ -847,8 +915,8 @@ function startRound(app, o) {
     } catch (_) {}
   }
 
-  let categories = o.categories.slice();
-  let aiCats = o.aiCategories.slice();
+  let categories = o.categories.map(canonCat);
+  let aiCats = o.aiCategories.map(canonCat);
   const boards = o.boards === 2 ? 2 : 1;
   let split = boards === 2 ? Math.round(Number(o.split) || 0) : 0;
   if (o.surprise) {
@@ -1045,7 +1113,8 @@ function afterAssemble(app, res) {
   try {
     const taken = {};
     for (const q of res.round.questions) if (q.a) taken[ansKey(q.a)] = true;
-    fireMany(app, res.aiCats.filter(cat => !pickFromPool(app, cat, res.people, taken))
+    // Quotes grow with every round they're played in, not only once they run out.
+    fireMany(app, res.aiCats.filter(cat => isQuoteCat(cat) || !pickFromPool(app, cat, res.people, taken))
       .map(cat => ({ mode: "refill", jrecId: res.jrecId, category: cat })));
   } catch (err) { console.log("[jeopardy] refill:", err); }
   return pushInfo;

@@ -36,7 +36,7 @@ const levelPoints = (level) => {
 };
 
 // 2-board games: everything on board 2 counts double (200 … 1000).
-// Farbgedächtnis tiles are always worth 300 (board 2: 600).
+// „Was fehlt?“ tiles are always worth 300 (board 2: 600).
 const JEO_COLOR_PTS = 300;
 
 export const qPoints = (q) => (q?.type === 'color' ? JEO_COLOR_PTS : levelPoints(q?.level)) * (q?.board === 2 ? 2 : 1);
@@ -156,12 +156,15 @@ export const computeTotalPoints = (userId, s, competitions, matches, jeopardy, c
   + computeChallengePoints(userId, challenges, challengeEntries)
   + (Number(s?.bonus) || 0); // manual host adjustment
 
-// ---------- Farbgedächtnis ----------
+// ---------- Was fehlt? (until the end of 2026 „Farbgedächtnis“) ----------
 // Colour tiles: a logo or flag with one striking colour left out (marked {C}
 // in its SVG), or a picture with a mask (see colorImage.js). Everybody dials that colour in secret, the host reveals, the
 // best team gets the points (see colorGuess / colorReveal in jeopardy_lib.js).
 
-export const isJeoColorCat = (c) => String(c || '').toLowerCase().replace(/ä/g, 'ae') === 'farbgedaechtnis';
+export const isJeoColorCat = (c) => /^(was fehlt\s*\??|farbged(ä|ae)chtnis)$/i.test(String(c || '').trim());
+// Saved settings and older rounds may still carry the old name.
+export const jeoCatName = (c) => (isJeoColorCat(c) ? 'Was fehlt?' : c);
+export const isJeoQuoteCat = (c) => String(c || '').trim().toLowerCase() === 'zitate';
 
 // Background generation of the next round (jeopardy.gen, via realtime) —
 // shown to everyone, so nobody wonders whether something is happening. The

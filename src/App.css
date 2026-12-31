@@ -712,6 +712,7 @@
   border-radius: 14px;
   margin-bottom: 12px;
 }
+.jq-who { margin: -2px 0 12px; text-align: center; font-size: 14px; color: var(--muted); }
 .ww-jeo-answer {
   font-size: 16px;
   line-height: 1.4;
@@ -2558,7 +2559,7 @@ body.is-offline .ww-offline-banner { display: block; animation: ww-offline-in 0.
 .ww-big-cta.sw-done { margin: 0; }
 .wz-relvl { display: flex; justify-content: center; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
 
-/* ---------- Jeopardy: Farbgedächtnis ---------- */
+/* ---------- Jeopardy: Was fehlt? ---------- */
 .jc-head { text-align: center; margin-bottom: 10px; }
 .jc-kind { font-size: 12px; font-weight: 800; letter-spacing: .08em; color: var(--muted); }
 .jc-name { font-size: 26px; font-weight: 900; line-height: 1.15; margin: 2px 0 4px; }

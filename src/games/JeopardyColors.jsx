@@ -260,7 +260,7 @@ function JeoPicEditor({ eventId, file, onDone, onClose }) {
   );
 }
 
-// Settings card: own pictures for Farbgedächtnis. They land in the general
+// Settings card: own pictures for „Was fehlt?“. They land in the general
 // catalog; the event they were uploaded for draws them first.
 export function JeoPicturesCard({ eventId }) {
   const me = pb.authStore.record;
@@ -290,7 +290,7 @@ export function JeoPicturesCard({ eventId }) {
   const mineN = (list || []).filter(r => r.event === eventId).length;
   return (
     <div className="gg-card">
-      <div className="gg-card-head"><b>🎨 Bilder fürs Farbgedächtnis</b>{!!list?.length && <button className="gg-link" onClick={() => setOpen(!open)}>{open ? 'Zuklappen' : `Alle ansehen (${list.length})`}</button>}</div>
+      <div className="gg-card-head"><b>🎨 Bilder für „Was fehlt?“</b>{!!list?.length && <button className="gg-link" onClick={() => setOpen(!open)}>{open ? 'Zuklappen' : `Alle ansehen (${list.length})`}</button>}</div>
       <div className="gg-hint">Lade eigene Bilder hoch und such dir aus, welche Farbe fehlt. In diesem Event kommen sie zuerst dran{mineN ? ` (bisher ${mineN})` : ''}, danach bleiben sie für alle Events im Katalog.</div>
       <label className="jp-upload">
         <Plus size={18} /> Bild hinzufügen
@@ -478,7 +478,7 @@ export function JeoColorRound({ q, round, qi, eventId, me, admin, players, teams
     return ta - tb || nm(a.u).localeCompare(nm(b.u));
   }) : [];
   return (
-    <ModuleSettingsDrawer title={`🎨 Farbgedächtnis · ${qPoints(q)} Pkt`} onClose={onClose}>
+    <ModuleSettingsDrawer title={`🎨 Was fehlt? · ${qPoints(q)} Pkt`} onClose={onClose}>
       <div className="jc-head">
         <div className="jc-kind">{JEO_COLOR_KIND[q.color?.kind] || 'Logo'}</div>
         <div className="jc-name">{name}</div>

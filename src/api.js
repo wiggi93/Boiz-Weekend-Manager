@@ -360,7 +360,7 @@ export async function replaceJeopardyQuestion(eventId, { category, level, exclud
   return res.json();
 }
 
-// Farbgedächtnis: my secret colour guess (HSB) for an open colour tile, and
+// "Was fehlt?": my secret colour guess (HSB) for an open colour tile, and
 // the host's reveal. The guess row is only readable by me.
 async function jeoPost(path, body) {
   const res = await fetch(`${PB_URL}${path}`, {
@@ -399,7 +399,7 @@ export async function getMyJeoColorGuess(qkey) {
   }
 }
 
-// Farbgedächtnis pictures uploaded by hosts (general catalog). Files are
+// "Was fehlt?" pictures uploaded by hosts (general catalog). Files are
 // protected: every fetch needs a fresh short-lived token.
 export const listJeoColorImages = () => pb.collection('jeo_color_images').getFullList({ sort: '-created', expand: 'by', requestKey: null });
 export async function addJeoColorImage(eventId, { name, hex, image, mask }) {
